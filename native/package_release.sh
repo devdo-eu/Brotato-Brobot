@@ -1,0 +1,35 @@
+#!/bin/bash
+# GitHub Release package: Brotato-BotPlayer-<version>.zip with heur2.exe, the launcher, the bridge, the mod zip,
+# README_INSTALL.txt and LICENSE, plus SHA256SUMS.txt (zip, heur2.exe and the weights asset when given).
+# Usage (Git Bash, from the repo root, after native/build_heur2.sh):
+#   native/package_release.sh <version> <directory with heur2.exe> [move_rl.npz]
+# The package goes to the same directory as heur2.exe. The weights are a separate asset, never inside the zip.
+set -eu
+V=$1
+B=$(cd "$2" && pwd)
+NPZ=${3:-}
+R=$(cd "$(dirname "$0")/.." && pwd)
+[ -f "$B/heur2.exe" ] || { echo "no heur2.exe in $B" >&2; exit 1; }
+N=Brotato-BotPlayer-$V
+T=$(mktemp -d)
+P=$T/$N
+mkdir -p "$P/godot" "$P/mod"
+cp "$B/heur2.exe" "$P/"
+cp "$R/native/start_botplayer.ps1" "$P/"
+cp "$R/godot/bridge.gd" "$P/godot/"
+cp "$R/native/README_INSTALL.txt" "$R/LICENSE" "$P/"
+bash "$R/mod/build_mod.sh" "$P/mod/Brotato-BotPlayer.zip" > /dev/null
+# text files and the launcher with CRLF (Notepad, Windows PowerShell)
+for f in README_INSTALL.txt LICENSE start_botplayer.ps1; do sed -i 's/\r$//; s/$/\r/' "$P/$f"; done
+rm -f "$B/$N.zip"
+(cd "$T" && python3 -m zipfile -c "$B/$N.zip" "$N" 2>/dev/null || python -m zipfile -c "$B/$N.zip" "$N")
+rm -rf "$T"
+cd "$B"
+files=("$N.zip" heur2.exe)
+if [ -n "$NPZ" ]; then
+  cp "$NPZ" "$B/move_rl.npz"
+  files+=(move_rl.npz)
+fi
+sha256sum "${files[@]}" > SHA256SUMS.txt
+for f in "${files[@]}"; do printf '%s  %s bytes  md5 %s\n' "$f" "$(stat -c %s "$f")" "$(md5sum < "$f" | cut -c1-32)"; done
+cat SHA256SUMS.txt

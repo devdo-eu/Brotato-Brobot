@@ -20,7 +20,9 @@ git clone https://github.com/devdo-eu/Brotato-BotPlayer.git && cd Brotato-BotPla
 ```
 
 This writes `dist/heur2.exe`; then set up the game folder as described in [Playing with CPU teammates](#playing-with-cpu-teammates-windows).
-Prebuilt `heur2.exe` builds are published as `vX.Y` on [Releases](https://github.com/devdo-eu/Brotato-BotPlayer/releases).
+Prebuilt `heur2.exe` builds will be published as `vX.Y` on [Releases](https://github.com/devdo-eu/Brotato-BotPlayer/releases).
+`native/package_release.sh <version> dist [move_rl.npz]` packs a release zip (heur2.exe, launcher, bridge, mod zip,
+`README_INSTALL.txt`) and writes `SHA256SUMS.txt`; the weights stay a separate asset.
 
 The repository contains no game files. You need your own copy of Brotato with the Abyssal Terrors and Primal Dread
 content; tested with game version 1.2.0.1; 1.2.0.3 checked by code review, live test pending.
