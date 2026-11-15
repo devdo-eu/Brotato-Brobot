@@ -1,7 +1,8 @@
 # Co-op scaling in Brotato 1.2.0.x
 
 How the game changes a wave with the number of players. Read from the scripts of game build 26406319
-(version 1.2.0.1, Steam); 1.2.0.3 was not checked. File and function names refer to the game's own scripts; no game
+(version 1.2.0.1, Steam) and checked against the Steam version 1.2.0.3: the constants in `coop_service.tscn` and
+`coop_service.gd` and every function named below are the same in both. File and function names refer to the game's own scripts; no game
 code is reproduced here. Every CPU teammate counts as a player, exactly like a human.
 
 ## Factors
