@@ -43,6 +43,7 @@ content; tested with game version 1.2.0.1; 1.2.0.3 checked by code review, live 
 | `harness/mlshop.py`, `harness/shopenc.py` | experimental learned shop model (`--shop-policy ml`) |
 | `ml/` | training: behaviour cloning and DAgger (`train_bc.py`), PPO (`train_rl.py`), shop model (`shop_prep.py`, `shop_train.py`, `shop_dag.py`) |
 | `eval/` | series evaluation: `coopeval.py` (paired co-op series), `winpairs.py` (paired wins and waves) |
+| `docs/COOP_SCALING.md` | how the game scales enemies and materials with 1–4 players, and how the CPUs handle it |
 | `Dockerfile`, `Dockerfile.ml`, `run.sh`, `coop_test.sh` | headless games in Docker |
 | `Dockerfile.train` | PyTorch (CUDA) image for the training scripts in `ml/` |
 
