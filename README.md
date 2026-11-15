@@ -121,6 +121,35 @@ included, so reproducing their numbers needs a save with all of that content unl
 - `human`: a stand-in for a human player (reaction lag, direction noise, random purchases) used to evaluate
   CPU teammates in mixed teams.
 
+## Results
+
+All series below were played headless in Docker at danger 6 (Nightmare), base zone, endless mode, with the full
+shop pool and both DLC (Abyssal Terrors, Primal Dread), game build 26406319 (1.2.0.1). Each game is a whole co-op
+team of the same policy.
+
+Series are compared in pairs: the same seeds on the same machine. Wins (wave 20 reached) are compared with
+a paired permutation test on the discordant pairs, the last wave without the wave-20 ceiling (endless) with a
+paired t-test.
+The RL movement model replaces `helper` when the uncapped difference has p < 0.1 and wins do not drop. A change
+to `helper` itself needs wins at p < 0.05, a capped difference (waves cut at 20) of at least 0 in that team size
+and no loss in the other team sizes.
+
+| Team | Series | Games or pairs | Last wave, uncapped | Wins |
+| --- | --- | --- | --- | --- |
+| 2 CPU | `ml` u260 vs `helper` | 200 | 26.90 vs 26.25, Δ +0.65 (p 0.005) | 194/200 vs 186/200 (p 0.080) |
+| 2 CPU | `helper` | 100 | 26.60 | 95/100 |
+| 3 CPU | `helper` | 100 | 26.04 | 94/100 |
+| 4 CPU | `helper` | 100 | 25.29 | 90/100 |
+
+With 2 CPU, `ml` u260 meets the criterion: seeds 6001–6200, the capped difference is +0.07 (p 0.10). The `helper`
+rows are reference series on fixed seeds (2 CPU: seeds 101–200; 3 and 4 CPU: seeds 1101–1200 on a second machine).
+`ml` u260 against `helper` with 3 and 4 CPU (s1101–1160) is still running; its numbers will be added here.
+
+The u260 weights (`move_rl.npz`, 12 737 563 bytes, sha256
+`8c8aeac02e4762ed2ae36f82add4076a523fd3c7937888888c9a897e54dfbf12`) are not in the repository; they are meant to be
+attached to the GitHub release. They are used by the Docker harness with `--move-policy ml --model <path>`
+(`Dockerfile.ml`); `heur2.exe` and the launcher do not play `ml` yet.
+
 ## Tests
 
 ```
