@@ -106,6 +106,10 @@ var cpu_notes := {}
 const CPU_NOTE_MS := 10000
 var cpu_scene = null
 var cpu_frames := 0
+var cpu_scene_ms := 0  # when the CPU entered the current menu scene (OS.get_ticks_msec)
+var phys_flush := true
+var test_t0 := 0
+var test_fps := -1  # --bridge-cpu-test-fps (0: no limit)
 var cpu_weapon_done := false
 var cpu_test := 0
 var cpu_test_runs := 0  # test runs already finished (--bridge-cpu-test-runs)
@@ -212,6 +216,7 @@ func _init() -> void:
 			if not args.has(kv[0]):
 				args[kv[0]] = kv[1]
 	step = int(_arg("step", "6"))
+	phys_flush = _arg("phys-flush", "1") != "0"
 	quit_frame = int(_arg("quit-frame", "0"))
 	if _arg("trace", "") != "":
 		trace_on = trace.open(_arg("trace", ""), File.WRITE) == OK
@@ -233,6 +238,12 @@ func _init() -> void:
 		# --bridge-cpu-test=1: walking through the menu without a human (test in a container), the human stands still
 		cpu_test = int(_arg("cpu-test", "0"))
 		test_fail_left = int(_arg("cpu-test-h2fail", "0"))
+		# --bridge-cpu-test-fps=N: screen frame limit like the game option (Engine.target_fps) without vsync, a test of
+		# fps independence. Godot 3 runs at most 8 physics ticks per frame, so with N < 8 the game cannot keep 60 ticks/s
+		# (weak hardware).
+		if _arg("cpu-test-fps", "") != "":
+			test_fps = int(_arg("cpu-test-fps", "0"))
+		test_t0 = OS.get_ticks_msec()
 		if cpu_test and int(_arg("cpu-test-wave", "0")) > 1:
 			# --bridge-cpu-test-wave=N: run from wave N with DebugService.invulnerable (run_data.gd reset: starting_wave; hurtbox disabled only until the first hit),
 			# e.g. waves with Jungle holes 4/10/16 without playing from the start
@@ -1215,6 +1226,7 @@ func _cpu_menu() -> void:
 	if new_scene:
 		cpu_scene = cs
 		cpu_frames = 0
+		cpu_scene_ms = OS.get_ticks_msec()
 		if cpu_test and cs != null:
 			printerr("BRIDGE cpu scene ", cs.filename)
 			# the Xvfb/Xvnc cursor stands in the middle of the screen: in the co-op shop hovering over a CPU element (popup_manager.gd
@@ -1369,7 +1381,7 @@ func _bot_menu(cs, new_scene: bool) -> bool:
 			var _ok2 := _cpu_connect_start()
 	elif fn.ends_with("weapon_selection.tscn"):
 		# weapon from the policy after connecting; without a harness (heur2.exe did not come up) the first weapon, so the menu does not stand still
-		if B >= 0 and not cpu_weapon_done and cpu_frames >= 5 and not cpu_connecting:
+		if B >= 0 and not cpu_weapon_done and OS.get_ticks_msec() - cpu_scene_ms >= 83 and not cpu_connecting:
 			cpu_weapon_done = true
 			_cpu_pick_weapon(cs)
 	return keep
@@ -1720,6 +1732,11 @@ func _hui_state() -> String:
 
 func _process(_delta: float) -> void:
 	_jt_flush()
+	# fps test: the game sets target_fps from its options when it reads the settings (progress_data.gd), so the test
+	# limit is restored every frame
+	if test_fps >= 0 and (Engine.target_fps != test_fps or OS.vsync_enabled):
+		OS.vsync_enabled = false
+		Engine.target_fps = test_fps
 	if hui_on:
 		_hui_update()
 	if not fast_base.empty():
@@ -2225,6 +2242,12 @@ func _physics_process(_delta: float) -> void:
 
 func _physics_real() -> void:
 	if coop:
+		# The state from the previous tick's step goes out at the latest at the start of the next physics tick. Below
+		# 60 screen fps the game runs several ticks in one frame, and sending only in _process would delay the state by
+		# a tick; at 60 fps and more _process has already sent it, so nothing happens here. --bridge-phys-flush=0
+		# disables it.
+		if phys_flush:
+			_jt_flush()
 		_coop_physics()
 		return
 	if phase == "boot" or phase == "done" or phase == "ended":
@@ -2389,6 +2412,8 @@ func _cpu_test_end(cs, end: String) -> void:
 		_bot_store()
 	cpu_test_runs += 1
 	printerr("BRIDGE cpu test run ", cpu_test_runs, " done end=", end, " wave=", RunData.current_wave)
+	printerr("BRIDGE cpu test frames target_fps=", Engine.target_fps, " vsync=", OS.vsync_enabled, " idle=",
+		Engine.get_idle_frames(), " physics=", Engine.get_physics_frames(), " ms=", OS.get_ticks_msec() - test_t0)
 	if cpu_test_runs >= int(_arg("cpu-test-runs", "1")):
 		get_tree().quit()
 		return
