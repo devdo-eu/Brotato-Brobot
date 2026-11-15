@@ -1,0 +1,19 @@
+{
+	"name": "BotPlayer",
+	"namespace": "Brotato",
+	"version_number": "0.1.0",
+	"description": "CPU teammates for co-op: up to three CPU players on the co-op character screen, each driven by a local heur2.exe process.",
+	"website_url": "https://github.com/devdo-eu/Brotato-BotPlayer",
+	"dependencies": [],
+	"extra": {
+		"godot": {
+			"authors": ["Brotato-BotPlayer contributors"],
+			"compatible_mod_loader_version": ["6.3.0"],
+			"compatible_game_version": ["1.2.0.1", "1.2.0.3"],
+			"incompatibilities": [],
+			"load_before": [],
+			"tags": ["Utilities"],
+			"config_schema": {}
+		}
+	}
+}

@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What heur2 sees</title>
+<style>
+:root { --bg:#14161a; --fg:#e6e6e6; --dim:#8a8f98; --line:#2a2e35; --card:#1b1e23;
+  --en:#e5534b; --pr:#f0b429; --boost:#c678dd; --pl:#4ea1ff; --mat:#57ab5a; --fruit:#ff7eb6; --edge:rgba(229,83,75,.10); }
+* { box-sizing:border-box }
+body { margin:0; background:var(--bg); color:var(--fg); font:13px/1.35 system-ui, sans-serif }
+#bar { display:flex; gap:18px; flex-wrap:wrap; padding:8px 12px; border-bottom:1px solid var(--line); background:var(--card) }
+#bar b { font-variant-numeric:tabular-nums } #bar span.l { color:var(--dim) }
+#wrap { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:10px; padding:10px }
+#wrap.vnc { grid-template-columns:minmax(0,1.1fr) minmax(0,1fr) }
+.card { background:var(--card); border:1px solid var(--line); border-radius:6px; padding:8px; min-width:0 }
+h2 { font-size:13px; margin:0 0 6px; color:var(--dim); font-weight:600 }
+canvas { width:100%; height:auto; display:block; background:#0e1013; border-radius:4px }
+#layers label { margin-right:10px; color:var(--dim); white-space:nowrap }
+table { border-collapse:collapse; width:100% } td, th { padding:2px 4px; text-align:right; font-variant-numeric:tabular-nums }
+th { color:var(--dim); font-weight:500 } td:first-child, th:first-child { text-align:left }
+tr.best td { color:#fff; font-weight:600 } tr.best { background:#24303f }
+.stack { display:flex; height:10px; min-width:120px; border-radius:2px; overflow:hidden; background:#0e1013 }
+.stack i { display:block; height:100% }
+#legend span { margin-right:10px; white-space:nowrap } #legend i { display:inline-block; width:10px; height:10px; margin-right:3px; vertical-align:middle }
+#log { max-height:180px; overflow:auto; color:var(--dim) } #log div { padding:1px 0 }
+.ok { color:var(--mat) } .bad { color:var(--en) } .mut { color:var(--dim) }
+iframe { width:100%; aspect-ratio:4/3; border:0; border-radius:4px; background:#000 }
+.wide { grid-column:1 / -1 }
+#stats { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:2px 14px }
+#stats div { display:flex; justify-content:space-between; gap:8px } #stats span { color:var(--dim) }
+#bag { max-height:520px; overflow:auto } #bag details { border-top:1px solid var(--line); padding:3px 0 }
+#bag summary { cursor:pointer; font-variant-numeric:tabular-nums } #bag summary b { color:#fff }
+#bag table { margin:4px 0 8px } #bag h3 { font-size:12px; margin:6px 0 2px; color:var(--dim); font-weight:600 }
+@media (max-width:900px) { #wrap, #wrap.vnc { grid-template-columns:1fr } }
+#top { display:flex; align-items:stretch; border-bottom:1px solid var(--line); background:var(--card) }
+#top #bar { flex:1; border-bottom:0 }
+#pause { margin:6px 10px; padding:4px 14px; border-radius:6px; border:1px solid var(--line); background:#24303f; color:var(--fg); font:600 13px system-ui, sans-serif; cursor:pointer; white-space:nowrap }
+#ptag { display:none; align-self:center; margin-right:10px; padding:2px 10px; border-radius:4px; background:var(--pr); color:#111; font-weight:700; letter-spacing:.08em }
+body.paused #ptag { display:inline-block } body.paused #top { background:#3a2f12 } body.paused #pause { background:var(--pr); color:#111 }
+</style>
+</head>
+<body>
+<div id="top"><div id="bar"><span class="l">loading…</span></div><span id="ptag">PAUSE</span>
+  <button id="pause" title="pauses the game and the harness (the policy does not compute, paused time does not count toward the limit); shortcut: space">pause (space)</button></div>
+<div id="wrap">
+  <div id="vnccol" class="card" hidden><h2>Game</h2><iframe id="vnc"></iframe></div>
+  <div class="card"><h2>Map and movement layers</h2>
+    <div id="layers"></div>
+    <canvas id="map" width="1024" height="768"></canvas>
+    <div id="mnote" class="mut"></div>
+  </div>
+  <div class="card"><h2>Move options (cost, lower is better)</h2>
+    <div id="legend"></div><table id="opts"></table>
+  </div>
+  <div class="card"><h2>Shop, upgrades, crates</h2><div id="shop" class="mut">no shop yet</div></div>
+  <div class="card"><h2>Shop log</h2><div id="log"></div></div>
+  <div class="card wide"><h2>Character (live: HP, armor, dodge, speed, level, gold; stat_* from the last shop)</h2><div id="stats" class="mut">no data yet</div></div>
+  <div class="card wide"><h2>Backpack wave by wave (wave w = start or shop, upgrades and crates after wave w; click a wave)</h2>
+    <div class="mut" style="margin-bottom:4px"><label><input type="checkbox" id="bagall"> expand all</label></div>
+    <div id="bag" class="mut">no shop yet</div></div>
+</div>
+<script>
+const NAMES = ["stay","↑","↗","→","↘","↓","↙","←","↖"];
+const PART = {"contact":"#e5534b","projectile":"#f0b429","spawn":"#b0563b","pillar":"#d29922","proximity":"#f47067",
+  "edge":"#986ee2","corner":"#6f42c1","charge":"#ff8f40","goal":"#57ab5a","course":"#4ea1ff"};
+const LAYERS = {enemies:"enemies", proj:"projectiles", tracks:"tracks (0.6 s)", lanes:"charge lanes", edge:"edge lane",
+  opts:"option ends", goal:"goal", items:"materials and fruit"};
+const on = {}; for (const k in LAYERS) on[k] = true;
+const lay = document.getElementById("layers");
+for (const [k, v] of Object.entries(LAYERS)) {
+  const l = document.createElement("label"); const c = document.createElement("input"); c.type = "checkbox"; c.checked = true;
+  c.onchange = () => { on[k] = c.checked; draw(); }; l.append(c, " " + v); lay.append(l);
+}
+document.getElementById("legend").innerHTML = Object.entries(PART).map(([k, c]) => `<span><i style="background:${c}"></i>${k}</span>`).join("");
+if (new URLSearchParams(location.search).get("vnc")) {
+  document.getElementById("vnccol").hidden = false; document.getElementById("wrap").classList.add("vnc");
+  document.getElementById("vnc").src = `http://${location.hostname}:6080/vnc.html?autoconnect=1&resize=scale`;
+}
+let S = null;
+const esc = s => String(s).replace(/[&<>]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+const f1 = x => x == null ? "–" : (Math.round(x * 10) / 10).toLocaleString("en-US");
+
+function bar(b) {
+  const t = (l, v) => `<span><span class="l">${l}</span> <b>${v}</b></span>`;
+  document.getElementById("bar").innerHTML = [t("seed", S.seed), t("wave", b.wave ?? "–"), t("time", f1(b.t_left) + " s"),
+    t("HP", `${b.hp ?? "–"}/${b.max_hp ?? "–"}`), t("gold", b.gold ?? "–"), t("DPS (model)", f1(b.dps)),
+    t("incl. pets", b.pet_pct == null ? "–" : f1(b.pet_pct) + "%"), t("EHP (model)", f1(b.ehp)),
+    S.error ? `<span class="bad">${esc(S.error)}</span>` : ""].join("");
+}
+
+function draw() {
+  const cv = document.getElementById("map"), g = cv.getContext("2d"), m = S && S.move;
+  g.clearRect(0, 0, cv.width, cv.height); if (!m) return;
+  const [x0, y0, x1, y1] = m.map, k = Math.min(cv.width / (x1 - x0), cv.height / (y1 - y0));
+  const X = x => (x - x0) * k, Y = y => (y - y0) * k, R = r => Math.max(1.5, r * k);
+  if (on.edge && m.edge_d) {
+    g.fillStyle = getComputedStyle(document.documentElement).getPropertyValue("--edge");
+    const e = m.edge_d * k; g.fillRect(0, 0, X(x1), e); g.fillRect(0, Y(y1) - e, X(x1), e);
+    g.fillRect(0, e, e, Y(y1) - 2 * e); g.fillRect(X(x1) - e, e, e, Y(y1) - 2 * e);
+  }
+  g.strokeStyle = "#2a2e35"; g.strokeRect(0, 0, X(x1), Y(y1));
+  if (on.items) {
+    g.fillStyle = "#57ab5a"; for (const p of m.materials) { g.fillRect(X(p[0]) - 1, Y(p[1]) - 1, 2, 2); }
+    g.fillStyle = "#ff7eb6"; for (const p of m.consumables) { g.beginPath(); g.arc(X(p[0]), Y(p[1]), 3, 0, 7); g.fill(); }
+  }
+  if (on.lanes) for (const l of m.lanes || []) {
+    g.strokeStyle = l.state === "charging" ? "#ff8f40" : "rgba(255,143,64,.55)"; g.lineWidth = 6;
+    g.beginPath(); g.moveTo(X(l.from[0]), Y(l.from[1])); g.lineTo(X(l.to[0]), Y(l.to[1])); g.stroke(); g.lineWidth = 1;
+  }
+  if (on.tracks) for (const t of m.tracks || []) {
+    g.strokeStyle = t.charge ? "#ff8f40" : t.kind === "projectile" ? "rgba(240,180,41,.7)" : t.boosted ? "rgba(198,120,221,.8)" : "rgba(229,83,75,.6)";
+    g.beginPath(); t.pts.forEach((p, i) => i ? g.lineTo(X(p[0]), Y(p[1])) : g.moveTo(X(p[0]), Y(p[1]))); g.stroke();
+  }
+  if (on.proj) for (const p of m.projectiles) {
+    g.fillStyle = "#f0b429";
+    if (p.slash) { g.strokeStyle = "#f0b429"; g.lineWidth = 3; g.beginPath(); g.moveTo(X(p.slash[0][0]), Y(p.slash[0][1])); g.lineTo(X(p.slash[1][0]), Y(p.slash[1][1])); g.stroke(); g.lineWidth = 1; }
+    g.beginPath(); g.arc(X(p.pos[0]), Y(p.pos[1]), R(p.r), 0, 7); g.fill();
+  }
+  if (on.enemies) for (const e of m.enemies) {
+    g.fillStyle = e.boosted ? "#c678dd" : (e.state === "charging" || e.state === "winding_up") ? "#ff8f40" : "#e5534b";
+    g.beginPath(); g.arc(X(e.pos[0]), Y(e.pos[1]), R(e.r), 0, 7); g.fill();
+  }
+  const p = m.player;
+  if (on.opts && m.options) {
+    const tot = m.options.map(o => o.total), lo = Math.min(...tot), hi = Math.max(...tot);
+    for (const o of m.options) {
+      const q = hi > lo ? (o.total - lo) / (hi - lo) : 0;
+      g.strokeStyle = o.d === m.dir ? "#4ea1ff" : `hsla(${120 - 120 * q},70%,55%,.8)`; g.lineWidth = o.d === m.dir ? 3 : 1.5;
+      g.beginPath(); g.moveTo(X(p.pos[0]), Y(p.pos[1])); g.lineTo(X(o.end[0]), Y(o.end[1])); g.stroke(); g.lineWidth = 1;
+    }
+  }
+  if (on.goal && m.goal) {
+    g.strokeStyle = "#57ab5a"; g.setLineDash([4, 4]); g.beginPath(); g.moveTo(X(p.pos[0]), Y(p.pos[1])); g.lineTo(X(m.goal.pos[0]), Y(m.goal.pos[1])); g.stroke(); g.setLineDash([]);
+    g.beginPath(); g.arc(X(m.goal.pos[0]), Y(m.goal.pos[1]), 6, 0, 7); g.stroke();
+  }
+  g.fillStyle = "#4ea1ff"; g.beginPath(); g.arc(X(p.pos[0]), Y(p.pos[1]), R(p.r), 0, 7); g.fill();
+  g.strokeStyle = "#fff"; g.stroke();
+}
+
+function opts() {
+  const m = S && S.move, t = document.getElementById("opts");
+  if (!m || !m.options) { t.innerHTML = ""; return; }
+  const mx = Math.max(...m.options.map(o => Object.values(o.parts).filter(v => v > 0).reduce((a, b) => a + b, 0)), 1);
+  t.innerHTML = "<tr><th>dir.</th><th>cost</th><th>contact in</th><th style='text-align:left'>components</th></tr>" +
+    m.options.slice().sort((a, b) => a.total - b.total).map(o => {
+      const segs = Object.entries(o.parts).filter(([, v]) => v > 0).map(([k, v]) =>
+        `<i title="${k} ${f1(v)}" style="width:${100 * v / mx}%;background:${PART[k]}"></i>`).join("");
+      const top = Object.entries(o.parts).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, v]) => `${k} ${f1(v)}`).join(", ");
+      return `<tr class="${o.d === m.dir ? "best" : ""}"><td>${NAMES[o.d]}</td><td>${f1(o.total)}</td><td>${o.hit_t == null ? "–" : f1(o.hit_t) + " s"}</td>` +
+        `<td style="text-align:left"><div class="stack">${segs}</div><span class="mut">${top}</span></td></tr>`;
+    }).join("");
+  const g = m.goal ? `goal: ${m.goal.kind} (weight ${f1(m.goal.w)})` : "no goal";
+  document.getElementById("mnote").innerHTML = `${m.safe ? "safe" : `<span class="bad">contact in ${f1(m.ttc)} s</span>`} · crowd within 300 px: ${m.crowd} · edge lane ${m.edge_d ?? "–"} px · ${g}` +
+    (m.agree === false ? ` · <span class="bad">explanation points to ${NAMES[m.best]}, policy ${NAMES[m.dir]}</span>` : "");
+}
+
+function shop() {
+  const s = S && S.shop, el = document.getElementById("shop"); if (!s) return;
+  let h = `<div><b>${esc(s.what || "")}</b></div>`;
+  if (s.type === "shop" && s.offers) {
+    h += `<div class="mut">wave ${s.wave} · gold ${s.gold} · threshold v ${s.floor} · reroll ${s.reroll_price ?? "–"} · rerolls ${s.rerolls ?? "–"}</div>`;
+    h += "<table><tr><th>offer</th><th>tier</th><th>price</th><th>v</th><th>score</th><th>pet</th><th>lock rank</th><th></th></tr>" +
+      s.offers.map(o => {
+        const st = !o.active ? "bought" : o.locked ? "locked" : !o.afford ? "too expensive" : o.cat === "weapon" && !o.can_buy ? "no slot" : o.above_floor === false ? "below threshold" : "";
+        const pick = s.reply && s.reply.slot === o.slot;
+        return `<tr class="${pick ? "best" : ""}"><td>${esc(o.name)}</td><td>${o.tier}</td><td>${o.price}</td><td>${f1(o.v)}</td><td>${o.score == null ? "–" : f1(o.score)}</td>` +
+          `<td>${o.pet == null ? "" : f1(o.pet)}</td><td>${f1(o.lock_rank)}</td><td class="mut">${st}</td></tr>`;
+      }).join("") + "</table>";
+  } else if (s.type === "upgrade" && s.options) {
+    h += "<table><tr><th>upgrade</th><th>tier</th><th>score</th><th>score × (1+tier)</th></tr>" + s.options.map((o, i) =>
+      `<tr class="${i === s.pick ? "best" : ""}"><td>${esc(o.name)}</td><td>${o.tier}</td><td>${f1(o.score)}</td><td>${f1(o.v)}</td></tr>`).join("") + "</table>";
+  }
+  el.innerHTML = h;
+  document.getElementById("log").innerHTML = (S.shop_log || []).slice().reverse().map(r => `<div>wave ${r.wave} · ${esc(r.what)}</div>`).join("");
+}
+
+const LIVE = {hp:"HP", max_hp:"max HP", armor:"armor", dodge:"dodge", speed:"speed", level:"level", xp:"XP", gold:"gold"};
+function stats() {
+  const st = S && S.stats, el = document.getElementById("stats"); if (!st) return;
+  const live = Object.entries(st.live || {}).filter(([, v]) => v != null).map(([k, v]) => `<div><span>${LIVE[k] || k}</span><b>${f1(v)}</b></div>`);
+  const stat = Object.entries(st.stat || {}).map(([k, v]) => `<div><span>${esc(k.replace("stat_", ""))}</span><b>${f1(v)}</b></div>`);
+  el.innerHTML = live.join("") + (stat.length ? `<div style="grid-column:1/-1" class="mut">stat_* after the shop of wave ${st.wave ?? "–"}</div>` + stat.join("") : "");
+}
+let BAG = [], bagv = null, bagBusy = false;
+const open_ = new Set();
+function bagRow(e, rej) {
+  const p = e.parts || {};
+  return `<tr><td>${esc(e.name)}</td><td class="mut">${esc(e.src)}</td><td>${e.tier ?? ""}</td><td>${e.price ?? ""}</td><td>${e.v == null ? "" : f1(e.v)}</td>` +
+    `<td>${e.score == null ? "" : f1(e.score)}</td><td>${p.stat == null ? "" : f1(p.stat)}</td><td>${p.val ? f1(p.val) : ""}</td><td>${p.pet ? f1(p.pet) : ""}</td>` +
+    `<td>${p.surv ? f1(p.surv) : ""}</td><td>${e.dps_pct == null ? "" : f1(e.dps_pct) + "%"}</td>` +
+    (rej ? `<td>${e.affordable ? "yes" : "<span class='bad'>no</span>"}</td><td class="mut" style="text-align:left">${esc(e.why)}</td>` : "") + "</tr>";
+}
+const BAGH = "<th>item</th><th>source</th><th>tier</th><th>price</th><th>v</th><th>score</th><th>stats</th><th>VAL</th><th>pet</th><th>survival</th><th>weapon ΔDPS</th>";
+function bagDraw() {
+  const el = document.getElementById("bag"); if (!BAG.length) return;
+  const all = document.getElementById("bagall").checked;
+  el.innerHTML = BAG.map(w => {
+    const spent = w.got.filter(e => e.src === "purchase").reduce((a, e) => a + (e.price || 0), 0);
+    const names = w.got.map(e => esc(e.name)).join(", ") || "nothing";
+    const sum = `<b>${w.wave === 0 ? "start" : "after wave " + w.wave}</b> · added ${w.got.length}${spent ? ` (purchases ${spent} gold)` : ""}: ${names}` +
+      (w.sold.length ? ` · sold: ${w.sold.map(e => esc(e.name) + " " + e.sell).join(", ")}` : "") +
+      ` · rejected ${w.rejected.length} · rerolls ${w.rerolls} · locks ${w.locks}`;
+    const body = `<h3>Added</h3><table><tr>${BAGH}</tr>${w.got.map(e => bagRow(e, false)).join("")}</table>` +
+      (w.rejected.length ? `<h3>Rejected</h3><table><tr>${BAGH}<th>affordable?</th><th style="text-align:left">reason</th></tr>${w.rejected.map(e => bagRow(e, true)).join("")}</table>` : "");
+    return `<details data-w="${w.wave}" ${all || open_.has(w.wave) ? "open" : ""}><summary>${sum}</summary>${body}</details>`;
+  }).join("");
+  el.querySelectorAll("details").forEach(d => d.ontoggle = () => { const w = +d.dataset.w; d.open ? open_.add(w) : open_.delete(w); });
+}
+document.getElementById("bagall").onchange = bagDraw;
+function bag() {
+  if (!S || S.bag_v == null || S.bag_v === bagv || bagBusy) return;
+  bagBusy = true; const v = S.bag_v;
+  fetch("bag").then(r => r.json()).then(b => { BAG = b; bagv = v; const el = document.getElementById("bag"), top = el.scrollTop; bagDraw(); el.scrollTop = top; })
+    .finally(() => { bagBusy = false; });
+}
+// Pause: POST pause toggles the state in watchfeed, run.py waits in hold(), the bridge and the game stand still. At the moment of the pause the backpack is
+// fetched anew (bagv = null), the character card from the last state.
+let PAUSED = false;
+const pbtn = document.getElementById("pause");
+function setPaused(p) {
+  if (p === PAUSED) return;
+  PAUSED = p; document.body.classList.toggle("paused", p);
+  pbtn.textContent = p ? "resume (space)" : "pause (space)";
+  if (p) bagv = null;
+}
+function togglePause() {
+  fetch("pause", {method: "POST"}).then(r => r.json()).then(j => { setPaused(j.paused); render(); }).catch(() => {});
+}
+pbtn.onclick = togglePause;
+document.addEventListener("keydown", e => {
+  if (e.code !== "Space" || e.repeat || /^(INPUT|TEXTAREA|SELECT|BUTTON|SUMMARY)$/.test(e.target.tagName)) return;
+  e.preventDefault(); togglePause();
+});
+function render() { if (!S) return; setPaused(!!S.paused); bar(S.bar || {}); draw(); opts(); shop(); stats(); bag(); }
+function connect() {
+  const es = new EventSource("feed");
+  es.onmessage = ev => { S = JSON.parse(ev.data); render(); };
+  es.onerror = () => { es.close(); setTimeout(connect, 2000); };
+}
+connect();
+</script>
+</body>
+</html>

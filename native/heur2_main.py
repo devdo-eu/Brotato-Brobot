@@ -1,0 +1,181 @@
+"""heur2.exe: the heur2 harness for the native Windows game (bridge --bridge-cpu=1, CPU player in co-op).
+
+Without arguments run.py --external-game with the reference series settings (heur2br + heur2, weapon from choose_start, fog,
+camera frame, threat radius 250, puddles without cost); danger comes from meta (the human's menu choice). Command-line
+arguments go after the defaults, so they override them (e.g. --port).
+
+No files by default: without --log (and without --out) heur2.exe writes nothing (run.py --no-files, output to devnull).
+--log writes the game result and heur2.log to %LOCALAPPDATA%\\BrotatoBotPlayer\\runs\\<time>_p<port>_<pid>
+(run_dir_name), for bug reports.
+
+--policy heur2|heur3 (first argument, default heur2): the CPU player movement policy. heur2 is heur2br, heur3 is
+heur2br with targets on looters, spawners, shooters and trees (policies.HeurMove3); the shop is heur2 in both.
+
+--replay OUTPUT GAME...: movement decisions on saved states (states.jsonl.gz from --dump-states 1) on the same path
+as run.py (honest_view, threat_view, decide), one JSON line per state; for comparing heur2.exe with the harness in Docker.
+With --policy before --replay it computes the chosen policy.
+"""
+import datetime
+import gzip
+import json
+import os
+import re
+import shutil
+import sys
+import tempfile
+import time
+import traceback
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "harness"))
+import kinematics  # noqa: E402
+import policies  # noqa: E402
+import run  # noqa: E402
+
+# Decision settings like in the helper reference series (coop*_det2_hlp): puddles without cost (--puddle-k 0),
+# camera frame and fog (--view-honest, --fog-honest); agreement test: native/defaults_test.py. Danger from meta.
+DEFAULTS = ["--external-game", "--move-policy", "heur2br", "--shop-policy", "heur2", "--start-policy", "shop",
+            "--danger", "6", "--fog-honest", "--view-honest", "--puddle-k", "0", "--log-allies", "--dump-msgs"]
+# --dump-msgs: full shop, upgrade and crate messages into msgs.jsonl.gz, for an offline shop replay on
+# states from the user games (native CPU buys fewer weapons than in the hh1 series at the same offers)
+# --policy: name in the co-op menu -> policies.MOVE key
+POLICIES = {"heur2": "heur2br", "heur3": "heur3", "helper": "helper"}
+
+
+def replay(out, games, view=True, fog=True, policy="heur2br"):
+    """States of each game in order through a fresh policy with the game seed (policy state as in the game with --dump-states 1)."""
+    with open(out, "w", encoding="utf-8") as f:
+        for g in games:
+            move = None
+            with gzip.open(os.path.join(g, "states.jsonl.gz"), "rt", encoding="utf-8") as fh:
+                for line in fh:
+                    row = json.loads(line)
+                    if move is None:
+                        move = policies.MOVE[policy](row["seed"])
+                    s = row["state"]
+                    v = kinematics.threat_view(kinematics.honest_view(s, view, fog), kinematics.THREAT_R)
+                    f.write(json.dumps({"g": os.path.basename(os.path.normpath(g)), "f": s["f"],
+                                        "dir": move.decide(v).get("dir", 0)}) + "\n")
+
+
+def run_dir_name(argv, now=None, pid=None):
+    """Result directory in runs: start second, port and pid. The bridge launches a separate heur2.exe on the port of each CPU
+    (7777 + k); after "New run" all start at once, and with only the second in the name (until 8.11) two CPUs wrote to
+    one directory (one summary lost, steps.jsonl.gz interleaved). The beginning of the name as before, it sorts
+    by time."""
+    port = argv[argv.index("--port") + 1] if "--port" in argv[:-1] else "7777"
+    now = now or datetime.datetime.now()
+    return f"{now.strftime('%Y%m%d_%H%M%S')}_p{port}_{pid if pid is not None else os.getpid()}"
+
+
+RUN_RE = re.compile(r"^\d{8}_\d{6}(?:_p\d+_\d+)?$")
+KEEP_RUNS = 100  # result directories stay in runs
+KEEP_AGE_S = 24 * 3600  # never deletes a directory younger than this
+
+
+def prune_runs(base, current, keep=KEEP_RUNS, age_s=KEEP_AGE_S, now=None):
+    """Deletes the oldest result directories in base beyond keep; only names from run_dir_name (or the old ones, a bare second),
+    never current or a directory modified in the last age_s. Several heur2.exe at once (CPUs after "New run") may delete
+    the same one: deletion errors are skipped. Returns the list of deleted names."""
+    now = now or time.time()
+    try:
+        names = sorted(n for n in os.listdir(base) if RUN_RE.match(n) and os.path.isdir(os.path.join(base, n)))
+    except OSError:
+        return []
+    gone = []
+    for n in names[:max(len(names) - keep, 0)]:
+        p = os.path.join(base, n)
+        try:
+            if os.path.abspath(p) == os.path.abspath(current) or now - os.path.getmtime(p) < age_s:
+                continue
+        except OSError:
+            continue
+        shutil.rmtree(p, ignore_errors=True)
+        gone.append(n)
+    return gone
+
+
+def main():
+    argv = sys.argv[1:]
+    policy = "heur2br"
+    if argv[:1] == ["--policy"]:
+        if len(argv) < 2 or argv[1] not in POLICIES:
+            raise SystemExit(f"--policy: jedna z {', '.join(POLICIES)}")
+        policy, argv = POLICIES[argv[1]], argv[2:]
+    if argv[:1] == ["--replay"]:
+        replay(argv[1], argv[2:], policy=policy)
+        return
+    # policy selection after the defaults: argparse takes the last --move-policy
+    argv = ["--move-policy", policy] + argv
+    # code commit from build_heur2.sh (file in the PyInstaller bundle), into summary.json harness_commit
+    cf = os.path.join(getattr(sys, "_MEIPASS", ""), "heur2_commit.txt")
+    if "--commit" not in argv and os.path.exists(cf):
+        argv += ["--commit", "heur2exe_" + open(cf, encoding="utf-8").read().strip()]
+    logging = "--log" in argv
+    argv = [x for x in argv if x != "--log"]
+    if not logging and "--out" not in argv:
+        # default: no files at all; harness output goes nowhere
+        sys.stdout = sys.stderr = open(os.devnull, "w", encoding="utf-8")
+        sys.argv = [sys.argv[0]] + DEFAULTS + argv + ["--no-files"]
+        try:
+            run.main()
+        except TimeoutError:
+            sys.exit(0)
+        except Exception:
+            sys.exit(1)
+        return
+    pruned = []
+    if "--out" not in argv:
+        base = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "BrotatoBotPlayer", "runs")
+        argv += ["--out", os.path.join(base, run_dir_name(argv))]
+        pruned = prune_runs(base, argv[-1])
+    # harness output always to heur2.log (utf-8) in the result directory: an exe without a console (--noconsole) has stdout None,
+    # and a pipe or file under Windows/Wine has cp1252 or an invalid handle (UnicodeEncodeError on Polish characters)
+    i = argv.index("--out") + 1
+    log = open_log(argv[i])
+    if log is None:
+        # no space, no write permission or the path occupied by a file (bug hunt 8.11): a directory in TEMP, and without it
+        # the game without saving the result; an unhandled exception would open a PyInstaller window
+        alt = os.path.join(tempfile.gettempdir(), "BrotatoBotPlayer", "runs", os.path.basename(os.path.normpath(argv[i])))
+        log = open_log(alt)
+        if log is not None:
+            argv[i] = alt
+    sys.stdout = sys.stderr = log or open(os.devnull, "w", encoding="utf-8")
+    if pruned:
+        say(f"heur2: removed old runs directories: {len(pruned)} ({pruned[0]} … {pruned[-1]})")
+    sys.argv = [sys.argv[0]] + DEFAULTS + argv
+    # an exe without a console: an unhandled exception opens a PyInstaller window and blocks coop.ps1, so everything goes to the log
+    try:
+        run.main()
+        say("heur2: end")
+    except TimeoutError:
+        # no game in --accept-s (warm-up in coop.ps1 or the game did not add the CPU): normal exit
+        say('heur2: the game did not connect, exiting')
+        sys.exit(0)
+    except Exception:
+        # writing to the log can also fail (full disk), and an exception here would again open the window
+        try:
+            traceback.print_exc()
+            sys.stdout.flush()
+        except Exception:
+            pass
+        sys.exit(1)
+
+
+def open_log(out):
+    """heur2.log in the result directory (utf-8, line buffered) or None when the directory or file cannot be created."""
+    try:
+        os.makedirs(out, exist_ok=True)
+        return open(os.path.join(out, "heur2.log"), "w", encoding="utf-8", buffering=1)
+    except OSError:
+        return None
+
+
+def say(msg):
+    try:
+        print(msg, flush=True)
+    except OSError:
+        pass
+
+
+if __name__ == "__main__":
+    main()

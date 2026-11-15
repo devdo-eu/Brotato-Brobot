@@ -1,0 +1,139 @@
+"""Test of Jungle holes. A hole is a capsule
+blocking the character body; heur2 and the helper compute movement with pushing out of holes and do not walk into one when the target lies behind
+the hole. Without holes in the state decisions are unchanged. Run: python3 test_holes.py (harness directory)."""
+import math
+import kinematics
+import policies
+
+HOLE = {"a": [965.0, 700.0], "b": [1035.0, 700.0], "r": 70.0}
+
+
+def state(holes=True, mat=(1000.0, 950.0)):
+    s = {"player": {"pos": [1000.0, 600.0], "speed": 450.0, "r": 21, "vel": [0.0, 0.0], "hp": 20, "max_hp": 20,
+                    "hurt_pos": [1000.0, 613.0]},
+         "enemies": [], "projectiles": [], "materials": [list(mat)], "consumables": [], "map": [0, 0, 2000, 1400],
+         "wave": 4, "neutrals": []}
+    if holes:
+        s["holes"] = [dict(HOLE)]
+        s["player"]["body"] = [[1000.0, 588.0], 24.0]
+    return s
+
+
+# 1. geometry: segment in the pos frame (body 12 px higher), radius hole + body; a point in the middle is pushed out to the edge
+hl = kinematics.holes(state())
+assert hl == [((965.0, 712.0), (1035.0, 712.0), 94.0)], hl
+x, y = kinematics.push_out(1000.0, 650.0, hl)
+assert abs(y - (712.0 - 94.0)) < 1e-6 and x == 1000.0, (x, y)
+assert kinematics.push_out(1000.0, 500.0, hl) == (1000.0, 500.0)
+assert kinematics.holes(state(holes=False)) == []
+
+# 2. heur2 and helper: target behind the hole, without a hole in the straight-down state (5), with a hole a different direction that shifts
+for cls in (policies.HeurMove2Br, policies.HelperMove):
+    d0 = cls(1).decide(state(holes=False))["dir"]
+    assert d0 == 5, (cls.__name__, d0)
+    m = cls(1)
+    s = state()
+    d1 = m.decide(s)["dir"]
+    dx, dy = policies.DIRS[d1]
+    # a 0.1 s step in the chosen direction after pushing out moves away from the position by at least 20 px
+    nx, ny = kinematics.push_out(1000.0 + dx * 45.0, 600.0 + dy * 45.0, hl)
+    moved = math.hypot(nx - 1000.0, ny - 600.0)
+    print(cls.__name__, "no hole", d0, "with hole", d1, policies.DIRS[d1], "shift", round(moved, 1))
+    assert d1 != 5 and moved > 20.0, (cls.__name__, d1, moved)
+
+# 3. character right above the hole (standing state from release 10): the helper does not choose the downward direction
+s = state()
+s["player"]["pos"] = [1000.0, 618.0]
+s["player"]["body"] = [[1000.0, 606.0], 24.0]
+s["player"]["hurt_pos"] = [1000.0, 631.0]
+d = policies.HelperMove(1).decide(s)["dir"]
+assert d not in (0, 5), d
+
+# 4. detour: target behind the hole crosses it, detour point beyond the end of the capsule; without a crossing the target is unchanged
+w = kinematics.detour(1000.0, 618.0, 1000.0, 950.0, hl)
+assert w in ((965.0 - 124.0, 712.0), (1035.0 + 124.0, 712.0)), w
+assert kinematics.detour(1000.0, 500.0, 1300.0, 500.0, hl) == (1300.0, 500.0)
+
+# 5. passage (standing state from release 10, wave 4 c4z2): character below the hole, target above it; movement like the game (0.1 s step,
+# pushing out of the hole, a steep direction into the hole stands still as in the game: kinematics.hole_step); in 60 steps without a deadlock (3 steps in a row with direction != 0 and movement < 10 px), the helper
+# reaches the target (heur2 and heur3 without threats stand with direction 0 because of place cost, that is not the hole)
+def walk(cls, start, mat):
+    m = cls(1)
+    x, y = start
+    stuck = 0
+    for _ in range(60):
+        s = state(mat=mat)
+        s["player"]["pos"], s["player"]["body"], s["player"]["hurt_pos"] = [x, y], [[x, y - 12.0], 24.0], [x, y + 13.0]
+        d = m.decide(s)["dir"]
+        dx, dy = policies.DIRS[d]
+        nx, ny = kinematics.hole_step(x, y, dx, dy, 45.0, hl)
+        stuck = stuck + 1 if d and math.hypot(nx - x, ny - y) < 10.0 else 0
+        x, y = nx, ny
+        if stuck >= 3:
+            return "stuck", (round(x), round(y))
+        if math.hypot(x - mat[0], y - mat[1]) < 80.0:
+            return "reached", (round(x), round(y))
+    return "not stuck", (round(x), round(y))
+
+
+for cls in (policies.HeurMove2Br, policies.HeurMove3, policies.HelperMove):
+    # last start: heur3 in Wine (release 10 with patch v1) stood 5.2 s at (1002, 937) below the end of the capsule, direction NE
+    for start, mat in (((1000.0, 820.0), (1000.0, 450.0)), ((1000.0, 618.0), (1000.0, 950.0)), ((1030.0, 830.0), (980.0, 480.0)),
+                       ((905.0, 798.0), (1150.0, 500.0))):
+        res, end = walk(cls, start, mat)
+        print(cls.__name__, "start", start, "goal", mat, res, end)
+        assert res == "reached" or (res != "stuck" and cls is not policies.HelperMove), (cls.__name__, start, mat, res, end)
+print("ok")
+
+# 6. step like in the game: a direction almost perpendicular into the hole stands still, a diagonal one at the edge slides
+assert kinematics.hole_step(905.0, 798.0, 0.7071, -0.7071, 45.0, hl) == (905.0, 798.0)
+nx, ny = kinematics.hole_step(1000.0, 618.0, 0.7071, 0.7071, 45.0, hl)
+assert nx > 1020.0 and abs(ny - 618.0) < 1e-6, (nx, ny)
+print("ok")
+
+# 7. state from the game (coop2_z2 s118 wave 4, frame 5263, --dump-states): the helper chases the carnivorus_plant behind the hole
+# and stood for 7.1 s. Three local minima: the point APP_K x range in front of the plant in the hole (GOAL_HOLE), a detour from the side of the
+# character when no candidate has a free second segment (DETOUR_ENDS), a direction into the hole stands still closer to the target than the
+# ends of moves that pass it (STALL_PX). Walk as in 5 on the game state (world stands still, the target may be switched):
+# without the fixes a deadlock, with the fixes 40 steps without a deadlock. drop: without the plant 134479 (target 134407, point in the hole).
+import json
+import os
+S118 = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "test_holes_s118.json")))
+
+
+def walk118(fix, drop=None):
+    m = policies.HelperMove(118)
+    kinematics.DETOUR_ENDS = m.GOAL_HOLE = fix
+    m.STALL_PX = 1.0 if fix else -1.0
+    x, y = S118["player"]["pos"]
+    hl118 = kinematics.holes(S118)
+    stuck, path = 0, []
+    for _ in range(40):
+        s = json.loads(json.dumps(S118))
+        if drop is not None:
+            s["enemies"] = [e for e in s["enemies"] if e.get("id") != drop]
+        p = s["player"]
+        ox, oy = x - p["pos"][0], y - p["pos"][1]
+        p["pos"] = [x, y]
+        p["body"][0] = [p["body"][0][0] + ox, p["body"][0][1] + oy]
+        if p.get("hurt_pos"):
+            p["hurt_pos"] = [p["hurt_pos"][0] + ox, p["hurt_pos"][1] + oy]
+        v = kinematics.threat_view(kinematics.honest_view(s, True, True), kinematics.THREAT_R, 0.0, 11)
+        d = m.decide(v)["dir"]
+        dx, dy = policies.DIRS[d]
+        n = math.hypot(dx, dy) or 1.0
+        nx, ny = kinematics.hole_step(x, y, dx / n, dy / n, p["speed"] * 0.1, hl118)
+        stuck = stuck + 1 if d and math.hypot(nx - x, ny - y) < 10.0 else 0
+        x, y = nx, ny
+        path.append(d)
+        if stuck >= 3:
+            return "stuck", (round(x), round(y)), path
+    return "not stuck", (round(x), round(y)), path
+
+
+for drop in (None, 134479):
+    res0, res1 = walk118(False, drop), walk118(True, drop)
+    print("s118 without", drop, "before", res0[:2], "after", res1[:2], res1[2][:12])
+    assert res0[0] == "stuck" and res1[0] == "not stuck", (res0, res1)
+kinematics.DETOUR_ENDS = True
+print("ok")
