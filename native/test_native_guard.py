@@ -148,4 +148,32 @@ with tempfile.TemporaryDirectory() as d:
     made = [os.path.join(r_, f) for x in (la, tmp, cwd) for r_, ds, fs in os.walk(x) for f in fs + ds]
     assert not made, made
     print("no files by default OK")
+# 6. old result directories: without --log heur2.exe neither creates nor deletes anything in runs (no rotation);
+# with --log it writes its own directory and removes the oldest ones so that 100 old ones stay next to its own
+with tempfile.TemporaryDirectory() as d:
+    la, tmp = os.path.join(d, "la"), os.path.join(d, "tmp")
+    runs = os.path.join(la, "BrotatoBotPlayer", "runs")
+    old = time.time() - 3 * 24 * 3600
+    for k in range(105):
+        x = os.path.join(runs, "20260101_%06d_p7777_1" % k)
+        os.makedirs(x)
+        os.utime(x, (old, old))
+    os.makedirs(tmp)
+    env = dict(os.environ, LOCALAPPDATA=la, TMPDIR=tmp, TEMP=tmp, TMP=tmp)
+    before = sorted(os.listdir(runs))
+
+    def h2(*extra):
+        return subprocess.run([sys.executable, os.path.join(HERE, "heur2_main.py"), "--port", "7794", "--accept-s", "1",
+                               *extra], env=env, cwd=tmp, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120)
+    r = h2()
+    assert r.returncode == 0 and not r.stdout and not r.stderr, (r.returncode, r.stderr[-300:])
+    assert sorted(os.listdir(runs)) == before, "runs changed without --log"
+    assert os.listdir(tmp) == [] and sorted(os.listdir(la)) == ["BrotatoBotPlayer"], (os.listdir(tmp), os.listdir(la))
+    r = h2("--log")
+    after = sorted(os.listdir(runs))
+    new = [n for n in after if n not in before]
+    assert r.returncode == 0 and len(new) == 1 and len(after) == 101, (r.returncode, len(new), len(after))
+    assert not set(before[:5]) & set(after) and set(before[5:]) <= set(after)
+    print("rotation only with --log OK")
+
 print("OK")

@@ -61,8 +61,9 @@ content; tested with game version 1.2.0.1; 1.2.0.3 checked by code review, live 
    ```
    powershell -ExecutionPolicy Bypass -File start_botplayer.ps1 -GameDir "<directory with Brotato.exe and Brotato.pck>" -NoSteam
    ```
-   The launcher copies the game executable, its `.pck` and the `.dll` files next to it into its own folder (nothing is
-   written to the game directory) and copies them again when they change. On every start it writes an `override.cfg`
+   The launcher copies the game executable, its `.pck`, the `.dll` files and `steam_data.json` (when present) from
+   the game directory into its own folder (nothing is written to the game directory) and copies them again when they
+   change. On every start it writes an `override.cfg`
    with only the bridge autoload (by its absolute path) and, unless `-NoSteam`, a `steam_appid.txt` so that the Steam
    build starts from the copy. Then it starts the game with the `--bridge-*` options and runs `heur2.exe` once in the
    background so the first CPU joins quickly.
