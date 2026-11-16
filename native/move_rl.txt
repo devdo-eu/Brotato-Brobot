@@ -1,7 +1,7 @@
-# Weights of the heur2.exe rl policy: movement model u260, the file move_rl.mlk2 next to heur2.exe.
+# Weights of the heur2.exe rl policy: movement model u430, the file move_rl.mlk2 next to heur2.exe.
 # Export: python3 harness/mlkc.py export move_rl.npz move_rl.mlk2 (int8, mlk2 kernel). package_release.sh checks the mlk2 line.
-npz 8c8aeac02e4762ed2ae36f82add4076a523fd3c7937888888c9a897e54dfbf12
-mlk2 335cd931b49fdde4518f2bdab2e605355e7bd90423b2ed5662cf50c63a5677bd
+npz 3faed5432e647c0e6eb2d910e74a3c7ecb17bcf7e8c1c8b8fee4f3a90ff7bd6e
+mlk2 a392f5dbb7a5c6c6e16ebba5dd43a92cc7da11ecf2108fdc66d9f9090a2940b5
 # Shop of the RL CPU: the S3 shop model (ml/shop_s3.txt, shop_s3_int8.npz) as shop_rl.npz next to heur2.exe.
 # package_release.sh checks the shop line.
 shop 94f35dda82e5ee52ad2c7001f5827400df1c4d8efa9c6f75ddae132c5dc9f24f

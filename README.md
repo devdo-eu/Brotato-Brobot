@@ -7,7 +7,7 @@ CPU teammates for Brotato co-op: add up to three bot players on the co-op charac
 ## Features
 
 - **CPU players in co-op** — a GDScript mod (the bridge) adds up to three CPU players on the co-op character screen ("+ CPU Helper", "+ CPU RL", F9 or the gamepad View button); each CPU rejoins by itself after "New run"
-- **Two CPU types** — Helper: `helper` movement (threat view with fog and camera limits, projectile prediction) and the `heur2` shop; RL: movement from the model u260 trained with PPO and shop decisions from the S3 shop model, both run by a small C kernel (`mlk2`) with no numpy; level-ups and crates use `heur2` in both; one Windows process `heur2.exe` per CPU
+- **Two CPU types** — Helper: `helper` movement (threat view with fog and camera limits, projectile prediction) and the `heur2` shop; RL: movement from the model u430 trained with PPO and shop decisions from the S3 shop model, both run by a small C kernel (`mlk2`) with no numpy; level-ups and crates use `heur2` in both; one Windows process `heur2.exe` per CPU
 - **CPU panel** — on the shop and level-up screens, with a button that removes the selected CPU; a CPU without its process confirms by itself after about 5 s and the bridge restarts the process
 - **Headless games in Docker** — `run.py` plays seeded games with any policy mix and writes per-step logs and summaries; `eval/` compares series in pairs by seed
 - **Learned policies** — behaviour cloning, DAgger and PPO for movement and a shop model, with numpy inference in Docker and a C kernel in `heur2.exe`
@@ -44,7 +44,7 @@ content; tested with game version 1.2.0.1; 1.2.0.3 checked by code review, live 
 | `harness/` | policies (`policies.py`: `helper` movement, `heur2` shop and others), state encoders, `run.py` for games in Docker |
 | `harness/mlmodel.py`, `harness/encode.py` | numpy inference for the learned movement policy (`--move-policy ml`) |
 | `harness/mlkc.py`, `native/mlk2/` | the same movement model through the C kernel `mlk2` (int8, AVX2 and AVX-VNNI paths), used by `heur2.exe --policy rl`; `build_mlk2.sh` builds `mlk2.dll` and `mlk2.so` in Docker |
-| `native/move_rl.txt` | sha256 of the RL CPU weights (u260 `.npz`, the exported `move_rl.mlk2` and the shop weights `shop_rl.npz`) |
+| `native/move_rl.txt` | sha256 of the RL CPU weights (u430 `.npz`, the exported `move_rl.mlk2` and the shop weights `shop_rl.npz`) |
 | `harness/mlshop.py`, `harness/shopenc.py` | learned shop model S3 (`--shop-policy ml`, numpy) |
 | `harness/mlshopc.py`, `native/mlk2/mlshop.c` | the same shop model through the C kernel in `mlk2` without numpy, used by the RL CPU in `heur2.exe` |
 | `ml/` | training: behaviour cloning and DAgger (`train_bc.py`), PPO (`train_rl.py`), shop model (`shop_prep.py`, `shop_train.py`, `shop_dag.py`) |
@@ -62,7 +62,7 @@ content; tested with game version 1.2.0.1; 1.2.0.3 checked by code review, live 
    python3 harness/mlkc.py export move_rl.npz dist/move_rl.mlk2  # needs numpy (Dockerfile.ml)
    cp shop_s3_int8.npz dist/shop_rl.npz                           # the S3 shop weights, used as they are
    ```
-   `move_rl.npz` is the u260 asset and `shop_s3_int8.npz` the shop model asset of the GitHub release (see
+   `move_rl.npz` is the u430 asset and `shop_s3_int8.npz` the shop model asset of the GitHub release (see
    [Results](#results)); `native/move_rl.txt` has the sha256 of all three files.
 2. Make a folder for the modded game (for example `C:\Games\BrotatoBotPlayer`) and put in it `dist/heur2.exe`,
    `dist/move_rl.mlk2` and `dist/shop_rl.npz` (next to `heur2.exe`), `godot/bridge.gd` (in a `godot` subfolder) and
@@ -94,9 +94,8 @@ Adding and removing CPU players, on the co-op character selection screen:
 
 - add: the "+ CPU Helper" or "+ CPU RL" button, or F9 or View on the gamepad of a player in the team; F9 and View
   add Helper, or RL when the launcher is started with `-CpuPolicy rl`; a team has at most 4 players;
-- an RL CPU plays the model with any number of players; in a team of 4 it was weaker than Helper in the test series
-  (see [Results](#results));
-- an RL CPU moves with the u260 model and buys with the S3 shop model; level-ups and crates are the same as Helper's;
+- an RL CPU plays the model with any number of players (see [Results](#results));
+- an RL CPU moves with the u430 model and buys with the S3 shop model; level-ups and crates are the same as Helper's;
 - without `move_rl.mlk2` next to `heur2.exe`, or with a broken file or an exe built without `ML=...`, an RL CPU
   moves like Helper for the whole run; without `shop_rl.npz` (or with a broken file, or without `ML=...`) it buys
   like Helper for the whole run;
@@ -141,7 +140,7 @@ that has all content unlocked; series played with it are comparable only with ea
   teammates and the version shipped in `heur2.exe`.
 - `ml` (movement): a small transformer trained by behaviour cloning on `helper` and then PPO; inference is
   numpy only, weights are a `.npz` file passed with `--model`. `mlc` is the same model through the `mlk2` kernel.
-- `rl` (movement): `mlc` with the u260 weights (`move_rl.mlk2` next to `heur2.exe`); the "RL" CPU type of the
+- `rl` (movement): `mlc` with the u430 weights (`move_rl.mlk2` next to `heur2.exe`); the "RL" CPU type of the
   bridge.
 - `ml` (shop): the S3 shop model, see [the shop model](#shop-model-s3); `mlc` is the same model through the `mlk2`
   kernel, and `rl` is `mlc` with `shop_rl.npz` next to `heur2.exe` (the shop of the "RL" CPU type, chosen by
@@ -171,25 +170,35 @@ Reference series of `helper` (with DLC):
 | 3 CPU | Cube | 1101–1200 | 100 | 26.04 | 94/100 |
 | 4 CPU | Cube | 1101–1200 | 100 | 25.29 | 90/100 |
 
-RL movement model u260 (`ml`) against `helper`, paired (with DLC):
+RL movement model u430 (`ml`) against `helper`, paired (with DLC):
 
 | Team | Machine | Seeds | Pairs | Last wave, uncapped, `ml` vs `helper` | Wins `ml` / `helper` | Losses before wave 20 (on wave 18) |
 | --- | --- | --- | --- | --- | --- | --- |
-| 2 CPU | main | 6001–6200 | 200 | 26.90 vs 26.25, Δ +0.65 (paired t-test p 0.005) | 194 / 186 (paired permutation p 0.078) | |
-| 3 CPU | Cube | 1101–1160 | 60 | Δ −0.07 (paired t-test p 0.91) | 54 / 56 (paired permutation p 0.75) | |
-| 4 CPU | Cube | 1101–1220 | 120 | 23.98 vs 25.20, Δ −1.22 (paired t-test t −2.56; paired permutation p 0.011) | 90 / 106 (McNemar p 0.014; discordant pairs 11 / 27) | 30 / 14 (19 / 7) |
+| 2 CPU | main | 6001–6200 | 200 | 26.98 vs 26.25, Δ +0.72 (paired permutation p 0.008) | 193 / 186 (McNemar p 0.19) | 7 / 14 (4 / 8) |
+| 3 CPU | main | 101–220 | 120 | no paired `helper` series; against u390 below | | |
+| 4 CPU | Cube | 1101–1220 | 120 | 25.37 vs 25.20, Δ +0.17 (paired permutation p 0.69) | 109 / 106 (McNemar p 0.69) | 11 / 14 (8 / 7) |
 
-With 2 CPU u260 meets the criterion; the capped difference is +0.07 (paired permutation, p 0.10). With 3 CPU it is
-level with `helper`. With 4 CPU it is significantly weaker: it loses 16 more games before wave 20, 12 of them on wave
-18. The RL CPU still plays the model in a team of 4; choose Helper there for the stronger teammate.
+With 2 CPU u430 meets the criterion. With 4 CPU it is level with `helper`. With 3 CPU there is no paired `helper`
+series for u430; the previous candidate u390 played 3 CPU on Cube (1101–1220, 120 pairs) against `helper`: 26.56 vs
+26.12, Δ +0.43 (paired permutation p 0.20), wins 115 / 113 (McNemar p 0.77). u430 was chosen over u390, paired
+(with DLC):
 
-The u260 weights (`move_rl.npz`, 12 737 563 bytes, sha256
-`8c8aeac02e4762ed2ae36f82add4076a523fd3c7937888888c9a897e54dfbf12`) are not in the repository; they are meant to be
+| Team | Machine | Seeds | Pairs | Last wave, uncapped, u430 vs u390 | Wins u430 / u390 | Losses before wave 20 (on wave 18) |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2 CPU | main | 6001–6200 | 200 | 26.98 vs 26.80, Δ +0.17 (paired permutation p 0.56) | 193 / 187 (McNemar p 0.24) | 7 / 13 (4 / 9) |
+| 3 CPU | main | 101–220 | 120 | 26.32 vs 26.28, Δ +0.04 (paired permutation p 0.92) | 113 / 114 (McNemar p 1.0) | 7 / 6 (7 / 5) |
+| 4 CPU | Cube | 1101–1220 | 120 | 25.37 vs 25.43, Δ −0.07 (paired permutation p 0.86) | 109 / 108 (McNemar p 1.0) | 11 / 12 (8 / 5) |
+
+Over all 440 pairs Δ is +0.07 (paired permutation p 0.69). The paired permutation tests use 20 000 draws on the
+paired differences of the uncapped last wave; McNemar is exact.
+
+The u430 weights (`move_rl.npz`, 12 738 398 bytes, sha256
+`3faed5432e647c0e6eb2d910e74a3c7ecb17bcf7e8c1c8b8fee4f3a90ff7bd6e`) are not in the repository; they are meant to be
 attached to the GitHub release. The Docker harness plays them with `--move-policy ml --model <path>`
 (`Dockerfile.ml`). `heur2.exe --policy rl` plays them after `harness/mlkc.py export` as `move_rl.mlk2` (4 302 912
-bytes, sha256 `335cd931b49fdde4518f2bdab2e605355e7bd90423b2ed5662cf50c63a5677bd`, int8). On the 14 703 states of one
+bytes, sha256 `a392f5dbb7a5c6c6e16ebba5dd43a92cc7da11ecf2108fdc66d9f9090a2940b5`, int8). On the 14 703 states of one
 recorded game the exe chose the same direction as the Python kernel in every state; the int8 kernel differs from
-the fp32 numpy model in 93 states (0.63%).
+the fp32 numpy model in 113 states (0.77%).
 
 ### Shop model S3
 
@@ -211,7 +220,17 @@ DLC and the full shop pool under the same conditions as above (not reproducible 
 
 The uncapped last wave differed by +0.22 with 2 CPU (p 0.56) and −0.33 with 4 CPU (p 0.49), paired permutation.
 The model matches `heur2` within these thresholds (wins and DPS at least 0.95 of `heur2`); it does not beat it.
-These series use `helper` movement; the u260 results above use the `heur2` shop.
+These series use `helper` movement; the u430 results above use the `heur2` shop.
+
+The RL CPU type with the earlier movement model u260 and the S3 shop (`heur2.exe --policy rl` with those weights)
+was measured with 2 CPU on main, seeds 6001–6200, 200 pairs, with DLC:
+
+| Against | Last wave, uncapped, RL vs the other | Wins RL / the other | Losses before wave 20 |
+| --- | --- | --- | --- |
+| `helper` (`heur2` shop) | 26.68 vs 26.25, Δ +0.42 (paired permutation p 0.085) | 192 / 186 (McNemar p 0.26) | 8 / 14 |
+| u260 movement with the `heur2` shop | Δ −0.22 (paired permutation p 0.30) | 192 / 194 (McNemar p 0.77) | 8 / 6 |
+
+With u260 movement the S3 shop gave no measurable difference from the `heur2` shop.
 
 The weights (`shop_s3_int8.npz`, 152 366 bytes, sha256
 `94f35dda82e5ee52ad2c7001f5827400df1c4d8efa9c6f75ddae132c5dc9f24f`, int8 matrices with per-row scales) are not in the
