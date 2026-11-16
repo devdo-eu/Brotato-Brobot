@@ -167,17 +167,17 @@ Reference series of `helper` (with DLC):
 
 RL movement model u260 (`ml`) against `helper`, paired (with DLC):
 
-| Team | Machine | Seeds | Pairs | Last wave, uncapped, `ml` vs `helper` (t-test) | Wins `ml` / `helper` (permutation) | Losses on wave 18 |
+| Team | Machine | Seeds | Pairs | Last wave, uncapped, `ml` vs `helper` | Wins `ml` / `helper` | Losses before wave 20 (on wave 18) |
 | --- | --- | --- | --- | --- | --- | --- |
-| 2 CPU | main | 6001–6200 | 200 | 26.90 vs 26.25, Δ +0.65 (p 0.005) | 194 / 186 (p 0.078) | |
-| 3 CPU | Cube | 1101–1160 | 60 | Δ −0.07 (p 0.91) | 54 / 56 (p 0.75) | |
-| 4 CPU | Cube | 1101–1210 | 110 | Δ −1.15 (p 0.027) | 82 / 96 (p 0.029) | 18 / 7 |
+| 2 CPU | main | 6001–6200 | 200 | 26.90 vs 26.25, Δ +0.65 (paired t-test p 0.005) | 194 / 186 (paired permutation p 0.078) | |
+| 3 CPU | Cube | 1101–1160 | 60 | Δ −0.07 (paired t-test p 0.91) | 54 / 56 (paired permutation p 0.75) | |
+| 4 CPU | Cube | 1101–1220 | 120 | 23.98 vs 25.20, Δ −1.22 (paired t-test t −2.56; paired permutation p 0.011) | 90 / 106 (McNemar p 0.014; discordant pairs 11 / 27) | 30 / 14 (19 / 7) |
 
 With 2 CPU u260 meets the criterion; the capped difference is +0.07 (paired permutation, p 0.10). With 3 CPU it is
-level with `helper`. With 4 CPU it is significantly weaker: it loses more games, most of the extra losses on wave
+level with `helper`. With 4 CPU it is significantly weaker: it loses 16 more games before wave 20, 12 of them on wave
 18. That is why the RL CPU plays the model only in teams of 2–3 players and moves like `helper` in a team of 4. The
 switch was set at 60 pairs (s1101–1160: Δ −0.90, t-test p 0.13, wins 47 / 53, permutation p 0.27, losses on wave 18 10 / 3); the 4 CPU
-series continued and the table shows its current state.
+series continued to 120 pairs (s1101–1220), and the table shows the final result.
 
 The u260 weights (`move_rl.npz`, 12 737 563 bytes, sha256
 `8c8aeac02e4762ed2ae36f82add4076a523fd3c7937888888c9a897e54dfbf12`) are not in the repository; they are meant to be
