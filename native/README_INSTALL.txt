@@ -23,8 +23,8 @@ Install
 
 CPU types
   Helper  heuristic movement and shop.
-  RL      movement from a model trained with reinforcement learning, heur2 shop. It plays the model in teams of
-          2-3 players; in a team of 4 it moves like Helper.
+  RL      movement from a model trained with reinforcement learning, heur2 shop. In a team of 4 it was weaker
+          than Helper in the test series (see README.md on GitHub).
 
 The launcher copies the game executable, its .pck, the .dll files and steam_data.json (when present) into this
 folder and writes override.cfg and, unless -NoSteam, steam_appid.txt here. Nothing is written to the game

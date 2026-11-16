@@ -51,7 +51,7 @@ var quit_frame := 0
 # 15 only in series mode (--bridge-coop-series, 4 CPUs with no human); from the menu at most 3 CPUs behind the human
 const CPU_DEVS := [12, 13, 14, 15]
 const CPU_VARIANTS := ["heur2", "heur3", "helper", "rl"]
-# CPU types in the character selection panel: Helper and RL (model u260; helper movement with 4 players, heur2 policies.RLMove)
+# CPU types in the character selection panel: Helper and RL (model u260, heur2 policies.RLMove)
 const CPU_PUBLIC := ["helper", "rl"]
 const CPU_CHAR := "character_well_rounded"
 const BOT_VARS := ["B", "phase", "frame", "wave_frame", "tcp", "pressed", "want_dir", "hits_by_source", "last_hit",
@@ -777,7 +777,7 @@ func _cpu_slot_ui(cs) -> void:
 			var st := "connecting"
 			if not b["cpu_connecting"]:
 				st = "ready" if b["tcp"].get_status() == StreamPeerTCP.STATUS_CONNECTED else "no heur2"
-			pb.get_node("Info").text = "CPU %s (%s)" % [b["variant"], st] if _arg("cpu-variants", "0") == "1" else "CPU %d %s" % [k + 1, _tr("Helper (RL: 2–3 graczy)", "Helper (RL: 2–3 players)") if b["variant"] == "rl" and n >= 4 else _cpu_label(b["variant"])]
+			pb.get_node("Info").text = "CPU %s (%s)" % [b["variant"], st] if _arg("cpu-variants", "0") == "1" else "CPU %d %s" % [k + 1, _cpu_label(b["variant"])]
 			pb.get_node("Info").add_color_override("font_color", _cpu_color(k))
 	# player 0's focus on a CPU button that has just disappeared (slot taken or freed): onto a player 0 character grid element
 	# (their current character or the first element), because focus on another CPU button made Enter add a CPU
@@ -821,7 +821,7 @@ func _cpu_box(cs, panel, i: int, join: bool):
 		var hint = Label.new()
 		hint.name = "Hint"
 		hint.align = Label.ALIGN_CENTER
-		hint.text = _tr("F9 / View: dodaj CPU %s\nL3: usuń CPU\nRL: 2–3 graczy, przy 4 helper", "F9 / View: add CPU %s\nL3: remove CPU\nRL: 2–3 players, helper at 4") % _cpu_label(_cpu_policy())
+		hint.text = _tr("F9 / View: dodaj CPU %s\nL3: usuń CPU", "F9 / View: add CPU %s\nL3: remove CPU") % _cpu_label(_cpu_policy())
 		box.add_child(hint)
 	else:
 		var lb = Label.new()

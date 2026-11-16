@@ -48,8 +48,8 @@ DEFAULTS = ["--external-game", "--move-policy", "heur2br", "--shop-policy", "heu
 # --policy: name in the co-op menu -> policies.MOVE key
 # ml: movement model through the mlk2 kernel (policies.MLCMove), command line only (not in the bridge menu); needs an exe
 # built with ML=... (build_heur2.sh) or --model and MLK2_LIB
-# rl: movement of the RL model u260 through mlk2 (policies.RLMove, weights move_rl.mlk2 next to the exe), helper with
-# 4 players; in the bridge menu as "+ CPU RL"
+# rl: movement of the RL model u260 through mlk2 (policies.RLMove, weights move_rl.mlk2 next to the exe); in the bridge
+# menu as "+ CPU RL"
 POLICIES = {"heur2": "heur2br", "heur3": "heur3", "helper": "helper", "ml": "mlc", "rl": "rl"}
 
 

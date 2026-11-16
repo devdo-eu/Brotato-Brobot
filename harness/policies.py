@@ -1775,14 +1775,12 @@ class MLCMove:
 
 class RLMove:
     """heur2.exe policy rl: MLCMove movement with the RL model u260 (mlkc.rl_weights, move_rl.mlk2 next to the exe), heur2
-    shop as in the series. With more than MAX_PLAYERS players in the team (1 + allies in the state) it moves like helper:
-    in 4-player teams (seeds 1101-1160, 60 pairs) u260 was 0.90 waves behind helper (paired t-test p 0.13), wins 47 vs
-    53, losses on wave 18 10 vs 3; in 3-player teams (same seeds) it was level with helper. The choice is made on the first state of each wave and a change is logged
-    (NOTE). --move-set and the zone (set_zone) go to helper, as with the MLMove shadow.
+    shop as in the series. It plays the model with any number of players. Without the weights or mlk2 (OSError,
+    ValueError) it moves like helper for the whole run and logs it (NOTE). --move-set and the zone (set_zone) go to
+    helper, as with the MLMove shadow.
     """
 
-    MAX_PLAYERS = 3
-    NOTE = "RL: 2-3 players, helper at 4"
+    NOTE = "RL"
 
     def __init__(self, seed, model=None, **_):
         import mlkc
@@ -1792,10 +1790,11 @@ class RLMove:
         # instead of an exception, after which the exe exits with code 1 and the bridge restarts it without end
         try:
             self.ml = MLCMove(seed, model=model or mlkc.rl_weights())
+            self.use = "rl"
         except (OSError, ValueError) as e:
             self.ml = None
+            self.use = "helper"
             print(f"{self.NOTE}: RL model unavailable ({ascii(e)}), move helper", flush=True)
-        self.use, self.wave = None, None
         self.prev_dir, self.last_note, self.last, self.teach = 0, None, None, None
         self.latencies = []  # decision time in s (summary move_latency: p95 and share within the 100 ms bridge step)
 
@@ -1811,13 +1810,6 @@ class RLMove:
             self.helper.coop_index(k)
 
     def decide(self, s):
-        if s.get("wave") != self.wave or self.use is None:
-            self.wave = s.get("wave")
-            n = 1 + len(s.get("allies") or [])
-            use = "helper" if n > self.MAX_PLAYERS or self.ml is None else "rl"
-            if use != self.use:
-                print(f"{self.NOTE}: {n} players, move {use}", flush=True)
-                self.use = use
         pol = self.helper if self.use == "helper" else self.ml
         t0 = time.perf_counter()
         out = pol.decide(s)

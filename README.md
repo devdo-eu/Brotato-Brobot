@@ -91,8 +91,8 @@ Adding and removing CPU players, on the co-op character selection screen:
 
 - add: the "+ CPU Helper" or "+ CPU RL" button, or F9 or View on the gamepad of a player in the team; F9 and View
   add Helper, or RL when the launcher is started with `-CpuPolicy rl`; a team has at most 4 players;
-- an RL CPU plays the model in teams of 2–3 players and moves like Helper in a team of 4 (`heur2.exe` writes
-  `RL: 2-3 players, helper at 4` to its log when it switches; its slot then reads "Helper (RL: 2–3 players)");
+- an RL CPU plays the model with any number of players; in a team of 4 it was weaker than Helper in the test series
+  (see [Results](#results));
 - without `move_rl.mlk2` next to `heur2.exe`, or with a broken file or an exe built without `ML=...`, an RL CPU
   moves like Helper for the whole run;
 - remove: L3 removes the last added CPU; the "Remove (L3)" button in the CPU panel removes the selected one;
@@ -136,8 +136,8 @@ that has all content unlocked; series played with it are comparable only with ea
   teammates and the version shipped in `heur2.exe`.
 - `ml` (movement): a small transformer trained by behaviour cloning on `helper` and then PPO; inference is
   numpy only, weights are a `.npz` file passed with `--model`. `mlc` is the same model through the `mlk2` kernel.
-- `rl` (movement): `mlc` with the u260 weights (`move_rl.mlk2` next to `heur2.exe`) in teams of 2–3 players,
-  `helper` in a team of 4; the "RL" CPU type of the bridge.
+- `rl` (movement): `mlc` with the u260 weights (`move_rl.mlk2` next to `heur2.exe`); the "RL" CPU type of the
+  bridge.
 - `ml` (shop): experimental, see [the shop model](#experimental-shop-model---shop-policy-ml-off-by-default);
   `heur2` stays the default.
 - `human`: a stand-in for a human player (reaction lag, direction noise, random purchases) used to evaluate
@@ -175,9 +175,7 @@ RL movement model u260 (`ml`) against `helper`, paired (with DLC):
 
 With 2 CPU u260 meets the criterion; the capped difference is +0.07 (paired permutation, p 0.10). With 3 CPU it is
 level with `helper`. With 4 CPU it is significantly weaker: it loses 16 more games before wave 20, 12 of them on wave
-18. That is why the RL CPU plays the model only in teams of 2–3 players and moves like `helper` in a team of 4. The
-switch was set at 60 pairs (s1101–1160: Δ −0.90, t-test p 0.13, wins 47 / 53, permutation p 0.27, losses on wave 18 10 / 3); the 4 CPU
-series continued to 120 pairs (s1101–1220), and the table shows the final result.
+18. The RL CPU still plays the model in a team of 4; choose Helper there for the stronger teammate.
 
 The u260 weights (`move_rl.npz`, 12 737 563 bytes, sha256
 `8c8aeac02e4762ed2ae36f82add4076a523fd3c7937888888c9a897e54dfbf12`) are not in the repository; they are meant to be
@@ -214,8 +212,11 @@ repository; they are meant to be attached to the GitHub release (`ml/shop_s3.txt
 ```
 cd harness && python3 test_holes.py && python3 test_shot_pred.py && python3 test_proj_speed_step.py && python3 test_hc_per_wave.py
 cd native && python3 test_heur2_main.py && python3 defaults_test.py && python3 test_native_guard.py
-MLK2_LIB=dist/ml/mlk2.so python3 native/test_rl_fallback.py <game dir with states.jsonl.gz>
+MLK2_LIB=dist/ml/mlk2.so MLK2_RL_TEST=<move_rl.mlk2> python3 native/test_rl_fallback.py <game dir with states.jsonl.gz>
 ```
+
+`test_rl_fallback.py` checks that an RL CPU without weights, or with broken ones, moves like Helper, and with
+`MLK2_RL_TEST` that it plays the model in a team of 4.
 
 ## License
 
