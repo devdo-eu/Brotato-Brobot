@@ -10,11 +10,16 @@ No files by default: without --log (and without --out) heur2.exe writes nothing 
 
 --policy heur2|heur3|helper|ml|rl (first argument, default heur2): the CPU player movement policy; ml and rl need an
 exe built with the model kernel (build_heur2.sh with ML=...), rl also move_rl.mlk2 next to the exe. heur2 is heur2br, heur3 is
-heur2br with targets on looters, spawners, shooters and trees (policies.HeurMove3); the shop is heur2 in both.
+heur2br with targets on looters, spawners, shooters and trees (policies.HeurMove3); the shop is heur2 in both. rl also
+buys with the S3 shop model (policies.RLShop, shop_rl.npz next to the exe; without it the heur2 shop).
 
 --replay OUTPUT GAME...: movement decisions on saved states (states.jsonl.gz from --dump-states 1) on the same path
 as run.py (honest_view, threat_view, decide), one JSON line per state; for comparing heur2.exe with the harness in Docker.
 With --policy before --replay it computes the chosen policy.
+
+--shop-replay OUTPUT SHOP GAME...: answers of a shop policy (policies.SHOP key, e.g. rl or heur2) to the shop, upgrade
+and item_box messages in msgs.jsonl.gz of each game (--dump-msgs), a fresh policy per game; one JSON line per message.
+The model for ml and mlc comes from the SHOP_MODEL environment variable. For comparing the S3 shop in the exe with numpy.
 """
 import datetime
 import gzip
@@ -48,8 +53,8 @@ DEFAULTS = ["--external-game", "--move-policy", "heur2br", "--shop-policy", "heu
 # --policy: name in the co-op menu -> policies.MOVE key
 # ml: movement model through the mlk2 kernel (policies.MLCMove), command line only (not in the bridge menu); needs an exe
 # built with ML=... (build_heur2.sh) or --model and MLK2_LIB
-# rl: movement of the RL model u260 through mlk2 (policies.RLMove, weights move_rl.mlk2 next to the exe); in the bridge
-# menu as "+ CPU RL"
+# rl: movement of the RL model u260 through mlk2 (policies.RLMove, weights move_rl.mlk2 next to the exe) and the S3
+# shop (policies.RLShop, shop_rl.npz next to the exe); in the bridge menu as "+ CPU RL"
 POLICIES = {"heur2": "heur2br", "heur3": "heur3", "helper": "helper", "ml": "mlc", "rl": "rl"}
 
 
@@ -67,6 +72,30 @@ def replay(out, games, view=True, fog=True, policy="heur2br"):
                     v = kinematics.threat_view(kinematics.honest_view(s, view, fog), kinematics.THREAT_R)
                     f.write(json.dumps({"g": os.path.basename(os.path.normpath(g)), "f": s["f"],
                                         "dir": move.decide(v).get("dir", 0)}) + "\n")
+
+
+def shop_replay(out, shop_name, games):
+    model = os.environ.get("SHOP_MODEL")
+    with open(out, "w", encoding="utf-8") as f:
+        for g in games:
+            with gzip.open(os.path.join(g, "msgs.jsonl.gz"), "rt", encoding="utf-8") as fh:
+                ms = [json.loads(x) for x in fh]
+            meta = next((m for m in ms if m.get("type") == "meta"), {})
+            danger = int(meta.get("danger", 6))
+            shop = policies.SHOP[shop_name](0, danger=danger, **({"model": model} if model else {}))
+            if hasattr(shop, "d6"):
+                shop.d6 = danger >= 5
+                shop.K_DPS = 1.0 if shop.d6 else policies.wvalue.K_DPS
+            if meta.get("players"):
+                shop.team_n = int(meta["players"])
+            if hasattr(shop, "coop_index"):
+                shop.coop_index(meta.get("cpu_index"))
+            for i, m in enumerate(ms):
+                t = m.get("type")
+                if t not in ("shop", "upgrade", "item_box"):
+                    continue
+                r = shop.shop(m) if t == "shop" else shop.upgrade(m) if t == "upgrade" else shop.item_box(m)
+                f.write(json.dumps({"g": os.path.basename(os.path.normpath(g)), "i": i, "t": t, "r": r}) + "\n")
 
 
 def run_dir_name(argv, now=None, pid=None):
@@ -111,13 +140,19 @@ def main():
     policy = "heur2br"
     if argv[:1] == ["--policy"]:
         if len(argv) < 2 or argv[1] not in POLICIES:
-            raise SystemExit(f"--policy: jedna z {', '.join(POLICIES)}")
+            raise SystemExit(f"--policy: one of {', '.join(POLICIES)}")
         policy, argv = POLICIES[argv[1]], argv[2:]
+    if argv[:1] == ["--shop-replay"]:
+        shop_replay(argv[1], argv[2], argv[3:])
+        return
     if argv[:1] == ["--replay"]:
         replay(argv[1], argv[2:], policy=policy)
         return
     # policy selection after the defaults: argparse takes the last --move-policy
     argv = ["--move-policy", policy] + argv
+    # the RL CPU buys with the S3 shop model (policies.RLShop, weights shop_rl.npz next to the exe, without them heur2)
+    if policy == "rl":
+        argv = ["--shop-policy", "rl"] + argv
     # code commit from build_heur2.sh (file in the PyInstaller bundle), into summary.json harness_commit
     cf = os.path.join(getattr(sys, "_MEIPASS", ""), "heur2_commit.txt")
     if "--commit" not in argv and os.path.exists(cf):

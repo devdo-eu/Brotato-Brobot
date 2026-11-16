@@ -2,7 +2,7 @@
 # heur2.exe via PyInstaller under Wine (image from native/Dockerfile). Harness code from the repo read-only,
 # the result by default in dist/ in the repo directory.
 # Usage (Git Bash, from the repo root): native/build_heur2.sh [output directory] [onefile|onedir]
-# ML=DIRECTORY (optional): exe with the movement model kernel (--policy ml and rl): mlk2.dll and optionally move.mlk2
+# ML=DIRECTORY (optional): exe with the movement and S3 shop model kernel (--policy ml and rl): mlk2.dll and optionally move.mlk2
 # from DIRECTORY go into the bundle (native/mlk2/build_mlk2.sh, mlkc.py export); the commit in the exe gets +ml.
 set -eu
 OUT=${1:-$(cd "$(dirname "$0")/.." && (pwd -W 2>/dev/null || pwd))/dist}

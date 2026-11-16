@@ -4,7 +4,8 @@ You need your own copy of Brotato. This package contains no game files.
 
 Contents
   heur2.exe                     the CPU player process (one per CPU, started by the game)
-  move_rl.mlk2                  weights of the RL CPU (must stay next to heur2.exe)
+  move_rl.mlk2                  movement weights of the RL CPU (must stay next to heur2.exe)
+  shop_rl.npz                   shop weights of the RL CPU (must stay next to heur2.exe)
   start_botplayer.ps1           the launcher
   godot\bridge.gd               the bridge (loaded by the game started from the launcher)
   mod\Brotato-BotPlayer.zip     the same bridge as a Godot Mod Loader mod (see "Mod" below)
@@ -23,8 +24,9 @@ Install
 
 CPU types
   Helper  heuristic movement and shop.
-  RL      movement from a model trained with reinforcement learning, heur2 shop. In a team of 4 it was weaker
-          than Helper in the test series (see README.md on GitHub).
+  RL      movement from a model trained with reinforcement learning, shop from a learned shop model (level-ups
+          and crates as Helper). In a team of 4 its movement was weaker than Helper in the test series (see
+          README.md on GitHub). Without move_rl.mlk2 it moves like Helper; without shop_rl.npz it buys like Helper.
 
 The launcher copies the game executable, its .pck, the .dll files and steam_data.json (when present) into this
 folder and writes override.cfg and, unless -NoSteam, steam_appid.txt here. Nothing is written to the game
@@ -39,7 +41,7 @@ Logs
   process exits.
 
 Mod
-  mod\Brotato-BotPlayer.zip goes to <game directory>\mods\ for games started through Godot Mod Loader; heur2.exe then
-  and move_rl.mlk2 go next to Brotato.exe. The launcher above does not need it.
+  mod\Brotato-BotPlayer.zip goes to <game directory>\mods\ for games started through Godot Mod Loader; heur2.exe,
+  move_rl.mlk2 and shop_rl.npz go next to Brotato.exe. The launcher above does not need it.
 
 Source, results and issues: https://github.com/devdo-eu/Brotato-BotPlayer

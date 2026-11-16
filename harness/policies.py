@@ -2908,11 +2908,14 @@ class MLShop(HeurShop2):
 
     ML_LOCKS, ML_DISC, ML_STEPS = 6, 2, 60
 
+    BACKEND = "mlshop"  # module with load and forward: mlshop (numpy) or mlshopc (C kernel in mlk2.dll, heur2.exe)
+
     def __init__(self, seed, model=None, **kw):
         super().__init__(seed, **kw)
-        import mlshop
+        import importlib
+        mlshop = importlib.import_module(self.BACKEND)
         if not model:
-            raise ValueError("--shop-policy ml wymaga --model <wagi .npz>")
+            raise ValueError("--shop-policy ml needs --model <weights .npz>")
         self.mlshop, self.W = mlshop, mlshop.load(model)
         self._mlw, self._mln = None, collections.Counter()
 
@@ -2955,7 +2958,35 @@ class MLShop(HeurShop2):
         return {"action": "go"}
 
 
-SHOP = {"random": RandomShop, "heur": HeurShop, "heur2": HeurShop2, "human": HumanShop, "ml": MLShop}
+class MLCShop(MLShop):
+    """MLShop through the C kernel (mlshopc, mlk2.dll) without numpy; --shop-policy mlc --model weights .npz."""
+
+    BACKEND = "mlshopc"
+
+
+class RLShop(MLShop):
+    """Shop of the RL CPU type in heur2.exe: the S3 shop model through the C kernel with the weights shop_rl.npz next to
+    the exe (mlshopc.shop_weights). Without the weights or mlk2.dll it uses the heur2 shop (HeurShop2) for the whole run,
+    with one log line and no exception. Upgrade, crate and starting weapon as in MLShop, from HeurShop2."""
+
+    BACKEND = "mlshopc"
+
+    def __init__(self, seed, model=None, **kw):
+        import mlshopc
+        try:
+            super().__init__(seed, model=model or mlshopc.shop_weights(), **kw)
+            self.use = "ml"
+        except (OSError, ValueError, KeyError) as e:
+            HeurShop2.__init__(self, seed, **kw)
+            self.use = "heur2"
+            print(f"RL: shop model unavailable ({ascii(e)}), shop heur2", flush=True)
+
+    def shop(self, m):
+        return super().shop(m) if self.use == "ml" else HeurShop2.shop(self, m)
+
+
+SHOP = {"random": RandomShop, "heur": HeurShop, "heur2": HeurShop2, "human": HumanShop, "ml": MLShop, "mlc": MLCShop,
+        "rl": RLShop}
 
 
 def _model_shop(seed, **kw):
