@@ -26,7 +26,8 @@ CPU types
   Helper  heuristic movement and shop.
   RL      movement from a model trained with reinforcement learning, shop from a learned shop model (level-ups and
           crates as Helper). In the test series it was at least level with Helper in teams of 2 and 4 (see
-          README.md on GitHub). Without move_rl.mlk2 it moves like Helper; without shop_rl.npz it buys like Helper.
+          docs/RESULTS.md on GitHub). Without move_rl.mlk2 it moves like Helper; without shop_rl.npz it buys
+          like Helper.
 
 The launcher copies the game executable, its .pck, the .dll files and steam_data.json (when present) into this
 folder and writes override.cfg and, unless -NoSteam, steam_appid.txt here. Nothing is written to the game

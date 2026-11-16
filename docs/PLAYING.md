@@ -1,0 +1,55 @@
+# Playing with CPU teammates (Windows)
+
+## Install
+
+1. Download `Brotato-BotPlayer-1.1.zip` from
+   [release v1.1](https://github.com/devdo-eu/Brotato-BotPlayer/releases/tag/v1.1) and unpack it into a folder for
+   the modded game (for example `C:\Games\BrotatoBotPlayer`). It has `heur2.exe`, the RL weights `move_rl.mlk2` and
+   `shop_rl.npz` (next to `heur2.exe`), `godot/bridge.gd`, `start_botplayer.ps1`, the mod zip and
+   `README_INSTALL.txt`. The release asset `SHA256SUMS.txt` has the sha256 of the zip, `heur2.exe` and the weight
+   files (`Get-FileHash` in PowerShell).
+2. Start the game (Steam version: Steam must be running and you must own the game):
+   ```
+   powershell -ExecutionPolicy Bypass -File start_botplayer.ps1
+   ```
+   Without `-GameDir` the launcher finds Brotato in your Steam libraries (registry and `libraryfolders.vdf`, read
+   only). For a copy from another store (GOG, Epic) pass the game directory and leave out Steam:
+   ```
+   powershell -ExecutionPolicy Bypass -File start_botplayer.ps1 -GameDir "<directory with Brotato.exe and Brotato.pck>" -NoSteam
+   ```
+
+The launcher copies the game executable, its `.pck`, the `.dll` files and `steam_data.json` (when present) from the
+game directory into its own folder (nothing is written to the game directory) and copies them again when they
+change. On every start it writes an `override.cfg` with only the bridge autoload (by its absolute path) and, unless
+`-NoSteam`, a `steam_appid.txt` so that the Steam build starts from the copy. Then it starts the game with the
+`--bridge-*` options and runs `heur2.exe` once in the background so the first CPU joins quickly. The zip also has the
+bridge as a Godot Mod Loader mod (`mod/Brotato-BotPlayer.zip`, see `README_INSTALL.txt`).
+
+The modded game plays on your normal profile. It unlocks nothing, the launcher never touches save files, and games
+with CPU teammates count toward your progress like any other game. DLC content is available only if you own it in
+your store.
+
+The bridge was tested with game version 1.2.0.1 (Steam); 1.2.0.3 checked by code review, live test pending. A live
+test of `start_botplayer.ps1` is pending too. Other stores (GOG, Epic) should work, since the bridge does not depend on
+the platform, but they have not been tested.
+
+## CPU players
+
+- add: the "+ CPU Helper" or "+ CPU RL" button on the co-op character screen, or F9 or View on the gamepad of a
+  player in the team; F9 and View add Helper, or RL when the launcher is started with `-CpuPolicy rl`; a team has
+  at most 4 players;
+- Helper: heuristic movement and shop; RL: movement from the u430 model and the S3 shop model, level-ups and crates
+  as Helper; an RL CPU plays the model with any number of players;
+- without `move_rl.mlk2` next to `heur2.exe`, or with a broken file or an exe built without `ML=...`, an RL CPU
+  moves like Helper for the whole run; without `shop_rl.npz` (or with a broken file, or without `ML=...`) it buys
+  like Helper for the whole run;
+- a CPU wears a small animated terminal over its eyes, so you can tell it from human players in the wave, the shop
+  and the character screen;
+- remove: L3 removes the last added CPU; the "Remove (L3)" button in the CPU panel removes the selected one;
+- a CPU always plays Well-Rounded and picks its own starting weapon; after "New run" it rejoins by itself;
+- if `heur2.exe` stops, the CPU stands still with a message on screen and the bridge restarts the process;
+  in the shop and on the level-up screen a CPU without its process confirms by itself after about 5 s.
+
+The CPU players write no files by default. For a bug report start the launcher with `-Log`: each CPU then writes
+its run log and game record to `%LOCALAPPDATA%\BrotatoBotPlayer\runs` (`heur2.exe --log`). The game keeps its own
+log in its usual place.

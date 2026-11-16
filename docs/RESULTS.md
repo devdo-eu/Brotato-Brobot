@@ -1,0 +1,87 @@
+# Results
+
+All series here were played headless in Docker at danger 6 (Nightmare), base zone, endless mode, with the full
+shop pool and both DLC (Abyssal Terrors, Primal Dread), game build 26406319 (1.2.0.1). Each game is a whole co-op
+team of the same policy. The Docker harness of this repository owns no DLC (see [HARNESS.md](HARNESS.md)), so these
+numbers cannot be reproduced with it; they are kept here as the record of how the shipped policies were chosen.
+
+Series are compared in pairs: the same seeds on the same machine. The last wave without the wave-20 ceiling
+(endless) is compared with a paired permutation test (20 000 draws on the paired differences) unless a t-test is
+named; wins (wave 20 survived) with an exact McNemar test.
+The RL movement model replaces `helper` when the uncapped difference has p < 0.1 and wins do not drop. A change
+to `helper` itself needs wins at p < 0.05, a capped difference (waves cut at 20) of at least 0 in that team size
+and no loss in the other team sizes.
+
+## Helper reference
+
+| Team | Seeds | Games | Last wave, uncapped | Wins |
+| --- | --- | --- | --- | --- |
+| 2 CPU | 101–200 | 100 | 26.60 | 95/100 |
+| 3 CPU | 1101–1200 | 100 | 26.04 | 94/100 |
+| 4 CPU | 1101–1200 | 100 | 25.29 | 90/100 |
+
+## RL movement model u430
+
+u430 (`ml`) against `helper`, both with the `heur2` shop, paired:
+
+| Team | Seeds | Pairs | Last wave, uncapped, `ml` vs `helper` | Wins `ml` / `helper` | Losses before wave 20 (on wave 18) |
+| --- | --- | --- | --- | --- | --- |
+| 2 CPU | 6001–6200 | 200 | 26.98 vs 26.25, Δ +0.72 (p 0.008) | 193 / 186 (McNemar p 0.19) | 7 / 14 (4 / 8) |
+| 3 CPU | 101–220 | 120 | no paired `helper` series; against u390 below | | |
+| 4 CPU | 1101–1220 | 120 | 25.37 vs 25.20, Δ +0.17 (p 0.69) | 109 / 106 (McNemar p 0.69) | 11 / 14 (8 / 7) |
+
+With 2 CPU u430 meets the criterion. With 4 CPU it is level with `helper`. With 3 CPU there is no paired `helper`
+series for u430; the previous candidate u390 played 3 CPU (seeds 1101–1220, 120 pairs) against `helper`: 26.56 vs
+26.12, Δ +0.43 (p 0.20), wins 115 / 113 (McNemar p 0.77). u430 was chosen over u390, paired:
+
+| Team | Seeds | Pairs | Last wave, uncapped, u430 vs u390 | Wins u430 / u390 | Losses before wave 20 (on wave 18) |
+| --- | --- | --- | --- | --- | --- |
+| 2 CPU | 6001–6200 | 200 | 26.98 vs 26.80, Δ +0.17 (p 0.56) | 193 / 187 (McNemar p 0.24) | 7 / 13 (4 / 9) |
+| 3 CPU | 101–220 | 120 | 26.32 vs 26.28, Δ +0.04 (p 0.92) | 113 / 114 (McNemar p 1.0) | 7 / 6 (7 / 5) |
+| 4 CPU | 1101–1220 | 120 | 25.37 vs 25.43, Δ −0.07 (p 0.86) | 109 / 108 (McNemar p 1.0) | 11 / 12 (8 / 5) |
+
+Over all 440 pairs Δ is +0.07 (p 0.69).
+
+The u430 weights (`move_rl.npz`, 12 738 398 bytes, sha256
+`3faed5432e647c0e6eb2d910e74a3c7ecb17bcf7e8c1c8b8fee4f3a90ff7bd6e`) are not in the repository; they are attached
+to the GitHub release. The Docker harness plays them with `--move-policy ml --model <path>` (`Dockerfile.ml`).
+`heur2.exe --policy rl` plays them after `harness/mlkc.py export` as `move_rl.mlk2` (4 302 912 bytes, sha256
+`a392f5dbb7a5c6c6e16ebba5dd43a92cc7da11ecf2108fdc66d9f9090a2940b5`, int8). On the 14 703 states of one recorded game
+the exe chose the same direction as the Python kernel in every state; the int8 kernel differs from the fp32 numpy
+model in 113 states (0.77%).
+
+## Shop model S3
+
+The default shop is `heur2`. `--shop-policy ml --model shop_s3_int8.npz` lets a small set-transformer (2 layers,
+d 64, `harness/mlshop.py`, numpy, `Dockerfile.ml`) make the shop-loop decisions (buy, lock, reroll, go, discard);
+level-ups, crates and the starting weapon stay with `heur2`. It was trained by behaviour cloning on `heur2` with a
+DAgger relabel (`ml/shop_prep.py`, `ml/shop_train.py`, `ml/shop_dag.py`). The RL CPU in `heur2.exe` buys with it
+through the C kernel (`harness/mlshopc.py`, `native/mlk2/mlshop.c`, weights `shop_rl.npz`); the Helper CPU keeps
+`heur2`. On 1116 shop, level-up and crate messages from 64 native games the C kernel gave the same answers as the
+numpy model (largest logit difference 1.1e-5, about 3.6 ms per decision; `native/test_shop_s3.py`).
+
+All CPUs play `helper` movement; paired series against the same team with the `heur2` shop:
+
+| Players | Seeds | Pairs | Wins `ml` / `heur2` | Team DPS after shop 15, `ml` / `heur2` |
+| --- | --- | --- | --- | --- |
+| 2 CPU | 101–200 | 100 | 94 / 89 | 1.061 (median 1906.9 vs 1797.0) |
+| 4 CPU | 1101–1200 | 100 | 85 / 85 | 0.999 (median 1608.6 vs 1609.5) |
+
+The uncapped last wave differed by +0.22 with 2 CPU (p 0.56) and −0.33 with 4 CPU (p 0.49).
+The model matches `heur2` within these thresholds (wins and DPS at least 0.95 of `heur2`); it does not beat it.
+These series use `helper` movement; the u430 results above use the `heur2` shop.
+
+The RL CPU type with the earlier movement model u260 and the S3 shop (`heur2.exe --policy rl` with those weights)
+was measured with 2 CPU, seeds 6001–6200, 200 pairs:
+
+| Against | Last wave, uncapped, RL vs the other | Wins RL / the other | Losses before wave 20 |
+| --- | --- | --- | --- |
+| `helper` (`heur2` shop) | 26.68 vs 26.25, Δ +0.42 (p 0.085) | 192 / 186 (McNemar p 0.26) | 8 / 14 |
+| u260 movement with the `heur2` shop | Δ −0.22 (p 0.30) | 192 / 194 (McNemar p 0.77) | 8 / 6 |
+
+With u260 movement the S3 shop gave no measurable difference from the `heur2` shop.
+
+The weights (`shop_s3_int8.npz`, 152 366 bytes, sha256
+`94f35dda82e5ee52ad2c7001f5827400df1c4d8efa9c6f75ddae132c5dc9f24f`, int8 matrices with per-row scales) are not in the
+repository; they are attached to the GitHub release (`ml/shop_s3.txt`), and the release zip carries them as
+`shop_rl.npz` (pinned in `native/move_rl.txt`).
