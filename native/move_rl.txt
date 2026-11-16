@@ -1,0 +1,4 @@
+# Weights of the heur2.exe rl policy: movement model u260, the file move_rl.mlk2 next to heur2.exe.
+# Export: python3 harness/mlkc.py export move_rl.npz move_rl.mlk2 (int8, mlk2 kernel). package_release.sh checks the mlk2 line.
+npz 8c8aeac02e4762ed2ae36f82add4076a523fd3c7937888888c9a897e54dfbf12
+mlk2 335cd931b49fdde4518f2bdab2e605355e7bd90423b2ed5662cf50c63a5677bd

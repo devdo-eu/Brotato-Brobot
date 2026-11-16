@@ -1,7 +1,8 @@
 ﻿# Starts Brotato co-op with a CPU player from the release files in this script's directory: godot_brotato.exe,
 # Brotato.pck, heur2.exe, godot\bridge.gd, override.cfg. Does not read the repo, so it works regardless of the worktree state.
 # Startup errors go to a message window (a shortcut may hide the console window).
-param([int]$Port = 7777)
+# -CpuPolicy helper|rl: type of the CPU added with F9 and the gamepad; the panel has both buttons
+param([int]$Port = 7777, [ValidateSet("helper", "rl")][string]$CpuPolicy = "helper")
 $ErrorActionPreference = "Stop"
 $Dir = $PSScriptRoot
 # Messages in Polish when the system language is Polish, otherwise in English.
@@ -19,7 +20,7 @@ try {
         if (-not (Test-Path $f)) { Fail (T "Brak pliku: $f`nZainstaluj grę ponownie." "Missing file: $f`nReinstall the game.") }
     }
     # The game starts immediately.
-    Start-Process -FilePath $exe -WorkingDirectory $Dir -ArgumentList @("--main-pack", "Brotato.pck", "--bridge-cpu=1", "--bridge-port=$Port", "--bridge-async-q=1", "--bridge-enemy-cache=1", "--bridge-json-thread=1", "--bridge-cpu-matrix=1")
+    Start-Process -FilePath $exe -WorkingDirectory $Dir -ArgumentList @("--main-pack", "Brotato.pck", "--bridge-cpu=1", "--bridge-port=$Port", "--bridge-async-q=1", "--bridge-enemy-cache=1", "--bridge-json-thread=1", "--bridge-cpu-matrix=1", "--bridge-cpu-policy=$CpuPolicy")
     # heur2.exe (onefile) warm-up in the background while the player is in the menu: the first start on the host took 26.9 s (Defender,
     # unpacking), later ones about 1.2 s. The exe listens for 1 s on another port (7799) and exits without a game; when a CPU is added the bridge
     # waits for heur2.exe at most 60 s, also when the warm-up is still running.

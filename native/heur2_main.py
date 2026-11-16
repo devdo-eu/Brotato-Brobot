@@ -8,7 +8,8 @@ No files by default: without --log (and without --out) heur2.exe writes nothing 
 --log writes the game result and heur2.log to %LOCALAPPDATA%\\BrotatoBotPlayer\\runs\\<time>_p<port>_<pid>
 (run_dir_name), for bug reports.
 
---policy heur2|heur3 (first argument, default heur2): the CPU player movement policy. heur2 is heur2br, heur3 is
+--policy heur2|heur3|helper|ml|rl (first argument, default heur2): the CPU player movement policy; ml and rl need an
+exe built with the model kernel (build_heur2.sh with ML=...), rl also move_rl.mlk2 next to the exe. heur2 is heur2br, heur3 is
 heur2br with targets on looters, spawners, shooters and trees (policies.HeurMove3); the shop is heur2 in both.
 
 --replay OUTPUT GAME...: movement decisions on saved states (states.jsonl.gz from --dump-states 1) on the same path
@@ -26,6 +27,13 @@ import tempfile
 import time
 import traceback
 
+# One BLAS thread for the ml movement model: set before the first import of anything that could pull in numpy.
+# mlmodel.py does the same, but only when numpy is not loaded yet; after an earlier import OpenBLAS takes threads on all
+# cores and a d256 L4 decision takes about 1.5 s instead of about 7 ms (measured on 1 core). A value from the
+# environment takes precedence.
+for _v in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
+    os.environ.setdefault(_v, "1")
+
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "harness"))
 import kinematics  # noqa: E402
 import policies  # noqa: E402
@@ -38,7 +46,11 @@ DEFAULTS = ["--external-game", "--move-policy", "heur2br", "--shop-policy", "heu
 # --dump-msgs: full shop, upgrade and crate messages into msgs.jsonl.gz, for an offline shop replay on
 # states from the user games (native CPU buys fewer weapons than in the hh1 series at the same offers)
 # --policy: name in the co-op menu -> policies.MOVE key
-POLICIES = {"heur2": "heur2br", "heur3": "heur3", "helper": "helper"}
+# ml: movement model through the mlk2 kernel (policies.MLCMove), command line only (not in the bridge menu); needs an exe
+# built with ML=... (build_heur2.sh) or --model and MLK2_LIB
+# rl: movement of the RL model u260 through mlk2 (policies.RLMove, weights move_rl.mlk2 next to the exe), helper with
+# 4 players; in the bridge menu as "+ CPU RL"
+POLICIES = {"heur2": "heur2br", "heur3": "heur3", "helper": "helper", "ml": "mlc", "rl": "rl"}
 
 
 def replay(out, games, view=True, fog=True, policy="heur2br"):

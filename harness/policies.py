@@ -10,6 +10,7 @@ import hashlib
 import json
 import math
 import statistics
+import time
 import random
 
 import describe
@@ -1724,6 +1725,107 @@ class MLMove:
         self.shadow.SHOT_PRED = v
 
 
+class MLCMove:
+    """ml movement model through the C kernel mlk2 (mlkc.py): heur2.exe --policy ml (no numpy) and RL actors.
+
+    Without SAMPLE the same choice as MLMove (argmax of the logits, previous direction in encode), int8 weights. --model:
+    a .mlk2 file or .npz (train_rl --export; quantized on load, needs numpy); without it the file and library bundled in
+    heur2.exe (mlkc.default_weights, default_lib). argmax agrees with MLMove fp32 about 98% of the time (int8 activations).
+    SAMPLE=1 (--move-set, RL actors like MLMove): direction from softmax(logits / TEMP) with a numpy generator seeded with
+    seed and pid, and a model field {lp, v} in the step (logp of the sampled direction and the value V, both from the int8
+    weights), read by ml/train_rl.py; prev_dir in encode is the sampled direction.
+    """
+
+    SAMPLE, TEMP = 0, 1.0
+
+    def __init__(self, seed, model=None, **_):
+        import encode
+        import mlkc
+        self.k = mlkc.Mlkc(weights=model or None)
+        if (self.k.F, self.k.n_cat, self.k.n_typ) != (encode.F, len(encode.CATS), encode.N_TYPES):
+            raise ValueError(f"model {self.k.weights_path}: F={self.k.F}, categories {self.k.n_cat}, types {self.k.n_typ}; "
+                             f"encode v{getattr(encode, 'VERSION', 1)}: F={encode.F}, {len(encode.CATS)}, {encode.N_TYPES}")
+        # ASCII only: in --replay mode heur2.exe on Windows writes to a cp1252 console
+        print(f"MLCMove: {self.k.weights_path} d={self.k.d} L={self.k.L} path={self.k.path} value={self.k.has_value}",
+              flush=True)
+        self.seed, self.rng = seed, None
+        self.prev_dir, self.last_note, self.last = 0, None, None
+
+    def decide(self, s):
+        import encode
+        lg, v = self.k.forward_v(*encode.encode(s, self.prev_dir))
+        if self.SAMPLE:
+            import os
+            import numpy as np
+            if not self.k.has_value:
+                raise ValueError(f"SAMPLE=1: model {self.k.weights_path} has no v head (.mlk2 file version 1)")
+            if self.rng is None:  # as in MLMove: seed and pid (two co-op players sample independently)
+                self.rng = np.random.default_rng([int(self.seed), os.getpid()])
+            z = np.asarray(lg, np.float64) / float(self.TEMP)
+            z -= z.max()
+            lp = z - np.log(np.exp(z).sum())
+            p = np.exp(lp)
+            d = int(self.rng.choice(9, p=p / p.sum()))
+            self.last = {"lp": round(float(lp[d]), 5), "v": round(float(v), 5)}
+        else:
+            d = int(max(range(9), key=lambda i: (lg[i], -i)))
+        self.prev_dir = d
+        return {"dir": d}
+
+
+class RLMove:
+    """heur2.exe policy rl: MLCMove movement with the RL model u260 (mlkc.rl_weights, move_rl.mlk2 next to the exe), heur2
+    shop as in the series. With more than MAX_PLAYERS players in the team (1 + allies in the state) it moves like helper:
+    in 4-player teams (seeds 1101-1160, 60 pairs) u260 was 0.90 waves behind helper (paired t-test p 0.13), wins 47 vs
+    53, losses on wave 18 10 vs 3; in 3-player teams (same seeds) it was level with helper. The choice is made on the first state of each wave and a change is logged
+    (NOTE). --move-set and the zone (set_zone) go to helper, as with the MLMove shadow.
+    """
+
+    MAX_PLAYERS = 3
+    NOTE = "RL: 2-3 players, helper at 4"
+
+    def __init__(self, seed, model=None, **_):
+        import mlkc
+        self.helper = HelperMove(seed)
+        self.shadow = self.helper
+        # missing or broken weights or mlk2.dll (antivirus, heur2.exe copied alone): helper movement for the whole run
+        # instead of an exception, after which the exe exits with code 1 and the bridge restarts it without end
+        try:
+            self.ml = MLCMove(seed, model=model or mlkc.rl_weights())
+        except (OSError, ValueError) as e:
+            self.ml = None
+            print(f"{self.NOTE}: RL model unavailable ({ascii(e)}), move helper", flush=True)
+        self.use, self.wave = None, None
+        self.prev_dir, self.last_note, self.last, self.teach = 0, None, None, None
+        self.latencies = []  # decision time in s (summary move_latency: p95 and share within the 100 ms bridge step)
+
+    @property
+    def SHOT_PRED(self):
+        return self.helper.SHOT_PRED
+
+    def set_zone(self, z):
+        self.helper.set_zone(z)
+
+    def coop_index(self, k):
+        if hasattr(self.helper, "coop_index"):
+            self.helper.coop_index(k)
+
+    def decide(self, s):
+        if s.get("wave") != self.wave or self.use is None:
+            self.wave = s.get("wave")
+            n = 1 + len(s.get("allies") or [])
+            use = "helper" if n > self.MAX_PLAYERS or self.ml is None else "rl"
+            if use != self.use:
+                print(f"{self.NOTE}: {n} players, move {use}", flush=True)
+                self.use = use
+        pol = self.helper if self.use == "helper" else self.ml
+        t0 = time.perf_counter()
+        out = pol.decide(s)
+        self.latencies.append(time.perf_counter() - t0)
+        self.prev_dir, self.last_note = getattr(pol, "prev_dir", 0), getattr(pol, "last_note", None)
+        return out
+
+
 class HumanMove(HeurMove2Br):
     """Human stand-in in a co-op series: heur2 movement weaker than heur2.
 
@@ -1827,7 +1929,7 @@ class HumanMove(HeurMove2Br):
 # the series name d6p_*br, heur2nobr is the movement of the previous base (d6p_trlkval) without the charge lane.
 MOVE = {"stand": StandMove, "random": RandomMove, "heur": HeurMove, "heur2": HeurMove2Br, "heur2br": HeurMove2Br,
         "heur2nobr": HeurMove2, "heur3": HeurMove3, "helper": HelperMove, "model": ModelMove, "human": HumanMove,
-        "ml": MLMove}
+        "ml": MLMove, "mlc": MLCMove, "rl": RLMove}
 
 
 # ---------------------------------------------------------------- shop

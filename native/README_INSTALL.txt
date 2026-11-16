@@ -4,6 +4,7 @@ You need your own copy of Brotato. This package contains no game files.
 
 Contents
   heur2.exe                     the CPU player process (one per CPU, started by the game)
+  move_rl.mlk2                  weights of the RL CPU (must stay next to heur2.exe)
   start_botplayer.ps1           the launcher
   godot\bridge.gd               the bridge (loaded by the game started from the launcher)
   mod\Brotato-BotPlayer.zip     the same bridge as a Godot Mod Loader mod (see "Mod" below)
@@ -16,7 +17,14 @@ Install
      Steam version: Steam must be running and you must own the game. The launcher finds Brotato in your Steam
      libraries. For a copy from another store:
        powershell -ExecutionPolicy Bypass -File start_botplayer.ps1 -GameDir "<directory with Brotato.exe and Brotato.pck>" -NoSteam
-  3. On the co-op character selection screen add a CPU with F9, View on a gamepad or the "+ CPU" button.
+  3. On the co-op character selection screen add a CPU with the "+ CPU Helper" or "+ CPU RL" button, or with F9 or
+     View on a gamepad (these add Helper; start the launcher with -CpuPolicy rl to make them add RL).
+     L3 removes the last added CPU. A team has at most 4 players.
+
+CPU types
+  Helper  heuristic movement and shop.
+  RL      movement from a model trained with reinforcement learning, heur2 shop. It plays the model in teams of
+          2-3 players; in a team of 4 it moves like Helper.
 
 The launcher copies the game executable, its .pck, the .dll files and steam_data.json (when present) into this
 folder and writes override.cfg and, unless -NoSteam, steam_appid.txt here. Nothing is written to the game
@@ -25,12 +33,13 @@ CPU teammates count toward your progress.
 
 Logs
   heur2.exe writes no files by default. For a bug report start the launcher with -Log; each CPU then writes its log
-  to %LOCALAPPDATA%\BrotatoBotPlayer\runs (the oldest directories beyond 100 are removed). heur2.exe is a PyInstaller
+  to %LOCALAPPDATA%\BrotatoBotPlayer\runs (the oldest directories beyond 100 are removed,
+  except those younger than 24 hours). heur2.exe is a PyInstaller
   onefile program: while it runs, Windows holds its unpacked copy in %TEMP%\_MEI*, and it is removed when the CPU
   process exits.
 
 Mod
   mod\Brotato-BotPlayer.zip goes to <game directory>\mods\ for games started through Godot Mod Loader; heur2.exe then
-  goes next to Brotato.exe. The launcher above does not need it.
+  and move_rl.mlk2 go next to Brotato.exe. The launcher above does not need it.
 
 Source, results and issues: https://github.com/devdo-eu/Brotato-BotPlayer

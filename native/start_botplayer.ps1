@@ -21,7 +21,9 @@
 #                                    Steam must be running and you must own the game)
 #
 # Usage: powershell -ExecutionPolicy Bypass -File start_botplayer.ps1 [-GameDir "<game directory>"] [-NoSteam] [-Log] [-Port 7777]
-param([string]$GameDir = "", [switch]$NoSteam, [switch]$Log, [int]$Port = 7777)
+#   [-CpuPolicy helper|rl]
+# -CpuPolicy: type of the CPU added with F9 and View (helper by default); the panel has "+ CPU Helper" and "+ CPU RL"
+param([string]$GameDir = "", [switch]$NoSteam, [switch]$Log, [int]$Port = 7777, [ValidateSet("helper", "rl")][string]$CpuPolicy = "helper")
 $ErrorActionPreference = "Stop"
 $Dir = $PSScriptRoot
 $PL = (Get-UICulture).Name -like "pl*"
@@ -84,7 +86,7 @@ try {
     $bp = ($bridge -replace '\\', '/')
     $cfg = "[autoload]`r`n`r`nBridge=`"*$bp`"`r`n"
     [System.IO.File]::WriteAllText((Join-Path $Dir "override.cfg"), $cfg, $utf8)
-    $gargs = @("--bridge-cpu=1", "--bridge-port=$Port", "--bridge-async-q=1", "--bridge-enemy-cache=1", "--bridge-json-thread=1", "--bridge-cpu-matrix=1")
+    $gargs = @("--bridge-cpu=1", "--bridge-port=$Port", "--bridge-async-q=1", "--bridge-enemy-cache=1", "--bridge-json-thread=1", "--bridge-cpu-matrix=1", "--bridge-cpu-policy=$CpuPolicy")
     if ($Log) { $gargs += "--bridge-cpu-log=1" }
     Start-Process -FilePath $exe -WorkingDirectory $Dir -ArgumentList $gargs
     # heur2.exe warm-up in the background (the first onefile start takes up to about 27 s), as in start_coop.ps1

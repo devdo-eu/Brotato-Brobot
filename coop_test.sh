@@ -42,7 +42,8 @@ mkdir -p $W/data/Brotato/user
 cp /b/godot/override.cfg $W/override.cfg
 IFS=, read -ra V <<< "$CPUS"
 for k in "${!V[@]}"; do
-  case "${V[$k]}" in heur3) MP=heur3 ;; helper) MP=helper ;; *) MP=heur2br ;; esac
+  # rl: policies.RLMove through mlk2; in the container -e MLK2_LIB=... and -e MLK2_RL_WEIGHTS=...
+  case "${V[$k]}" in heur3) MP=heur3 ;; helper) MP=helper ;; rl) MP=rl ;; *) MP=heur2br ;; esac
   mkdir -p /out/cpu$k
   (
     i=1

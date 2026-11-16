@@ -17,6 +17,13 @@ import sys
 import time
 import traceback
 
+# One BLAS thread for the ml movement model: set before the first import of anything that could pull in numpy.
+# mlmodel.py does the same, but only when numpy is not loaded yet; after an earlier import OpenBLAS takes threads on all
+# cores and a d256 L4 decision takes about 1.5 s instead of about 7 ms (measured on 1 core). A value from the
+# environment takes precedence.
+for _v in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
+    os.environ.setdefault(_v, "1")
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import coop_series  # noqa: E402
 import describe  # noqa: E402

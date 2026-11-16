@@ -1,20 +1,24 @@
 #!/bin/bash
-# GitHub Release package: Brotato-BotPlayer-<version>.zip with heur2.exe, the launcher, the bridge, the mod zip,
-# README_INSTALL.txt and LICENSE, plus SHA256SUMS.txt (zip, heur2.exe and the weights asset when given).
-# Usage (Git Bash, from the repo root, after native/build_heur2.sh):
+# GitHub Release package: Brotato-BotPlayer-<version>.zip with heur2.exe, the RL weights move_rl.mlk2, the launcher,
+# the bridge, the mod zip, README_INSTALL.txt and LICENSE, plus SHA256SUMS.txt (zip, heur2.exe and the weights asset
+# when given). move_rl.mlk2 must be next to heur2.exe and match the sha256 pinned in native/move_rl.txt.
+# Usage (Git Bash, from the repo root, after ML=... native/build_heur2.sh):
 #   native/package_release.sh <version> <directory with heur2.exe> [move_rl.npz]
-# The package goes to the same directory as heur2.exe. The weights are a separate asset, never inside the zip.
+# The package goes to the same directory as heur2.exe. The training weights (.npz) are a separate asset, never inside the zip.
 set -eu
 V=$1
 B=$(cd "$2" && pwd)
 NPZ=${3:-}
 R=$(cd "$(dirname "$0")/.." && pwd)
 [ -f "$B/heur2.exe" ] || { echo "no heur2.exe in $B" >&2; exit 1; }
+PIN=$(sed -n 's/^mlk2 //p' "$R/native/move_rl.txt")
+GOT=$( [ -f "$B/move_rl.mlk2" ] && sha256sum < "$B/move_rl.mlk2" | cut -c1-64 || echo missing)
+[ "$GOT" = "$PIN" ] || { echo "move_rl.mlk2 in $B: sha256 $GOT, pinned $PIN" >&2; exit 1; }
 N=Brotato-BotPlayer-$V
 T=$(mktemp -d)
 P=$T/$N
 mkdir -p "$P/godot" "$P/mod"
-cp "$B/heur2.exe" "$P/"
+cp "$B/heur2.exe" "$B/move_rl.mlk2" "$P/"
 cp "$R/native/start_botplayer.ps1" "$P/"
 cp "$R/godot/bridge.gd" "$P/godot/"
 cp "$R/native/README_INSTALL.txt" "$R/LICENSE" "$P/"

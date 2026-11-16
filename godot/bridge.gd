@@ -50,7 +50,9 @@ var quit_frame := 0
 # a single player B as before. Without the flag B = 0 and the bridge works as before.
 # 15 only in series mode (--bridge-coop-series, 4 CPUs with no human); from the menu at most 3 CPUs behind the human
 const CPU_DEVS := [12, 13, 14, 15]
-const CPU_VARIANTS := ["heur2", "heur3", "helper"]
+const CPU_VARIANTS := ["heur2", "heur3", "helper", "rl"]
+# CPU types in the character selection panel: Helper and RL (model u260; helper movement with 4 players, heur2 policies.RLMove)
+const CPU_PUBLIC := ["helper", "rl"]
 const CPU_CHAR := "character_well_rounded"
 const BOT_VARS := ["B", "phase", "frame", "wave_frame", "tcp", "pressed", "want_dir", "hits_by_source", "last_hit",
 	"prev_pos", "prev_gen", "last_hp", "last_gold", "wave_stats", "waves", "shop_wave", "weapon_id", "meta_sent", "ask_us",
@@ -108,6 +110,8 @@ var cpu_scene = null
 var cpu_frames := 0
 var cpu_scene_ms := 0  # when the CPU entered the current menu scene (OS.get_ticks_msec)
 var phys_flush := true
+# the JSON thread finished serializing (set at the end of _jt_ser); a physics tick sends only then, without waiting
+var jt_done := false
 var test_t0 := 0
 var test_fps := -1  # --bridge-cpu-test-fps (0: no limit)
 var cpu_weapon_done := false
@@ -351,6 +355,7 @@ func _jt_ser(parts: Dictionary) -> Dictionary:
 	var out := {}
 	for k in parts:
 		out["\"@@B6S_%s@@\"" % k] = to_json(parts[k])
+	jt_done = true
 	return out
 
 
@@ -772,7 +777,7 @@ func _cpu_slot_ui(cs) -> void:
 			var st := "connecting"
 			if not b["cpu_connecting"]:
 				st = "ready" if b["tcp"].get_status() == StreamPeerTCP.STATUS_CONNECTED else "no heur2"
-			pb.get_node("Info").text = "CPU %s (%s)" % [b["variant"], st] if _arg("cpu-variants", "0") == "1" else "CPU %d" % (k + 1)
+			pb.get_node("Info").text = "CPU %s (%s)" % [b["variant"], st] if _arg("cpu-variants", "0") == "1" else "CPU %d %s" % [k + 1, _tr("Helper (RL: 2–3 graczy)", "Helper (RL: 2–3 players)") if b["variant"] == "rl" and n >= 4 else _cpu_label(b["variant"])]
 			pb.get_node("Info").add_color_override("font_color", _cpu_color(k))
 	# player 0's focus on a CPU button that has just disappeared (slot taken or freed): onto a player 0 character grid element
 	# (their current character or the first element), because focus on another CPU button made Enter add a CPU
@@ -804,19 +809,19 @@ func _cpu_box(cs, panel, i: int, join: bool):
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.add_child(box)
 	if join:
-		# a single "+ CPU" button (helper); the heur2 and heur3 variants only with --bridge-cpu-variants=1 (developer)
-		var vs: Array = CPU_VARIANTS if _arg("cpu-variants", "0") == "1" else ["helper"]
+		# "+ CPU Helper" and "+ CPU RL" buttons (CPU_PUBLIC); the heur2 and heur3 variants only with --bridge-cpu-variants=1
+		var vs: Array = CPU_VARIANTS if _arg("cpu-variants", "0") == "1" else CPU_PUBLIC
 		for v in vs:
 			var btn = Button.new()
 			btn.name = "Add_" + v
-			btn.text = "+ CPU" if vs.size() == 1 else "+ CPU " + v
+			btn.text = "+ CPU " + _cpu_label(v)
 			btn.focus_mode = Control.FOCUS_ALL
 			var _e = btn.connect("pressed", self, "_on_cpu_add_pressed", [v])
 			box.add_child(btn)
 		var hint = Label.new()
 		hint.name = "Hint"
 		hint.align = Label.ALIGN_CENTER
-		hint.text = _tr("F9 / View: dodaj CPU\nL3: usuń CPU", "F9 / View: add CPU\nL3: remove CPU")
+		hint.text = _tr("F9 / View: dodaj CPU %s\nL3: usuń CPU\nRL: 2–3 graczy, przy 4 helper", "F9 / View: add CPU %s\nL3: remove CPU\nRL: 2–3 players, helper at 4") % _cpu_label(_cpu_policy())
 		box.add_child(hint)
 	else:
 		var lb = Label.new()
@@ -856,6 +861,16 @@ func _focus_base_add(cs, node) -> void:
 	data.append(fe.focus_base_data[0].duplicate())
 	fe.focus_base_data = data
 	fe._focus_base_nodes.append(node)
+
+
+func _cpu_label(v: String) -> String:
+	return "RL" if v == "rl" else "Helper" if v == "helper" else v
+
+
+# type of the CPU added with F9 and the gamepad: --bridge-cpu-policy (launcher -CpuPolicy), helper by default
+func _cpu_policy() -> String:
+	var v := _arg("cpu-policy", "helper")
+	return v if v in CPU_VARIANTS else "helper"
 
 
 func _on_cpu_add_pressed(v: String) -> void:
@@ -899,7 +914,7 @@ func _input(event: InputEvent) -> void:
 		if not CoopService.is_device_assigned(d):
 			return
 	if (event is InputEventKey and (event.scancode == KEY_F9 or event.physical_scancode == KEY_F9)) or (pad and event.button_index == CPU_PAD_ADD):
-		_cpu_join("helper")
+		_cpu_join(_cpu_policy())
 		get_tree().set_input_as_handled()
 	elif pad and event.button_index == CPU_PAD_REMOVE and not bots.empty():
 		_cpu_remove(bots.size() - 1)
@@ -2246,7 +2261,10 @@ func _physics_real() -> void:
 		# 60 screen fps the game runs several ticks in one frame, and sending only in _process would delay the state by
 		# a tick; at 60 fps and more _process has already sent it, so nothing happens here. --bridge-phys-flush=0
 		# disables it.
-		if phys_flush:
+		# Only when the JSON thread is done: waiting for it in the tick (wait_to_finish) serialized the serialization with
+		# the second tick of the frame and raised the frame p99 on wave 20 from about 39 to about 53 ms; a state that is not
+		# ready goes out in _process or in the next tick.
+		if phys_flush and (not has_meta("b6jt") or jt_done):
 			_jt_flush()
 		_coop_physics()
 		return
@@ -3705,6 +3723,7 @@ func _shared_ph(cs) -> Dictionary:
 			sh_ph[k] = "@@B6S_%s@@" % k
 		if _jt_on():
 			var th := Thread.new()
+			jt_done = false
 			th.start(self, "_jt_ser", parts)
 			set_meta("b6jt", th)
 		else:

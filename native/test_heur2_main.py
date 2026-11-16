@@ -5,6 +5,7 @@
    and 7778 without a game (--accept-s 1): each ends with code 0 and has its own directory in LOCALAPPDATA/BrotatoBotPlayer/runs
    with heur2.log. Until 8.11 both went to one directory runs/<second>.
 3. prune_runs: the newest keep result directories stay; never the current one, one younger than 24 h or with a foreign name.
+4. One BLAS thread: importing heur2_main sets OPENBLAS/OMP/MKL_NUM_THREADS=1, a value from the environment stays.
 """
 import datetime
 import os
@@ -54,3 +55,15 @@ with tempfile.TemporaryDirectory() as base:
     assert left == sorted([young, cur] + names[5:8] + ["notes", "2026_x"]), left
     assert heur2_main.prune_runs(os.path.join(base, "none"), "x") == []
 print("OK", runs)
+
+# 4. One BLAS thread: importing heur2_main sets OPENBLAS/OMP/MKL_NUM_THREADS=1 before the harness imports, and a value
+#    from the environment stays.
+code = ("import os,sys; sys.path.insert(0, %r); import heur2_main; "
+        "print(os.environ['OPENBLAS_NUM_THREADS'], os.environ['OMP_NUM_THREADS'], os.environ['MKL_NUM_THREADS'])") % HERE
+env = {k: v for k, v in os.environ.items() if k not in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS")}
+out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, check=True).stdout.split()
+assert out == ["1", "1", "1"], out
+out = subprocess.run([sys.executable, "-c", code], env=dict(env, OPENBLAS_NUM_THREADS="4"), capture_output=True, text=True,
+                     check=True).stdout.split()
+assert out == ["4", "1", "1"], out
+print("blas OK")

@@ -6,8 +6,8 @@ CPU teammates for Brotato co-op: add up to three bot players on the co-op charac
 
 ## Features
 
-- **CPU players in co-op** — a GDScript mod (the bridge) adds up to three CPU players on the co-op character screen (F9, the gamepad View button or "+ CPU"); each CPU rejoins by itself after "New run"
-- **Heuristic play** — `helper` movement (threat view with fog and camera limits, projectile prediction) and the `heur2` shop, level-up and crate policy, shipped as one Windows process `heur2.exe` per CPU
+- **CPU players in co-op** — a GDScript mod (the bridge) adds up to three CPU players on the co-op character screen ("+ CPU Helper", "+ CPU RL", F9 or the gamepad View button); each CPU rejoins by itself after "New run"
+- **Two CPU types** — Helper: `helper` movement (threat view with fog and camera limits, projectile prediction); RL: movement from the model u260 trained with PPO, run by a small C kernel (`mlk2`, int8) with no numpy; both use the `heur2` shop, level-up and crate policy and run as one Windows process `heur2.exe` per CPU
 - **CPU panel** — on the shop and level-up screens, with a button that removes the selected CPU; a CPU without its process confirms by itself after about 5 s and the bridge restarts the process
 - **Headless games in Docker** — `run.py` plays seeded games with any policy mix and writes per-step logs and summaries; `eval/` compares series in pairs by seed
 - **Learned policies** — behaviour cloning, DAgger and PPO for movement and an experimental shop model, with numpy-only inference
@@ -16,13 +16,15 @@ CPU teammates for Brotato co-op: add up to three bot players on the co-op charac
 ## Quick start
 
 ```
-git clone https://github.com/devdo-eu/Brotato-BotPlayer.git && cd Brotato-BotPlayer && bash native/build_heur2.sh
+git clone https://github.com/devdo-eu/Brotato-BotPlayer.git && cd Brotato-BotPlayer
+bash native/mlk2/build_mlk2.sh dist/ml && ML=dist/ml bash native/build_heur2.sh
 ```
 
-This writes `dist/heur2.exe`; then set up the game folder as described in [Playing with CPU teammates](#playing-with-cpu-teammates-windows).
+This writes `dist/heur2.exe` with the RL kernel inside; then set up the game folder as described in
+[Playing with CPU teammates](#playing-with-cpu-teammates-windows). Without `ML=...` the exe has only the Helper CPU.
 Prebuilt `heur2.exe` builds will be published as `vX.Y` on [Releases](https://github.com/devdo-eu/Brotato-BotPlayer/releases).
-`native/package_release.sh <version> dist [move_rl.npz]` packs a release zip (heur2.exe, launcher, bridge, mod zip,
-`README_INSTALL.txt`) and writes `SHA256SUMS.txt`; the weights stay a separate asset.
+`native/package_release.sh <version> dist [move_rl.npz]` packs a release zip (heur2.exe, `move_rl.mlk2`, launcher,
+bridge, mod zip, `README_INSTALL.txt`) and writes `SHA256SUMS.txt`; the training weights `.npz` stay a separate asset.
 
 The repository contains no game files. You need your own copy of Brotato with the Abyssal Terrors and Primal Dread
 content; tested with game version 1.2.0.1; 1.2.0.3 checked by code review, live test pending.
@@ -40,6 +42,8 @@ content; tested with game version 1.2.0.1; 1.2.0.3 checked by code review, live 
 | `native/heur2_main.py`, `native/build_heur2.sh`, `native/Dockerfile` | the CPU process and its PyInstaller build under Wine |
 | `harness/` | policies (`policies.py`: `helper` movement, `heur2` shop and others), state encoders, `run.py` for games in Docker |
 | `harness/mlmodel.py`, `harness/encode.py` | numpy inference for the learned movement policy (`--move-policy ml`) |
+| `harness/mlkc.py`, `native/mlk2/` | the same movement model through the C kernel `mlk2` (int8, AVX2 and AVX-VNNI paths), used by `heur2.exe --policy rl`; `build_mlk2.sh` builds `mlk2.dll` and `mlk2.so` in Docker |
+| `native/move_rl.txt` | sha256 of the u260 weights (`.npz` and the exported `move_rl.mlk2`) |
 | `harness/mlshop.py`, `harness/shopenc.py` | experimental learned shop model (`--shop-policy ml`) |
 | `ml/` | training: behaviour cloning and DAgger (`train_bc.py`), PPO (`train_rl.py`), shop model (`shop_prep.py`, `shop_train.py`, `shop_dag.py`) |
 | `eval/` | series evaluation: `coopeval.py` (paired co-op series), `winpairs.py` (paired wins and waves) |
@@ -49,12 +53,17 @@ content; tested with game version 1.2.0.1; 1.2.0.3 checked by code review, live 
 
 ## Playing with CPU teammates (Windows)
 
-1. Build the CPU process (needs Docker; the build runs Windows Python 3.12 under Wine):
+1. Build the CPU process (needs Docker; the build runs Windows Python 3.12 under Wine) and export the RL weights:
    ```
-   bash native/build_heur2.sh            # writes dist/heur2.exe
+   bash native/mlk2/build_mlk2.sh dist/ml                        # mlk2.dll and mlk2.so
+   ML=dist/ml bash native/build_heur2.sh                         # writes dist/heur2.exe
+   python3 harness/mlkc.py export move_rl.npz dist/move_rl.mlk2  # needs numpy (Dockerfile.ml)
    ```
+   `move_rl.npz` is the u260 asset of the GitHub release (see [Results](#results)); `native/move_rl.txt` has the
+   sha256 of both files.
 2. Make a folder for the modded game (for example `C:\Games\BrotatoBotPlayer`) and put in it `dist/heur2.exe`,
-   `godot/bridge.gd` (in a `godot` subfolder) and `native/start_botplayer.ps1`.
+   `dist/move_rl.mlk2` (next to `heur2.exe`), `godot/bridge.gd` (in a `godot` subfolder) and
+   `native/start_botplayer.ps1`.
 3. Start the game (Steam version: Steam must be running and you must own the game):
    ```
    powershell -ExecutionPolicy Bypass -File start_botplayer.ps1
@@ -80,7 +89,12 @@ the platform, but they have not been tested. DLC content is available only if yo
 
 Adding and removing CPU players, on the co-op character selection screen:
 
-- add: F9, View on the gamepad of a player in the team, or the "+ CPU" button; a team has at most 4 players;
+- add: the "+ CPU Helper" or "+ CPU RL" button, or F9 or View on the gamepad of a player in the team; F9 and View
+  add Helper, or RL when the launcher is started with `-CpuPolicy rl`; a team has at most 4 players;
+- an RL CPU plays the model in teams of 2–3 players and moves like Helper in a team of 4 (`heur2.exe` writes
+  `RL: 2-3 players, helper at 4` to its log when it switches; its slot then reads "Helper (RL: 2–3 players)");
+- without `move_rl.mlk2` next to `heur2.exe`, or with a broken file or an exe built without `ML=...`, an RL CPU
+  moves like Helper for the whole run;
 - remove: L3 removes the last added CPU; the "Remove (L3)" button in the CPU panel removes the selected one;
 - a CPU always plays Well-Rounded and picks its own starting weapon; after "New run" it rejoins by itself;
 - if `heur2.exe` stops, the CPU stands still with a message on screen and the bridge restarts the process;
@@ -112,53 +126,95 @@ loads `godot/platform_local.gd`, which reports the LOCAL platform and owns no DL
 in Docker.
 
 Series are compared in pairs by seed with `eval/coopeval.py <reference> <series>` and `eval/winpairs.py`. The series
-behind the policies in this repository were played at danger 6 with the full shop pool, DLC items and weapons
-included, so reproducing their numbers needs a save with all of that content unlocked (and the DLC owned).
+behind the policies in this repository were played at danger 6 with the full shop pool and both DLC. The Docker
+harness of this repository has no DLC (see above), so those numbers cannot be reproduced with it, even with a save
+that has all content unlocked; series played with it are comparable only with each other.
 
 ## Policies
 
 - `helper` (movement) and `heur2` (shop, level-ups, crates): hand-written heuristics, the default for CPU
   teammates and the version shipped in `heur2.exe`.
 - `ml` (movement): a small transformer trained by behaviour cloning on `helper` and then PPO; inference is
-  numpy only, weights are a `.npz` file passed with `--model`.
-- `ml` (shop): experimental; `heur2` stays the default.
+  numpy only, weights are a `.npz` file passed with `--model`. `mlc` is the same model through the `mlk2` kernel.
+- `rl` (movement): `mlc` with the u260 weights (`move_rl.mlk2` next to `heur2.exe`) in teams of 2–3 players,
+  `helper` in a team of 4; the "RL" CPU type of the bridge.
+- `ml` (shop): experimental, see [the shop model](#experimental-shop-model---shop-policy-ml-off-by-default);
+  `heur2` stays the default.
 - `human`: a stand-in for a human player (reaction lag, direction noise, random purchases) used to evaluate
   CPU teammates in mixed teams.
 
 ## Results
 
-All series below were played headless in Docker at danger 6 (Nightmare), base zone, endless mode, with the full
-shop pool and both DLC (Abyssal Terrors, Primal Dread), game build 26406319 (1.2.0.1). Each game is a whole co-op
-team of the same policy.
+All series in this section were played headless in Docker at danger 6 (Nightmare), base zone, endless mode, with
+the full shop pool and both DLC (Abyssal Terrors, Primal Dread), game build 26406319 (1.2.0.1). Each game is a whole
+co-op team of the same policy. The Docker harness of this repository owns no DLC, so these numbers cannot be
+reproduced with it; they are kept here as the record of how the shipped policies were chosen.
 
-Series are compared in pairs: the same seeds on the same machine. Wins (wave 20 reached) are compared with
-a paired permutation test on the discordant pairs, the last wave without the wave-20 ceiling (endless) with a
-paired t-test.
+Series are compared in pairs: the same seeds on the same machine (the main machine or a second one, "Cube"). The
+last wave without the wave-20 ceiling (endless) is compared with a paired t-test, wins (wave 20 survived) with a
+paired permutation test on the discordant pairs.
 The RL movement model replaces `helper` when the uncapped difference has p < 0.1 and wins do not drop. A change
 to `helper` itself needs wins at p < 0.05, a capped difference (waves cut at 20) of at least 0 in that team size
 and no loss in the other team sizes.
 
-| Team | Series | Games or pairs | Last wave, uncapped | Wins |
-| --- | --- | --- | --- | --- |
-| 2 CPU | `ml` u260 vs `helper` | 200 | 26.90 vs 26.25, Δ +0.65 (p 0.005) | 194/200 vs 186/200 (p 0.080) |
-| 2 CPU | `helper` | 100 | 26.60 | 95/100 |
-| 3 CPU | `helper` | 100 | 26.04 | 94/100 |
-| 4 CPU | `helper` | 100 | 25.29 | 90/100 |
+Reference series of `helper` (with DLC):
 
-With 2 CPU, `ml` u260 meets the criterion: seeds 6001–6200, the capped difference is +0.07 (p 0.10). The `helper`
-rows are reference series on fixed seeds (2 CPU: seeds 101–200; 3 and 4 CPU: seeds 1101–1200 on a second machine).
-`ml` u260 against `helper` with 3 and 4 CPU (s1101–1160) is still running; its numbers will be added here.
+| Team | Machine | Seeds | Games | Last wave, uncapped | Wins |
+| --- | --- | --- | --- | --- | --- |
+| 2 CPU | main | 101–200 | 100 | 26.60 | 95/100 |
+| 3 CPU | Cube | 1101–1200 | 100 | 26.04 | 94/100 |
+| 4 CPU | Cube | 1101–1200 | 100 | 25.29 | 90/100 |
+
+RL movement model u260 (`ml`) against `helper`, paired (with DLC):
+
+| Team | Machine | Seeds | Pairs | Last wave, uncapped, `ml` vs `helper` (t-test) | Wins `ml` / `helper` (permutation) | Losses on wave 18 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2 CPU | main | 6001–6200 | 200 | 26.90 vs 26.25, Δ +0.65 (p 0.005) | 194 / 186 (p 0.078) | |
+| 3 CPU | Cube | 1101–1160 | 60 | Δ −0.07 (p 0.91) | 54 / 56 (p 0.75) | |
+| 4 CPU | Cube | 1101–1210 | 110 | Δ −1.15 (p 0.027) | 82 / 96 (p 0.029) | 18 / 7 |
+
+With 2 CPU u260 meets the criterion; the capped difference is +0.07 (paired permutation, p 0.10). With 3 CPU it is
+level with `helper`. With 4 CPU it is significantly weaker: it loses more games, most of the extra losses on wave
+18. That is why the RL CPU plays the model only in teams of 2–3 players and moves like `helper` in a team of 4. The
+switch was set at 60 pairs (s1101–1160: Δ −0.90, t-test p 0.13, wins 47 / 53, permutation p 0.27, losses on wave 18 10 / 3); the 4 CPU
+series continued and the table shows its current state.
 
 The u260 weights (`move_rl.npz`, 12 737 563 bytes, sha256
 `8c8aeac02e4762ed2ae36f82add4076a523fd3c7937888888c9a897e54dfbf12`) are not in the repository; they are meant to be
-attached to the GitHub release. They are used by the Docker harness with `--move-policy ml --model <path>`
-(`Dockerfile.ml`); `heur2.exe` and the launcher do not play `ml` yet.
+attached to the GitHub release. The Docker harness plays them with `--move-policy ml --model <path>`
+(`Dockerfile.ml`). `heur2.exe --policy rl` plays them after `harness/mlkc.py export` as `move_rl.mlk2` (4 302 912
+bytes, sha256 `335cd931b49fdde4518f2bdab2e605355e7bd90423b2ed5662cf50c63a5677bd`, int8). On the 14 703 states of one
+recorded game the exe chose the same direction as the Python kernel in every state; the int8 kernel differs from
+the fp32 numpy model in 93 states (0.63%).
+
+### Experimental shop model (`--shop-policy ml`, off by default)
+
+The default shop is `heur2`. `--shop-policy ml --model shop_s3_int8.npz` lets a small set-transformer (2 layers,
+d 64, `harness/mlshop.py`, numpy, `Dockerfile.ml`) make the shop-loop decisions (buy, lock, reroll, go, discard);
+level-ups, crates and the starting weapon stay with `heur2`. It was trained by behaviour cloning on `heur2` with a
+DAgger relabel (`ml/shop_prep.py`, `ml/shop_train.py`, `ml/shop_dag.py`). The native `heur2.exe` does not use it.
+
+All CPUs play `helper` movement; paired series against the same team with the `heur2` shop, all on Cube, with both
+DLC and the full shop pool under the same conditions as above (not reproducible with the Docker harness here):
+
+| Players | Seeds | Pairs | Wins `ml` / `heur2` | Team DPS after shop 15, `ml` / `heur2` |
+| --- | --- | --- | --- | --- |
+| 2 CPU | 101–200 | 100 | 94 / 89 | 1.061 (median 1906.9 vs 1797.0) |
+| 4 CPU | 1101–1200 | 100 | 85 / 85 | 0.999 (median 1608.6 vs 1609.5) |
+
+The uncapped last wave differed by +0.22 with 2 CPU (p 0.56) and −0.33 with 4 CPU (p 0.49), paired permutation.
+The model matches `heur2` within these thresholds (wins and DPS at least 0.95 of `heur2`); it does not beat it.
+
+The weights (`shop_s3_int8.npz`, 152 366 bytes, sha256
+`94f35dda82e5ee52ad2c7001f5827400df1c4d8efa9c6f75ddae132c5dc9f24f`, int8 matrices with per-row scales) are not in the
+repository; they are meant to be attached to the GitHub release (`ml/shop_s3.txt`).
 
 ## Tests
 
 ```
 cd harness && python3 test_holes.py && python3 test_shot_pred.py && python3 test_proj_speed_step.py && python3 test_hc_per_wave.py
 cd native && python3 test_heur2_main.py && python3 defaults_test.py && python3 test_native_guard.py
+MLK2_LIB=dist/ml/mlk2.so python3 native/test_rl_fallback.py <game dir with states.jsonl.gz>
 ```
 
 ## License
