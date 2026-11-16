@@ -15,17 +15,16 @@ CPU teammates for Brotato co-op: add up to three bot players on the co-op charac
 
 ## Quick start
 
+Download `Brotato-BotPlayer-1.0.zip` from
+[release v1.0](https://github.com/devdo-eu/Brotato-BotPlayer/releases/tag/v1.0), unpack it into a folder of your
+choice and start the game with the launcher in that folder (no Docker or Python needed):
+
 ```
-git clone https://github.com/devdo-eu/Brotato-BotPlayer.git && cd Brotato-BotPlayer
-bash native/mlk2/build_mlk2.sh dist/ml && ML=dist/ml bash native/build_heur2.sh
+powershell -ExecutionPolicy Bypass -File start_botplayer.ps1
 ```
 
-This writes `dist/heur2.exe` with the RL kernel inside; then set up the game folder as described in
-[Playing with CPU teammates](#playing-with-cpu-teammates-windows). Without `ML=...` the exe has only the Helper CPU.
-Prebuilt `heur2.exe` builds will be published as `vX.Y` on [Releases](https://github.com/devdo-eu/Brotato-BotPlayer/releases).
-`native/package_release.sh <version> dist [move_rl.npz]` packs a release zip (heur2.exe, `move_rl.mlk2`, `shop_rl.npz`,
-launcher, bridge, mod zip, `README_INSTALL.txt`) and writes `SHA256SUMS.txt`; the movement training weights `.npz` stay a
-separate asset.
+Details are in [Playing with CPU teammates](#playing-with-cpu-teammates-windows); building `heur2.exe` yourself is
+described in [Building from source](#building-from-source-needs-docker).
 
 The repository contains no game files. You need your own copy of Brotato with the Abyssal Terrors and Primal Dread
 content; tested with game version 1.2.0.1; 1.2.0.3 checked by code review, live test pending.
@@ -55,19 +54,13 @@ content; tested with game version 1.2.0.1; 1.2.0.3 checked by code review, live 
 
 ## Playing with CPU teammates (Windows)
 
-1. Build the CPU process (needs Docker; the build runs Windows Python 3.12 under Wine) and export the RL weights:
-   ```
-   bash native/mlk2/build_mlk2.sh dist/ml                        # mlk2.dll and mlk2.so
-   ML=dist/ml bash native/build_heur2.sh                         # writes dist/heur2.exe
-   python3 harness/mlkc.py export move_rl.npz dist/move_rl.mlk2  # needs numpy (Dockerfile.ml)
-   cp shop_s3_int8.npz dist/shop_rl.npz                           # the S3 shop weights, used as they are
-   ```
-   `move_rl.npz` is the u430 asset and `shop_s3_int8.npz` the shop model asset of the GitHub release (see
-   [Results](#results)); `native/move_rl.txt` has the sha256 of all three files.
-2. Make a folder for the modded game (for example `C:\Games\BrotatoBotPlayer`) and put in it `dist/heur2.exe`,
-   `dist/move_rl.mlk2` and `dist/shop_rl.npz` (next to `heur2.exe`), `godot/bridge.gd` (in a `godot` subfolder) and
-   `native/start_botplayer.ps1`.
-3. Start the game (Steam version: Steam must be running and you must own the game):
+1. Download `Brotato-BotPlayer-1.0.zip` from
+   [release v1.0](https://github.com/devdo-eu/Brotato-BotPlayer/releases/tag/v1.0) and unpack it into a folder for
+   the modded game (for example `C:\Games\BrotatoBotPlayer`). It has `heur2.exe`, the RL weights `move_rl.mlk2` and
+   `shop_rl.npz` (next to `heur2.exe`), `godot/bridge.gd`, `start_botplayer.ps1`, the mod zip and
+   `README_INSTALL.txt`. The release asset `SHA256SUMS.txt` has the sha256 of the zip, `heur2.exe` and the weight
+   files (`Get-FileHash` in PowerShell).
+2. Start the game (Steam version: Steam must be running and you must own the game):
    ```
    powershell -ExecutionPolicy Bypass -File start_botplayer.ps1
    ```
@@ -107,6 +100,25 @@ Adding and removing CPU players, on the co-op character selection screen:
 The CPU players write no files by default. For a bug report start the launcher with `-Log`: each CPU then writes
 its run log and game record to `%LOCALAPPDATA%\BrotatoBotPlayer\runs` (`heur2.exe --log`). The game keeps its own
 log in its usual place.
+
+### Building from source (needs Docker)
+
+The build runs Windows Python 3.12 under Wine in Docker:
+
+```
+git clone https://github.com/devdo-eu/Brotato-BotPlayer.git && cd Brotato-BotPlayer
+bash native/mlk2/build_mlk2.sh dist/ml                        # mlk2.dll and mlk2.so
+ML=dist/ml bash native/build_heur2.sh                         # writes dist/heur2.exe
+python3 harness/mlkc.py export move_rl.npz dist/move_rl.mlk2  # needs numpy (Dockerfile.ml)
+cp shop_s3_int8.npz dist/shop_rl.npz                           # the S3 shop weights, used as they are
+```
+
+`move_rl.npz` (u430) and `shop_s3_int8.npz` are assets of the GitHub release (see [Results](#results));
+`native/move_rl.txt` has the sha256 of all three weight files. Without `ML=...` the exe has only the Helper CPU. Put
+`dist/heur2.exe`, `dist/move_rl.mlk2` and `dist/shop_rl.npz` (next to `heur2.exe`), `godot/bridge.gd` (in a `godot`
+subfolder) and `native/start_botplayer.ps1` into one folder and start the game from it as in step 2 above.
+`native/package_release.sh <version> dist [move_rl.npz]` packs that folder as a release zip (with the mod zip and
+`README_INSTALL.txt`) and writes `SHA256SUMS.txt`; the movement training weights `.npz` stay a separate asset.
 
 ## Games in Docker
 
