@@ -31,13 +31,14 @@ plays on your normal profile and unlocks nothing. Tested with game version 1.2.0
 
 ## Results
 
-The RL CPU (u430 movement) against Helper, paired series at danger 6 with both DLC, endless mode:
+The RL CPU against Helper, paired series at danger 6 with both DLC, endless mode. With 2 CPU the RL side is the
+u430 movement with the `heur2` shop; with 3 and 4 CPU it is the RL CPU as shipped (u430 movement and the S3 shop):
 
-| Team | Pairs | Last wave, RL vs Helper | Wins RL / Helper |
+| Team | Pairs | Last wave, RL − Helper | Wins RL / Helper |
 | --- | --- | --- | --- |
-| 2 CPU | 200 | 26.98 vs 26.25 (p 0.008) | 193 / 186 |
-| 3 CPU | | no paired Helper series yet | |
-| 4 CPU | 120 | 25.37 vs 25.20 (p 0.69) | 109 / 106 |
+| 2 CPU | 200 | +0.72 uncapped (p 0.008) | 193 / 186 |
+| 3 CPU | 120 | +0.04 capped at wave 20 (p 0.65), −0.13 uncapped | 112 / 111 |
+| 4 CPU | 120 | +0.15 capped at wave 20 (p 0.55), −0.13 uncapped | 103 / 106 |
 
 Full tables, tests and weight checksums: [docs/RESULTS.md](docs/RESULTS.md).
 

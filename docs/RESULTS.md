@@ -31,8 +31,8 @@ u430 (`ml`) against `helper`, both with the `heur2` shop, paired:
 | 4 CPU | 1101–1220 | 120 | 25.37 vs 25.20, Δ +0.17 (p 0.69) | 109 / 106 (McNemar p 0.69) | 11 / 14 (8 / 7) |
 
 With 2 CPU u430 meets the criterion. With 4 CPU it is level with `helper`. With 3 CPU there is no paired `helper`
-series for u430; the previous candidate u390 played 3 CPU (seeds 1101–1220, 120 pairs) against `helper`: 26.56 vs
-26.12, Δ +0.43 (p 0.20), wins 115 / 113 (McNemar p 0.77). u430 was chosen over u390, paired:
+series for u430 with the `heur2` shop (the RL CPU as shipped has one, see [below](#the-rl-cpu-as-shipped)); the
+previous candidate u390 played 3 CPU (seeds 1101–1220, 120 pairs) against `helper`: 26.56 vs 26.12, Δ +0.43 (p 0.20), wins 115 / 113 (McNemar p 0.77). u430 was chosen over u390, paired:
 
 | Team | Seeds | Pairs | Last wave, uncapped, u430 vs u390 | Wins u430 / u390 | Losses before wave 20 (on wave 18) |
 | --- | --- | --- | --- | --- | --- |
@@ -85,3 +85,15 @@ The weights (`shop_s3_int8.npz`, 152 366 bytes, sha256
 `94f35dda82e5ee52ad2c7001f5827400df1c4d8efa9c6f75ddae132c5dc9f24f`, int8 matrices with per-row scales) are not in the
 repository; they are attached to the GitHub release (`ml/shop_s3.txt`), and the release zip carries them as
 `shop_rl.npz` (pinned in `native/move_rl.txt`).
+
+## The RL CPU as shipped
+
+The RL CPU type of release v1.1 (u430 movement and the S3 shop) against `helper` with the `heur2` shop, the same
+code on both sides, 120 pairs per team:
+
+| Team | Pairs | Last wave capped at 20, RL − `helper` | Last wave uncapped, RL − `helper` | Wins RL / `helper` |
+| --- | --- | --- | --- | --- |
+| 3 CPU | 120 | +0.04 (p 0.65) | −0.13 | 112 / 111 |
+| 4 CPU | 120 | +0.15 (p 0.55) | −0.13 | 103 / 106 (McNemar p 0.70) |
+
+With 3 and 4 CPU the shipped RL CPU is level with `helper`.
