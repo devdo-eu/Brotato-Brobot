@@ -32,7 +32,7 @@ that has all content unlocked; series played with it are comparable only with ea
   teammates and the version shipped in `heur2.exe`.
 - `ml` (movement): a small transformer trained by behaviour cloning on `helper` and then PPO; inference is
   numpy only, weights are a `.npz` file passed with `--model`. `mlc` is the same model through the `mlk2` kernel.
-- `rl` (movement): `mlc` with the u430 weights (`move_rl.mlk2` next to `heur2.exe`); the "RL" CPU type of the
+- `rl` (movement): `mlc` with the u440 weights (`move_rl.mlk2` next to `heur2.exe`); the "RL" CPU type of the
   bridge.
 - `ml` (shop): the S3 shop model, see [RESULTS.md](RESULTS.md#shop-model-s3); `mlc` is the same model through the
   `mlk2` kernel, and `rl` is `mlc` with `shop_rl.npz` next to `heur2.exe` (the shop of the "RL" CPU type, chosen by

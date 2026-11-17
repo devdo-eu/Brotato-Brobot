@@ -1774,7 +1774,7 @@ class MLCMove:
 
 
 class RLMove:
-    """heur2.exe policy rl: MLCMove movement with the RL model u430 (mlkc.rl_weights, move_rl.mlk2 next to the exe), heur2
+    """heur2.exe policy rl: MLCMove movement with the RL model u440 (mlkc.rl_weights, move_rl.mlk2 next to the exe), heur2
     shop as in the series. It plays the model with any number of players. Without the weights or mlk2 (OSError,
     ValueError) it moves like helper for the whole run and logs it (NOTE). --move-set and the zone (set_zone) go to
     helper, as with the MLMove shadow.

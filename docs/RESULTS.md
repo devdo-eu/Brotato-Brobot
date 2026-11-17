@@ -20,9 +20,26 @@ and no loss in the other team sizes.
 | 3 CPU | 1101–1200 | 100 | 26.04 | 94/100 |
 | 4 CPU | 1101–1200 | 100 | 25.29 | 90/100 |
 
-## RL movement model u430
+## RL movement model u440
 
-u430 (`ml`) against `helper`, both with the `heur2` shop, paired:
+u440 (`ml`) against `helper`, both with the `heur2` shop, paired:
+
+| Team | Seeds | Pairs | Last wave, uncapped, `ml` vs `helper` | Wins `ml` / `helper` | Losses before wave 20 (on wave 18) |
+| --- | --- | --- | --- | --- | --- |
+| 2 CPU | 6001–6200 | 200 | 27.10 vs 26.25, Δ +0.84 (p < 0.001) | 194 / 186 (McNemar p 0.10) | 6 / 14 (5 / 8) |
+
+With 2 CPU u440 meets the criterion. There are no paired `helper` series for u440 with 3 and 4 CPU. u440 against
+u430, both with the `heur2` shop, paired:
+
+| Team | Seeds | Pairs | Last wave, uncapped, u440 vs u430 | Wins u440 / u430 | Losses before wave 20 (on wave 18) |
+| --- | --- | --- | --- | --- | --- |
+| 2 CPU | 6001–6200 | 200 | 27.10 vs 26.98, Δ +0.12 (p 0.64) | 194 / 193 (McNemar p 1.0) | 6 / 7 (5 / 4) |
+| 3 CPU | 101–220 | 120 | 26.77 vs 26.32, Δ +0.44 (p 0.082) | 117 / 113 (McNemar p 0.29) | 3 / 7 (3 / 7) |
+| 4 CPU | 1101–1220 | 120 | series still running | | |
+
+### Earlier model u430
+
+u430 was the movement model of release v1.1. u430 (`ml`) against `helper`, both with the `heur2` shop, paired:
 
 | Team | Seeds | Pairs | Last wave, uncapped, `ml` vs `helper` | Wins `ml` / `helper` | Losses before wave 20 (on wave 18) |
 | --- | --- | --- | --- | --- | --- |
@@ -30,9 +47,10 @@ u430 (`ml`) against `helper`, both with the `heur2` shop, paired:
 | 3 CPU | 101–220 | 120 | no paired `helper` series; against u390 below | | |
 | 4 CPU | 1101–1220 | 120 | 25.37 vs 25.20, Δ +0.17 (p 0.69) | 109 / 106 (McNemar p 0.69) | 11 / 14 (8 / 7) |
 
-With 2 CPU u430 meets the criterion. With 4 CPU it is level with `helper`. With 3 CPU there is no paired `helper`
-series for u430 with the `heur2` shop (the RL CPU as shipped has one, see [below](#the-rl-cpu-as-shipped)); the
-previous candidate u390 played 3 CPU (seeds 1101–1220, 120 pairs) against `helper`: 26.56 vs 26.12, Δ +0.43 (p 0.20), wins 115 / 113 (McNemar p 0.77). u430 was chosen over u390, paired:
+With 2 CPU u430 met the criterion. With 4 CPU it was level with `helper`. With 3 CPU there is no paired `helper`
+series for u430 with the `heur2` shop (the RL CPU of release v1.1 has one, see
+[below](#the-rl-cpu-of-release-v11)); the previous candidate u390 played 3 CPU (seeds 1101–1220, 120 pairs) against
+`helper`: 26.56 vs 26.12, Δ +0.43 (p 0.20), wins 115 / 113 (McNemar p 0.77). u430 was chosen over u390, paired:
 
 | Team | Seeds | Pairs | Last wave, uncapped, u430 vs u390 | Wins u430 / u390 | Losses before wave 20 (on wave 18) |
 | --- | --- | --- | --- | --- | --- |
@@ -42,13 +60,13 @@ previous candidate u390 played 3 CPU (seeds 1101–1220, 120 pairs) against `hel
 
 Over all 440 pairs Δ is +0.07 (p 0.69).
 
-The u430 weights (`move_rl.npz`, 12 738 398 bytes, sha256
-`3faed5432e647c0e6eb2d910e74a3c7ecb17bcf7e8c1c8b8fee4f3a90ff7bd6e`) are not in the repository; they are attached
+The u440 weights (`move_rl.npz`, 12 737 649 bytes, sha256
+`76e76de61e25c8fcf7beefb2d193377009f4e90936b7c7e483581e5c5d3bfc35`) are not in the repository; they are attached
 to the GitHub release. The Docker harness plays them with `--move-policy ml --model <path>` (`Dockerfile.ml`).
 `heur2.exe --policy rl` plays them after `harness/mlkc.py export` as `move_rl.mlk2` (4 302 912 bytes, sha256
-`a392f5dbb7a5c6c6e16ebba5dd43a92cc7da11ecf2108fdc66d9f9090a2940b5`, int8). On the 14 703 states of one recorded game
+`229a262be7319b3078db14cf3f6ef25b59fd333ead903d5691ed0b7441141ac0`, int8). On the 14 703 states of one recorded game
 the exe chose the same direction as the Python kernel in every state; the int8 kernel differs from the fp32 numpy
-model in 113 states (0.77%).
+model in 77 states (0.52%).
 
 ## Shop model S3
 
@@ -69,7 +87,7 @@ All CPUs play `helper` movement; paired series against the same team with the `h
 
 The uncapped last wave differed by +0.22 with 2 CPU (p 0.56) and −0.33 with 4 CPU (p 0.49).
 The model matches `heur2` within these thresholds (wins and DPS at least 0.95 of `heur2`); it does not beat it.
-These series use `helper` movement; the u430 results above use the `heur2` shop.
+These series use `helper` movement; the u440 results above use the `heur2` shop.
 
 The RL CPU type with the earlier movement model u260 and the S3 shop (`heur2.exe --policy rl` with those weights)
 was measured with 2 CPU, seeds 6001–6200, 200 pairs:
@@ -86,14 +104,14 @@ The weights (`shop_s3_int8.npz`, 152 366 bytes, sha256
 repository; they are attached to the GitHub release (`ml/shop_s3.txt`), and the release zip carries them as
 `shop_rl.npz` (pinned in `native/move_rl.txt`).
 
-## The RL CPU as shipped
+## The RL CPU of release v1.1
 
 The RL CPU type of release v1.1 (u430 movement and the S3 shop) against `helper` with the `heur2` shop, the same
-code on both sides, 120 pairs per team:
+code on both sides, seeds 101–220, 120 pairs per team:
 
-| Team | Pairs | Last wave capped at 20, RL − `helper` | Last wave uncapped, RL − `helper` | Wins RL / `helper` |
-| --- | --- | --- | --- | --- |
-| 3 CPU | 120 | +0.04 (p 0.65) | −0.13 | 112 / 111 |
-| 4 CPU | 120 | +0.15 (p 0.55) | −0.13 | 103 / 106 (McNemar p 0.70) |
+| Team | Seeds | Pairs | Last wave capped at 20, RL − `helper` | Last wave uncapped, RL − `helper` | Wins RL / `helper` |
+| --- | --- | --- | --- | --- | --- |
+| 3 CPU | 101–220 | 120 | +0.04 (p 0.65) | −0.13 | 112 / 111 |
+| 4 CPU | 101–220 | 120 | +0.15 (p 0.55) | −0.13 | 103 / 106 (McNemar p 0.70) |
 
-With 3 and 4 CPU the shipped RL CPU is level with `helper`.
+With 3 and 4 CPU the RL CPU of release v1.1 is level with `helper`.

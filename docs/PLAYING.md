@@ -2,8 +2,8 @@
 
 ## Install
 
-1. Download `Brotato-BotPlayer-1.1.zip` from
-   [release v1.1](https://github.com/devdo-eu/Brotato-BotPlayer/releases/tag/v1.1) and unpack it into a folder for
+1. Download `Brotato-BotPlayer-1.2.zip` from
+   [release v1.2](https://github.com/devdo-eu/Brotato-BotPlayer/releases/tag/v1.2) and unpack it into a folder for
    the modded game (for example `C:\Games\BrotatoBotPlayer`). It has `heur2.exe`, the RL weights `move_rl.mlk2` and
    `shop_rl.npz` (next to `heur2.exe`), `godot/bridge.gd`, `start_botplayer.ps1`, the mod zip and
    `README_INSTALL.txt`. The release asset `SHA256SUMS.txt` has the sha256 of the zip, `heur2.exe` and the weight
@@ -38,7 +38,7 @@ the platform, but they have not been tested.
 - add: the "+ CPU Helper" or "+ CPU RL" button on the co-op character screen, or F9 or View on the gamepad of a
   player in the team; F9 and View add Helper, or RL when the launcher is started with `-CpuPolicy rl`; a team has
   at most 4 players;
-- Helper: heuristic movement and shop; RL: movement from the u430 model and the S3 shop model, level-ups and crates
+- Helper: heuristic movement and shop; RL: movement from the u440 model and the S3 shop model, level-ups and crates
   as Helper; an RL CPU plays the model with any number of players;
 - without `move_rl.mlk2` next to `heur2.exe`, or with a broken file or an exe built without `ML=...`, an RL CPU
   moves like Helper for the whole run; without `shop_rl.npz` (or with a broken file, or without `ML=...`) it buys

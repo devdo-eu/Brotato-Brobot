@@ -51,7 +51,7 @@ var quit_frame := 0
 # 15 only in series mode (--bridge-coop-series, 4 CPUs with no human); from the menu at most 3 CPUs behind the human
 const CPU_DEVS := [12, 13, 14, 15]
 const CPU_VARIANTS := ["heur2", "heur3", "helper", "rl"]
-# CPU types in the character selection panel: Helper and RL (model u430, heur2 policies.RLMove)
+# CPU types in the character selection panel: Helper and RL (model u440, heur2 policies.RLMove)
 const CPU_PUBLIC := ["helper", "rl"]
 const CPU_CHAR := "character_well_rounded"
 const BOT_VARS := ["B", "phase", "frame", "wave_frame", "tcp", "pressed", "want_dir", "hits_by_source", "last_hit",

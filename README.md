@@ -7,8 +7,8 @@ with them. A CPU wears a small animated terminal over its eyes.
 
 ## Download and run
 
-1. Download `Brotato-BotPlayer-1.1.zip` from
-   [release v1.1](https://github.com/devdo-eu/Brotato-BotPlayer/releases/tag/v1.1) and unpack it into a folder of
+1. Download `Brotato-BotPlayer-1.2.zip` from
+   [release v1.2](https://github.com/devdo-eu/Brotato-BotPlayer/releases/tag/v1.2) and unpack it into a folder of
    your choice. No Docker or Python is needed.
 2. Start the game from that folder (Steam must be running and you must own the game):
    ```
@@ -25,20 +25,22 @@ plays on your normal profile and unlocks nothing. Tested with game version 1.2.0
 - **Add**: "+ CPU Helper" or "+ CPU RL" on the co-op character screen, or F9 / View on the gamepad (adds Helper).
   A team has at most 4 players.
 - **Remove**: L3 removes the last added CPU; "Remove (L3)" in the CPU panel removes the selected one.
-- **Helper** plays hand-written heuristics; **RL** moves with a model trained with PPO (u430) and buys with a
+- **Helper** plays hand-written heuristics; **RL** moves with a model trained with PPO (u440) and buys with a
   learned shop model.
 - A CPU picks its own weapon, shops and levels up by itself, and rejoins after "New run".
 
 ## Results
 
-The RL CPU against Helper, paired series at danger 6 with both DLC, endless mode. With 2 CPU the RL side is the
-u430 movement with the `heur2` shop; with 3 and 4 CPU it is the RL CPU as shipped (u430 movement and the S3 shop):
+Paired series at danger 6 with both DLC, endless mode, RL against Helper (both sides with the same code):
 
-| Team | Pairs | Last wave, RL − Helper | Wins RL / Helper |
-| --- | --- | --- | --- |
-| 2 CPU | 200 | +0.72 uncapped (p 0.008) | 193 / 186 |
-| 3 CPU | 120 | +0.04 capped at wave 20 (p 0.65), −0.13 uncapped | 112 / 111 |
-| 4 CPU | 120 | +0.15 capped at wave 20 (p 0.55), −0.13 uncapped | 103 / 106 |
+| Team | RL side | Seeds | Pairs | Last wave, RL − Helper | Wins RL / Helper |
+| --- | --- | --- | --- | --- | --- |
+| 2 CPU | u440 movement, `heur2` shop | 6001–6200 | 200 | +0.84 uncapped (p < 0.001) | 194 / 186 |
+| 3 CPU | RL CPU of v1.1 (u430, S3 shop) | 101–220 | 120 | +0.04 capped at wave 20 (p 0.65), −0.13 uncapped | 112 / 111 |
+| 4 CPU | RL CPU of v1.1 (u430, S3 shop) | 101–220 | 120 | +0.15 capped at wave 20 (p 0.55), −0.13 uncapped | 103 / 106 |
+
+u440 against u430 (both with the `heur2` shop): 2 CPU Δ +0.12 (p 0.64), wins 194 / 193; 3 CPU Δ +0.44 (p 0.082),
+wins 117 / 113; the 4 CPU series is still running.
 
 Full tables, tests and weight checksums: [docs/RESULTS.md](docs/RESULTS.md).
 
