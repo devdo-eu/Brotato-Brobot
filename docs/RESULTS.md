@@ -27,15 +27,19 @@ u440 (`ml`) against `helper`, both with the `heur2` shop, paired:
 | Team | Seeds | Pairs | Last wave, uncapped, `ml` vs `helper` | Wins `ml` / `helper` | Losses before wave 20 (on wave 18) |
 | --- | --- | --- | --- | --- | --- |
 | 2 CPU | 6001–6200 | 200 | 27.10 vs 26.25, Δ +0.84 (p < 0.001) | 194 / 186 (McNemar p 0.10) | 6 / 14 (5 / 8) |
+| 4 CPU | 1101–1220 | 120 | 25.52 vs 25.20, Δ +0.32 (p 0.44) | 110 / 106 (McNemar p 0.54) | 10 / 14 (5 / 7) |
 
-With 2 CPU u440 meets the criterion. There are no paired `helper` series for u440 with 3 and 4 CPU. u440 against
-u430, both with the `heur2` shop, paired:
+With 2 CPU u440 meets the criterion. With 4 CPU it is level with `helper`. Over 2 and 4 CPU together (320 pairs)
+Δ is +0.65 (p 0.001). There is no paired `helper` series for u440 with 3 CPU. u440 against u430, both with the
+`heur2` shop, paired:
 
 | Team | Seeds | Pairs | Last wave, uncapped, u440 vs u430 | Wins u440 / u430 | Losses before wave 20 (on wave 18) |
 | --- | --- | --- | --- | --- | --- |
 | 2 CPU | 6001–6200 | 200 | 27.10 vs 26.98, Δ +0.12 (p 0.64) | 194 / 193 (McNemar p 1.0) | 6 / 7 (5 / 4) |
 | 3 CPU | 101–220 | 120 | 26.77 vs 26.32, Δ +0.44 (p 0.082) | 117 / 113 (McNemar p 0.29) | 3 / 7 (3 / 7) |
-| 4 CPU | 1101–1220 | 120 | series still running | | |
+| 4 CPU | 1101–1220 | 120 | 25.52 vs 25.37, Δ +0.15 (p 0.67) | 110 / 109 (McNemar p 1.0) | 10 / 11 (5 / 8) |
+
+Over all 440 pairs Δ is +0.22 (p 0.18).
 
 ### Earlier model u430
 

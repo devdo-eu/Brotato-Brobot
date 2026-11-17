@@ -37,10 +37,11 @@ Paired series at danger 6 with both DLC, endless mode, RL against Helper (both s
 | --- | --- | --- | --- | --- | --- |
 | 2 CPU | u440 movement, `heur2` shop | 6001–6200 | 200 | +0.84 uncapped (p < 0.001) | 194 / 186 |
 | 3 CPU | RL CPU of v1.1 (u430, S3 shop) | 101–220 | 120 | +0.04 capped at wave 20 (p 0.65), −0.13 uncapped | 112 / 111 |
-| 4 CPU | RL CPU of v1.1 (u430, S3 shop) | 101–220 | 120 | +0.15 capped at wave 20 (p 0.55), −0.13 uncapped | 103 / 106 |
+| 4 CPU | u440 movement, `heur2` shop | 1101–1220 | 120 | +0.32 uncapped (p 0.44) | 110 / 106 |
 
-u440 against u430 (both with the `heur2` shop): 2 CPU Δ +0.12 (p 0.64), wins 194 / 193; 3 CPU Δ +0.44 (p 0.082),
-wins 117 / 113; the 4 CPU series is still running.
+With 2 and 4 CPU together (320 pairs) u440 against Helper: Δ +0.65 (p 0.001). u440 against u430 (both with the
+`heur2` shop): 2 CPU Δ +0.12 (p 0.64), wins 194 / 193; 3 CPU Δ +0.44 (p 0.082), wins 117 / 113; 4 CPU Δ +0.15
+(p 0.67), wins 110 / 109; over all 440 pairs Δ +0.22 (p 0.18).
 
 Full tables, tests and weight checksums: [docs/RESULTS.md](docs/RESULTS.md).
 
