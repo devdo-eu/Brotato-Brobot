@@ -2802,6 +2802,8 @@ class HeurShop2(HeurShop):
             s += self._val(E, inv)
         if self.PETS:
             s += self._pet(it, inv)
+        if self.PD_VAL:
+            s += self._pd_val(it, E, inv, w)
         if self.EVO_W:
             s -= self._evo_cost(E)
         if self.LATE_PRICE and inv.get("wave", 1) >= self.LATE_FROM:
@@ -2863,6 +2865,135 @@ class HeurShop2(HeurShop):
         ws = self._wscal(inv, inv["weapons"])
         base = self._team(dict(inv, weapons=ws), st, self._bonus(inv))
         return self.K_DPS * 100 * dps / max(base, 1e-6)
+
+
+    # PD_VAL: price the Primal Dread items that _score counted as 0 or only with their penalty (text_key without
+    # TEXT_KEY_SCORE). The numbers come from the game code (build 26406319):
+    # - smelly_rafflesia: percent_damage_effect.gd and percent_damage_taken_enemy_effect_behavior.gd, a hit with a 25%
+    #   chance (each further copy +25) gives the enemy +25% damage taken for 5 s. Share of hits on already marked
+    #   enemies with PD_K hits per enemy: mean of 1 - (1 - p)^(j-1), j = 1..PD_K.
+    # - raptor_eye: weapon_service.gd:270, weapon crit_damage += bonus_crit_damage / 100 (marginal DPS from _team).
+    # - mosquitor: pet mosquitor (5 + 0.75 ranged damage, cooldown 45 frames, range 400) and
+    #   mosquitor_damage_taken_effect.tres (+30% damage taken for 5 s on every shot); PD_MQ_U is a guessed share of
+    #   the player's damage dealt to marked enemies.
+    # - hungry_hungry_dinosaur: pet hungry_hungry_dinosaur (12 + 0.25 max HP, cooldown 28 frames, range 150); it also
+    #   chases fruit (eat, despawn_consumable), hence the hit share PD_HHD_HIT.
+    # - dart_trap: structures/dart_trap/dart_trap.gd, 6 darts of 8 + engineering when an enemy steps off the plate,
+    #   a trap every 12 s (spawn_cooldown), no % damage; PD_DT_HIT darts hit.
+    # - fossil_*: gain_stat_for_every_stat_effect.gd with stat_scaled fossil_count: every fossil raises the
+    #   per-fossil bonus of all owned fossils; value = own bonus x (fossils after the purchase) + the bonus gain of the
+    #   owned ones.
+    # - cybernetic_arm: weapon_slot +1 (a seventh slot): PD_SLOT_K x the share of one weapon in DPS (1 / weapons).
+    # Effects on evolved enemies use their share from _pd_evo (measured in 4-player games: about 1% on waves 6-12,
+    # about 4.5% from wave 13, about 2/3 mutants and 1/3 meca); kills, damage and materials per wave from VAL_*.
+    # - bleeding_turret: structures/turret/bleeding_turret (8 + engineering every 32 frames, range 300) and
+    #   blood_turret_damage_taken_effect.tres (+10% damage taken for 5 s); PD_BT_U is a guessed share of the
+    #   player's damage.
+    # - dino_egg (_2, _1): run_data.gd advance_dino_eggs, an egg that survives a wave advances one stage, after the
+    #   third an ammosaurus (pet/ammosaurus.gd: a copy of the player's best weapon) = PD_EGG_K x the share of one
+    #   weapon in DPS.
+    # - eldritch_figurine: mutant_enemy_effect_behavior.gd:40, 50% chance of 1 HP when a mutant is killed.
+    # - jamming_backpack: enemy.gd:368, a hit meca gets -50% speed for 2 s; half of the damage from meca.
+    # - virus: charm_enemy_effect_behavior.gd:61, an evolved enemy below 50% HP is charmed with a 25% chance per hit;
+    #   half of the damage from evolved enemies.
+    # - exothermic_reaction: 33% chance that an evolved enemy explodes on death, 10 + stat_evolution, PD_EXO_HIT
+    #   enemies hit.
+    # - mud_lover: player.gd:1415, +60% damage in a puddle; PD_PUD is a guessed share of time in puddles.
+    # - pocket_watch: slow_time_when_below_hp_effect.gd, time slowed by 75% for 5 s below 40% HP, once per wave.
+    # - failsafe_core: player.gd:494, lethal excess damage is taken from materials; protection = half of the wave's
+    #   materials, at most max HP.
+    # - pyromaniac: unit.gd:739, burning stacks: a second burning stack (2 x the burning part in wvalue).
+    # - wildfire_mutation: run_data.gd:333, a better tier when an item mutates; the mutation fruit is 2%
+    #   (dlc_2_data.gd), priced 0.
+    # PD_VAL = False gives the same decisions as the shop without it.
+    PD_VAL = True
+    PD_K, PD_MQ_U, PD_HHD_HIT, PD_DT_HIT, PD_SLOT_K = 4, 0.15, 0.5, 2.0, 0.5
+    PD_BT_U, PD_EGG_K, PD_EXO_HIT, PD_PUD = 0.1, 0.5, 3.0, 0.02
+
+    @staticmethod
+    def _pd_evo(k):
+        return 0.0 if k <= 5 else 0.01 if k <= 12 else 0.045
+
+    def _pd_u(self, p):
+        k = self.PD_K
+        return sum(1 - (1 - p) ** j for j in range(k)) / k
+
+    def _pd_val(self, it, E, inv, w):
+        ws = inv.get("weapons")
+        if not ws:
+            return 0.0
+        iid, st, v = it.get("id"), inv["stats"], 0.0
+        ws2 = self._wscal(inv, ws)
+        bonus = self._bonus(inv)
+        base = self._team(dict(inv, weapons=ws2), st, bonus)
+        rel = lambda d: self.K_DPS * 100 * d / max(base, 1e-6)
+        owned = inv.get("items", [])
+        for key, val, tk in E:
+            if tk == "EFFECT_ENEMY_PERCENT_DAMAGE_TAKEN_CHANCE":
+                c = sum(1 for i in owned if i == iid)
+                p0, p1 = min(1.0, 0.25 * c), min(1.0, 0.25 * (c + 1))
+                v += self.K_DPS * val * (self._pd_u(p1) - self._pd_u(p0))
+            elif key == "bonus_crit_damage":
+                ws3 = [dict(x, base=dict(x.get("base") or {}, crit_damage=(x.get("base") or {}).get("crit_damage", 1.5) + val / 100.0))
+                       if x.get("base") else x for x in ws2]
+                v += rel(self._team(dict(inv, weapons=ws3), st, bonus) - base)
+            elif key == "weapon_slot":
+                v += self.K_DPS * 100 * self.PD_SLOT_K * val / max(len(ws), 1)
+            elif tk == "EFFECT_GAIN_STAT_FOR_EVERY_FOSSIL":
+                n = sum(vv for i in owned for kk, vv, _ in self.fx.get(i, []) if kk == "fossil_count")
+                n += sum(vv for kk, vv, _ in E if kk == "fossil_count")
+                v += w.get(key, 0.0) * val * n
+        fnew = sum(vv for kk, vv, _ in E if kk == "fossil_count")
+        if fnew:
+            for i in owned:
+                for kk, vv, tk in self.fx.get(i, []):
+                    if tk == "EFFECT_GAIN_STAT_FOR_EVERY_FOSSIL":
+                        v += w.get(kk, 0.0) * vv * fnew
+        pct = 1.0 + st.get("stat_percent_damage", 0) / 100.0
+        if iid == "item_mosquitor":
+            d = max(1.0, round((5 + 0.75 * st.get("stat_ranged_damage", 0)) * pct)) / (45 / 60.0)
+            v += rel(d) + self.K_DPS * 30 * self.PD_MQ_U
+        elif iid == "item_hungry_hungry_dinosaur":
+            d = max(1.0, round((12 + 0.25 * st.get("stat_max_hp", 0)) * pct)) / (28 / 60.0) * self.PD_HHD_HIT
+            v += rel(d)
+        elif iid == "item_dart_trap":
+            v += rel(max(1, 8 + st.get("stat_engineering", 0)) * self.PD_DT_HIT / 12.0)
+        u = max(1, min(inv.get("wave", 1), 20)); kw = max(1, min(int(surv.target_state(st, u)[1]), 20))
+        hp_eq = lambda dhp: self._sv([["stat_max_hp", dhp, ""]], inv) if dhp > 0 else 0.0
+        ev = self._pd_evo(kw); ac = surv.armor_coef(st.get("stat_armor", 0))
+        for key, val, tk in E:
+            if tk == "effect_turret_damage_taken":
+                v += rel(max(1, 8 + st.get("stat_engineering", 0)) * 60 / 32.0) + self.K_DPS * 10 * self.PD_BT_U
+            elif key == "heal_on_mutant_kill":
+                v += hp_eq(VAL_KILLS[kw] * ev * 2 / 3 * val / 100.0 / wave_duration(kw) * surv.T_WIN)
+            elif key == "slow_meca_on_hit":
+                v += hp_eq(0.5 * VAL_DMG[kw] * ev / 3 * ac)
+            elif key == "charm_evolved_on_hit":
+                v += hp_eq(0.5 * VAL_DMG[kw] * ev * ac)
+            elif key == "explode_on_evolved_death":
+                dmg = max(1, 10 + st.get("stat_evolution", 0))
+                v += rel(VAL_KILLS[kw] * ev * 0.33 * dmg * self.PD_EXO_HIT / wave_duration(kw))
+            elif key == "stat_percent_damage" and tk == "effect_temp_stat_while_being_in_puddle":
+                v += w.get(key, 0.0) * val * self.PD_PUD
+            elif key == "slow_time_when_below_hp":
+                v += hp_eq(VAL_DMG[kw] / wave_duration(kw) * 5 * val / 100.0 * ac)
+            elif key == "damage_taken_on_materials":
+                v += hp_eq(min(VAL_MATS[kw] * 0.5, st.get("stat_max_hp", 10)))
+            elif key == "burning_stacks":
+                ws4 = []
+                for x in ws2:
+                    b = dict(x.get("base") or {})
+                    if b.get("burning"):
+                        b["burning"] = dict(b["burning"], damage=2 * b["burning"].get("damage", 0))
+                    det = [dict(e, burning=dict(e["burning"], damage=2 * e["burning"].get("damage", 0)))
+                           if e.get("class") == "burning_effect" and e.get("burning") else e for e in x.get("effects_detail") or []]
+                    ws4.append(dict(x, base=b, effects_detail=det))
+                v += rel(self._team(dict(inv, weapons=ws4), st, bonus) - base)
+        if iid in ("item_dino_egg", "item_dino_egg_2", "item_dino_egg_1"):
+            wait = {"item_dino_egg": 3, "item_dino_egg_2": 2, "item_dino_egg_1": 1}[iid]
+            left = max(20 - u, 1)
+            v += self.K_DPS * 100 * self.PD_EGG_K / max(len(ws), 1) * max(0, left - wait) / left
+        return v
 
 
 class HumanShop(HeurShop2):

@@ -109,6 +109,27 @@ The weights (`shop_s3_int8.npz`, 152 366 bytes, sha256
 repository; they are attached to the GitHub release (`ml/shop_s3.txt`), and the release zip carries them as
 `shop_rl.npz` (pinned in `native/move_rl.txt`).
 
+## Primal Dread item pricing in the `heur2` shop (PD_VAL)
+
+`heur2` priced these Primal Dread items at 0 or only with their penalty, because their effects have no entry in the
+shop's tables (smelly_rafflesia, raptor_eye, mosquitor, hungry_hungry_dinosaur, dart_trap, the fossils,
+cybernetic_arm, bleeding_turret, dino_egg, eldritch_figurine, jamming_backpack, virus, exothermic_reaction,
+mud_lover, pocket_watch, failsafe_core, pyromaniac). `PD_VAL` in `HeurShop2` (`harness/policies.py`) prices them
+from the game code; the sources and the guessed shares are in the comment above `_pd_val`. It is on by default;
+`--move-set PD_VAL=0` turns it off, and then the shop makes the same decisions as before. It changes the item
+prices of the `heur2` shop and crates, so it also changes the crate choices of the RL CPU (its shop loop is S3).
+
+Teams of the `human` stand-in and `helper` (2 players: one of each; 4 players: two of each), all with the `heur2`
+shop, with `PD_VAL` against without it, paired:
+
+| Team | Seeds | Pairs | Last wave capped at 20, Δ | Last wave uncapped, with vs without | Wins with / without |
+| --- | --- | --- | --- | --- | --- |
+| 2 players | 101–300 | 200 | +0.52 (p 0.17) | 20.29 vs 18.94, Δ +1.35 (p 0.043) | 89 / 74 (McNemar p 0.12) |
+| 2 players | 1101–1300 | 200 | +0.49 (p 0.19) | 20.10 vs 19.24, Δ +0.86 (p 0.18) | 87 / 85 (McNemar p 0.91) |
+| 4 players | 1101–1300 | 200 | +0.85 (p 0.028) | 19.89 vs 18.03, Δ +1.86 (p 0.002) | 93 / 66 (McNemar p 0.008) |
+
+The criterion for a change of the shop (no drop in wins, capped Δ at least −0.1) holds in all three series.
+
 ## The RL CPU of release v1.2
 
 The RL CPU type of release v1.2 (u440 movement and the S3 shop) against `helper` with the `heur2` shop, the same

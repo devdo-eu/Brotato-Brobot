@@ -36,7 +36,8 @@ that has all content unlocked; series played with it are comparable only with ea
   bridge.
 - `ml` (shop): the S3 shop model, see [RESULTS.md](RESULTS.md#shop-model-s3); `mlc` is the same model through the
   `mlk2` kernel, and `rl` is `mlc` with `shop_rl.npz` next to `heur2.exe` (the shop of the "RL" CPU type, chosen by
-  `heur2.exe --policy rl`). `heur2` stays the default shop everywhere else.
+  `heur2.exe --policy rl`). `heur2` stays the default shop everywhere else. `heur2` prices the Primal Dread items
+  from the game code (`PD_VAL`, on by default, see [RESULTS.md](RESULTS.md#primal-dread-item-pricing-in-the-heur2-shop-pd_val)).
 - `human`: a stand-in for a human player (reaction lag, direction noise, random purchases) used to evaluate
   CPU teammates in mixed teams.
 
