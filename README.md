@@ -36,7 +36,7 @@ Paired series at danger 6 with both DLC, endless mode, RL against Helper (both s
 | Team | RL side | Seeds | Pairs | Last wave, RL − Helper | Wins RL / Helper |
 | --- | --- | --- | --- | --- | --- |
 | 2 CPU | u440 movement, `heur2` shop | 6001–6200 | 200 | +0.84 uncapped (p < 0.001) | 194 / 186 |
-| 3 CPU | RL CPU of v1.1 (u430, S3 shop) | 101–220 | 120 | +0.04 capped at wave 20 (p 0.65), −0.13 uncapped | 112 / 111 |
+| 3 CPU | RL CPU of v1.2 (u440, S3 shop) | 1101–1220 | 120 | +0.03 capped at wave 20 (p 0.73), −0.04 uncapped (p 0.89) | 117 / 115 |
 | 4 CPU | u440 movement, `heur2` shop | 1101–1220 | 120 | +0.32 uncapped (p 0.44) | 110 / 106 |
 
 With 2 and 4 CPU together (320 pairs) u440 against Helper: Δ +0.65 (p 0.001). u440 against u430 (both with the

@@ -30,8 +30,9 @@ u440 (`ml`) against `helper`, both with the `heur2` shop, paired:
 | 4 CPU | 1101–1220 | 120 | 25.52 vs 25.20, Δ +0.32 (p 0.44) | 110 / 106 (McNemar p 0.54) | 10 / 14 (5 / 7) |
 
 With 2 CPU u440 meets the criterion. With 4 CPU it is level with `helper`. Over 2 and 4 CPU together (320 pairs)
-Δ is +0.65 (p 0.001). There is no paired `helper` series for u440 with 3 CPU. u440 against u430, both with the
-`heur2` shop, paired:
+Δ is +0.65 (p 0.001). There is no paired `helper` series for u440 with the `heur2` shop and 3 CPU (the RL CPU of
+release v1.2 has one, see [below](#the-rl-cpu-of-release-v12)). u440 against u430, both with the `heur2` shop,
+paired:
 
 | Team | Seeds | Pairs | Last wave, uncapped, u440 vs u430 | Wins u440 / u430 | Losses before wave 20 (on wave 18) |
 | --- | --- | --- | --- | --- | --- |
@@ -107,6 +108,17 @@ The weights (`shop_s3_int8.npz`, 152 366 bytes, sha256
 `94f35dda82e5ee52ad2c7001f5827400df1c4d8efa9c6f75ddae132c5dc9f24f`, int8 matrices with per-row scales) are not in the
 repository; they are attached to the GitHub release (`ml/shop_s3.txt`), and the release zip carries them as
 `shop_rl.npz` (pinned in `native/move_rl.txt`).
+
+## The RL CPU of release v1.2
+
+The RL CPU type of release v1.2 (u440 movement and the S3 shop) against `helper` with the `heur2` shop, the same
+code on both sides, paired:
+
+| Team | Seeds | Pairs | Last wave capped at 20, RL − `helper` | Last wave uncapped, RL vs `helper` | Wins RL / `helper` | CPU deaths before wave 20 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 3 CPU | 1101–1220 | 120 | +0.03 (p 0.73) | 26.50 vs 26.54, Δ −0.04 (p 0.89) | 117 / 115 (McNemar p 0.73) | 30 / 46 |
+
+With 3 CPU the RL CPU of release v1.2 is level with `helper`.
 
 ## The RL CPU of release v1.1
 
