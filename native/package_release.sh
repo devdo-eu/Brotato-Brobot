@@ -26,6 +26,9 @@ cp "$B/heur2.exe" "$B/move_rl.mlk2" "$B/shop_rl.npz" "$P/"
 cp "$R/native/start_botplayer.ps1" "$P/"
 cp "$R/godot/bridge.gd" "$P/godot/"
 cp "$R/native/README_INSTALL.txt" "$R/LICENSE" "$P/"
+# package version for the launcher's update check (compared with the tag of the latest GitHub release)
+printf '%s
+' "$V" > "$P/VERSION"
 bash "$R/mod/build_mod.sh" "$P/mod/Brotato-BotPlayer.zip" > /dev/null
 # text files and the launcher with CRLF (Notepad, Windows PowerShell)
 for f in README_INSTALL.txt LICENSE start_botplayer.ps1; do sed -i 's/\r$//; s/$/\r/' "$P/$f"; done

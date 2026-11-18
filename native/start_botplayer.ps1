@@ -23,7 +23,12 @@
 # Usage: powershell -ExecutionPolicy Bypass -File start_botplayer.ps1 [-GameDir "<game directory>"] [-NoSteam] [-Log] [-Port 7777]
 #   [-CpuPolicy helper|rl]
 # -CpuPolicy: type of the CPU added with F9 and View (helper by default); the panel has "+ CPU Helper" and "+ CPU RL"
-param([string]$GameDir = "", [switch]$NoSteam, [switch]$Log, [int]$Port = 7777, [ValidateSet("helper", "rl")][string]$CpuPolicy = "helper")
+# Update check: before the start one anonymous GET of the latest GitHub release of this project (api.github.com, fixed
+# User-Agent "Brotato-BotPlayer-update-check", no other data, at most about 3 s). When its tag is newer than VERSION in
+# this directory, a dialog shows the release page and asks whether to continue; nothing is downloaded. Any network error
+# or a missing answer: the start continues silently. -NoUpdateCheck turns the check off.
+param([string]$GameDir = "", [switch]$NoSteam, [switch]$Log, [int]$Port = 7777, [ValidateSet("helper", "rl")][string]$CpuPolicy = "helper",
+    [switch]$NoUpdateCheck)
 $ErrorActionPreference = "Stop"
 $Dir = $PSScriptRoot
 $PL = (Get-UICulture).Name -like "pl*"
@@ -48,6 +53,28 @@ function Find-SteamGame {
     }
     return ""
 }
+$ReleasesUrl = "https://github.com/devdo-eu/Brotato-BotPlayer/releases"
+# Tag of the latest release when it is newer than $current, else $null (also on any error or timeout).
+function Get-NewerRelease([string]$url, [string]$current, [int]$timeoutMs = 3000) {
+    try {
+        $cur = [version]$current.Trim().TrimStart("v")
+        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+        $req = [System.Net.HttpWebRequest]::Create($url)
+        $req.Method = "GET"
+        $req.Timeout = $timeoutMs
+        $req.ReadWriteTimeout = $timeoutMs
+        $req.UserAgent = "Brotato-BotPlayer-update-check"
+        $req.Accept = "application/vnd.github+json"
+        $resp = $req.GetResponse()
+        try {
+            $body = (New-Object System.IO.StreamReader($resp.GetResponseStream())).ReadToEnd()
+        } finally { $resp.Close() }
+        $tag = [string](ConvertFrom-Json $body).tag_name
+        if ($tag -notmatch '^v?\d+(\.\d+){1,3}$') { return $null }
+        if ([version]$tag.TrimStart("v") -gt $cur) { return $tag }
+    } catch { }
+    return $null
+}
 # Game version from the .pck: the mod loader options script keeps the game version as a string constant ("1.2.0.1");
 # the highest "1.x.y.z" string constant in the pck is the version. $null when none is found (then no check).
 function Get-GameVersion([string]$path) {
@@ -71,6 +98,20 @@ function Get-GameVersion([string]$path) {
     return $best
 }
 try {
+    $vf = Join-Path $Dir "VERSION"
+    if (-not $NoUpdateCheck -and (Test-Path $vf)) {
+        $mine = (Get-Content $vf -TotalCount 1).Trim()
+        $newer = Get-NewerRelease "https://api.github.com/repos/devdo-eu/Brotato-BotPlayer/releases/latest" $mine
+        if ($newer -ne $null) {
+            $page = "$ReleasesUrl/tag/$newer"
+            Add-Type -AssemblyName System.Windows.Forms
+            $msg = T "Jest nowsza wersja Brotato-BotPlayer: $newer (ta paczka: $mine).`n$page`n`nTak: graj dalej tą wersją. Nie: zamknij i otwórz stronę wydania." "A newer Brotato-BotPlayer is available: $newer (this package: $mine).`n$page`n`nYes: play with this version. No: quit and open the release page."
+            if ([System.Windows.Forms.MessageBox]::Show($msg, "Brotato-BotPlayer", "YesNo", "Information") -eq "No") {
+                Start-Process $page
+                exit 0
+            }
+        }
+    }
     # game files: read only from the game directory (copied when missing or when the source has a different timestamp)
     if ($GameDir -eq "" -and -not $NoSteam) {
         $GameDir = Find-SteamGame

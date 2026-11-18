@@ -20,7 +20,9 @@ the launcher stops with a message then. On Steam update the game and leave any b
    For GOG or Epic add `-GameDir "<directory with Brotato.exe and Brotato.pck>" -NoSteam`.
 
 The launcher works on a copy of the game files and never writes to the game directory or the save files. The game
-plays on your normal profile and unlocks nothing. More in [docs/PLAYING.md](docs/PLAYING.md).
+plays on your normal profile and unlocks nothing. Before the start the launcher asks GitHub whether a newer release
+exists (one anonymous request, nothing downloaded; `-NoUpdateCheck` turns it off). More in
+[docs/PLAYING.md](docs/PLAYING.md).
 
 ## CPU players in the game
 

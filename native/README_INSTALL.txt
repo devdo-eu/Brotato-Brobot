@@ -11,6 +11,7 @@ Contents
   start_botplayer.ps1           the launcher
   godot\bridge.gd               the bridge (loaded by the game started from the launcher)
   mod\Brotato-BotPlayer.zip     the same bridge as a Godot Mod Loader mod (see "Mod" below)
+  VERSION                       the package version (for the update check of the launcher)
   LICENSE                       MIT
 
 Install
@@ -23,6 +24,11 @@ Install
   3. On the co-op character selection screen add a CPU with the "+ CPU Helper" or "+ CPU RL" button, or with F9 or
      View on a gamepad (these add Helper; start the launcher with -CpuPolicy rl to make them add RL).
      L3 removes the last added CPU. A team has at most 4 players.
+
+Update check
+  Before the start the launcher asks GitHub once for the latest release (api.github.com, User-Agent
+  Brotato-BotPlayer-update-check, no other data, at most about 3 s). If it is newer than VERSION, a dialog shows the
+  release page; nothing is downloaded. Without an answer the game starts as usual. -NoUpdateCheck turns it off.
 
 CPU types
   Helper  heuristic movement and shop; since v1.2.1 the shop also prices the Primal Dread items.

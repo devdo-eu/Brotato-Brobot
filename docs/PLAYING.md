@@ -55,6 +55,16 @@ The CPU players write no files by default. For a bug report start the launcher w
 its run log and game record to `%LOCALAPPDATA%\BrotatoBotPlayer\runs` (`heur2.exe --log`). The game keeps its own
 log in its usual place.
 
+## Update check
+
+Before the game starts, the launcher (from v1.2.2) asks GitHub once for the latest release of this project: an
+anonymous `GET https://api.github.com/repos/devdo-eu/Brotato-BotPlayer/releases/latest` with the fixed User-Agent
+`Brotato-BotPlayer-update-check` and no other data about you or your computer (GitHub sees your IP address, as with
+any web request). It waits at most about 3 s. When the release tag is newer than the `VERSION` file of the package,
+a dialog shows the release page: Yes plays with the current version, No quits and opens the page in the browser.
+Nothing is downloaded or installed. With no answer, a network error or a private repository (GitHub then answers
+404) the game starts as usual. `-NoUpdateCheck` turns the check off.
+
 ## Troubleshooting
 
 **The game hangs in wave 1 and a CPU keeps reconnecting (v1.2.1 and earlier).** Each CPU talks to its own
