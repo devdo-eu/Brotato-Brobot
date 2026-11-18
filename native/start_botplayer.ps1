@@ -46,10 +46,12 @@ function Warn([string]$msg) {
 # Stops the heur2.exe processes started by the game process $root (CPU players; a onefile heur2.exe starts a child
 # heur2.exe): the process tree under $root, only processes whose executable is $exePath. Parent ids stay in the
 # process table after the game exits or is killed, so the tree is found afterwards too.
-function Stop-GameHeur2([int]$root, [string]$exePath, [int]$graceS = 0) {
+# Only processes created before $before (the end of the game): a process that got the game's id later and its children
+# are left alone.
+function Stop-GameHeur2([int]$root, [string]$exePath, [datetime]$before, [int]$graceS = 0) {
     $until = (Get-Date).AddSeconds($graceS)
     for ($round = 0; $round -lt 3; ) {
-        $procs = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Select-Object ProcessId, ParentProcessId, Name, ExecutablePath)
+        $procs = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Select-Object ProcessId, ParentProcessId, Name, ExecutablePath, CreationDate)
         $tree = @{ $root = $true }
         $grew = $true
         while ($grew) {
@@ -58,7 +60,7 @@ function Stop-GameHeur2([int]$root, [string]$exePath, [int]$graceS = 0) {
                 if ($tree.ContainsKey([int]$q.ParentProcessId) -and -not $tree.ContainsKey([int]$q.ProcessId)) { $tree[[int]$q.ProcessId] = $true; $grew = $true }
             }
         }
-        $kill = @($procs | Where-Object { $_.ProcessId -ne $root -and $tree.ContainsKey([int]$_.ProcessId) -and $_.Name -eq "heur2.exe" -and $_.ExecutablePath -eq $exePath })
+        $kill = @($procs | Where-Object { $_.ProcessId -ne $root -and $tree.ContainsKey([int]$_.ProcessId) -and $_.Name -eq "heur2.exe" -and $_.ExecutablePath -eq $exePath -and $_.CreationDate -le $before })
         if ($kill.Count -eq 0) { return }
         if ((Get-Date) -lt $until) { Start-Sleep -Milliseconds 500; continue }
         foreach ($q in $kill) { Stop-Process -Id $q.ProcessId -Force -ErrorAction SilentlyContinue }
@@ -203,6 +205,6 @@ try {
 # end by themselves about 5 s after the game (--game-pid from the bridge), so they get up to 8 s first
 Write-Host (T "Gra działa. To okno zamknie się samo po wyjściu z gry." "The game is running. This window closes by itself when you quit the game.")
 $game.WaitForExit()
-Stop-GameHeur2 $game.Id $h2 8
+Stop-GameHeur2 $game.Id $h2 (Get-Date) 8
 Write-Host (T "Gra zakończona." "Game closed.")
 exit 0
