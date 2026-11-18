@@ -34,6 +34,7 @@ training weights `.npz` stay a separate asset. It refuses weights whose sha256 d
 | `mod/` | Godot Mod Loader packaging of the bridge (`manifest.json`, `mod_main.gd`, `build_mod.sh`) |
 | `godot/platform_local.gd` | platform stub for headless games in Docker without Steam (no DLC) |
 | `native/start_botplayer.ps1` | Windows launcher for a copy of your game: writes `override.cfg` with the bridge autoload, starts the game and warms up `heur2.exe` |
+| `native/Start Brotato BotPlayer.bat` | double-click shortcut in the release zip: runs `start_botplayer.ps1` with PowerShell, passes its options, pauses after a start error |
 | `native/start_coop.ps1` | launcher for a release folder with `godot_brotato.exe` |
 | `native/heur2_main.py`, `native/build_heur2.sh`, `native/Dockerfile` | the CPU process and its PyInstaller build under Wine |
 | `harness/` | policies (`policies.py`: `helper` movement, `heur2` shop and others), state encoders, `run.py` for games in Docker |

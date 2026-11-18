@@ -13,12 +13,11 @@ the launcher stops with a message then. On Steam update the game and leave any b
 1. Download `Brotato-BotPlayer-1.2.2.zip` from
    [release v1.2.2](https://github.com/devdo-eu/Brotato-BotPlayer/releases/tag/v1.2.2) and unpack it into a folder of
    your choice. No Docker or Python is needed.
-2. Start the game from that folder (you must own the game; Steam recommended (uses your Steam profile and its
-   saves); the mod also starts without Steam):
-   ```
-   powershell -ExecutionPolicy Bypass -File start_botplayer.ps1
-   ```
-   For GOG or Epic add `-GameDir "<directory with Brotato.exe and Brotato.pck>" -NoSteam`.
+2. Double-click `Start Brotato BotPlayer.bat` in that folder (you must own the game; Steam recommended (uses your
+   Steam profile and its saves); the mod also starts without Steam). Windows may ask once before it runs a file from
+   the internet. Options such as `-Port`, `-NoUpdateCheck`, or for GOG and Epic
+   `-GameDir "<directory with Brotato.exe and Brotato.pck>" -NoSteam`, go after the file name in a command prompt or
+   after `powershell -ExecutionPolicy Bypass -File start_botplayer.ps1` ([docs/PLAYING.md](docs/PLAYING.md)).
 
 The launcher works on a copy of the game files and never writes to the game directory or the save files. The game
 plays on your normal profile and unlocks nothing. Before the start the launcher asks GitHub whether a newer release

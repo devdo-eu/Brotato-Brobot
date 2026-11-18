@@ -8,6 +8,7 @@ Contents
   heur2.exe                     the CPU player process (one per CPU, started by the game)
   move_rl.mlk2                  movement weights of the RL CPU (must stay next to heur2.exe)
   shop_rl.npz                   shop weights of the RL CPU (must stay next to heur2.exe)
+  Start Brotato BotPlayer.bat   double-click to start (runs start_botplayer.ps1)
   start_botplayer.ps1           the launcher
   godot\bridge.gd               the bridge (loaded by the game started from the launcher)
   mod\Brotato-BotPlayer.zip     the same bridge as a Godot Mod Loader mod (see "Mod" below)
@@ -16,10 +17,13 @@ Contents
 
 Install
   1. Unpack this archive into a folder of your choice, for example C:\Games\BrotatoBotPlayer.
-  2. Start the game from that folder:
-       powershell -ExecutionPolicy Bypass -File start_botplayer.ps1
+  2. Double-click "Start Brotato BotPlayer.bat" in that folder. Windows may ask once before it runs a file from the
+     internet. After a start error the window stays open with the message.
      Steam version: you must own the game. Steam recommended (uses your Steam profile and its saves); the mod also
-     starts without Steam, with a separate save profile. The launcher finds Brotato in your Steam libraries. For a copy from another store:
+     starts without Steam, with a separate save profile. The launcher finds Brotato in your Steam libraries.
+     Advanced: the launcher itself, with options (also after the .bat name in a command prompt):
+       powershell -ExecutionPolicy Bypass -File start_botplayer.ps1 [-Port 47770] [-NoUpdateCheck] [-Log]
+     For a copy from another store:
        powershell -ExecutionPolicy Bypass -File start_botplayer.ps1 -GameDir "<directory with Brotato.exe and Brotato.pck>" -NoSteam
   3. On the co-op character selection screen add a CPU with the "+ CPU Helper" or "+ CPU RL" button, or with F9 or
      View on a gamepad (these add Helper; start the launcher with -CpuPolicy rl to make them add RL).

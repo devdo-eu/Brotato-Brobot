@@ -5,11 +5,13 @@
 1. Download `Brotato-BotPlayer-1.2.2.zip` from
    [release v1.2.2](https://github.com/devdo-eu/Brotato-BotPlayer/releases/tag/v1.2.2) and unpack it into a folder for
    the modded game (for example `C:\Games\BrotatoBotPlayer`). It has `heur2.exe`, the RL weights `move_rl.mlk2` and
-   `shop_rl.npz` (next to `heur2.exe`), `godot/bridge.gd`, `start_botplayer.ps1`, the mod zip and
-   `README_INSTALL.txt`. The release asset `SHA256SUMS.txt` has the sha256 of the zip, `heur2.exe` and the weight
+   `shop_rl.npz` (next to `heur2.exe`), `godot/bridge.gd`, `start_botplayer.ps1` with its shortcut
+   `Start Brotato BotPlayer.bat`, the mod zip and `README_INSTALL.txt`. The release asset `SHA256SUMS.txt` has the sha256 of the zip, `heur2.exe` and the weight
    files (`Get-FileHash` in PowerShell).
-2. Start the game (Steam version: you must own the game; Steam recommended (uses your Steam profile and its saves);
-   the mod also starts without Steam, see below):
+2. Start the game: double-click `Start Brotato BotPlayer.bat` (Steam version: you must own the game; Steam
+   recommended (uses your Steam profile and its saves); the mod also starts without Steam, see below). Windows may ask
+   once before it runs a file from the internet. The `.bat` runs `start_botplayer.ps1` with PowerShell and keeps its
+   window open after a start error. The same from a command prompt or PowerShell, where options can be added:
    ```
    powershell -ExecutionPolicy Bypass -File start_botplayer.ps1
    ```
@@ -18,6 +20,8 @@
    ```
    powershell -ExecutionPolicy Bypass -File start_botplayer.ps1 -GameDir "<directory with Brotato.exe and Brotato.pck>" -NoSteam
    ```
+   The options also work after the `.bat` in a command prompt (`"Start Brotato BotPlayer.bat" -NoUpdateCheck`).
+   Other options: `-Port` (first CPU port, 47770), `-NoUpdateCheck`, `-Log`, `-CpuPolicy rl`.
 
 The launcher copies the game executable, its `.pck`, the `.dll` files and `steam_data.json` (when present) from the
 game directory into its own folder (nothing is written to the game directory) and copies them again when they change.

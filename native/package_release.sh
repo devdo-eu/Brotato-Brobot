@@ -1,8 +1,8 @@
 #!/bin/bash
 # GitHub Release package: Brotato-BotPlayer-<version>.zip with heur2.exe, the RL weights move_rl.mlk2 and shop_rl.npz,
-# the launcher, the bridge, the mod zip, README_INSTALL.txt and LICENSE, plus SHA256SUMS.txt (zip, heur2.exe, the two
-# RL weight files and the training weights asset when given). move_rl.mlk2 and shop_rl.npz must be next to heur2.exe
-# and match the sha256 pinned in native/move_rl.txt.
+# the launcher (start_botplayer.ps1 and Start Brotato BotPlayer.bat), the bridge, the mod zip, README_INSTALL.txt and
+# LICENSE, plus SHA256SUMS.txt (zip, heur2.exe, the two RL weight files and the training weights asset when given).
+# move_rl.mlk2 and shop_rl.npz must be next to heur2.exe and match the sha256 pinned in native/move_rl.txt.
 # Usage (Git Bash, from the repo root, after ML=... native/build_heur2.sh):
 #   native/package_release.sh <version> <directory with heur2.exe> [move_rl.npz]
 # The package goes to the same directory as heur2.exe. The training weights (.npz) are a separate asset, never inside the zip.
@@ -23,7 +23,7 @@ T=$(mktemp -d)
 P=$T/$N
 mkdir -p "$P/godot" "$P/mod"
 cp "$B/heur2.exe" "$B/move_rl.mlk2" "$B/shop_rl.npz" "$P/"
-cp "$R/native/start_botplayer.ps1" "$P/"
+cp "$R/native/start_botplayer.ps1" "$R/native/Start Brotato BotPlayer.bat" "$P/"
 cp "$R/godot/bridge.gd" "$P/godot/"
 cp "$R/native/README_INSTALL.txt" "$R/LICENSE" "$P/"
 # package version for the launcher's update check (compared with the tag of the latest GitHub release)
@@ -31,7 +31,7 @@ printf '%s
 ' "$V" > "$P/VERSION"
 bash "$R/mod/build_mod.sh" "$P/mod/Brotato-BotPlayer.zip" > /dev/null
 # text files and the launcher with CRLF (Notepad, Windows PowerShell)
-for f in README_INSTALL.txt LICENSE start_botplayer.ps1; do sed -i 's/\r$//; s/$/\r/' "$P/$f"; done
+for f in README_INSTALL.txt LICENSE start_botplayer.ps1 "Start Brotato BotPlayer.bat"; do sed -i 's/\r$//; s/$/\r/' "$P/$f"; done
 rm -f "$B/$N.zip"
 (cd "$T" && python3 -m zipfile -c "$B/$N.zip" "$N" 2>/dev/null || python -m zipfile -c "$B/$N.zip" "$N")
 rm -rf "$T"
