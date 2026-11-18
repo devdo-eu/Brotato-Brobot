@@ -214,6 +214,7 @@ def main():
                     help="co-op test: byte comparison of the state with the shared part against a state built from scratch (BRIDGE check-shared)")
     ap.add_argument("--check-fast", action="store_true",
                     help="test: fast bridge paths compared in the same game with the old path (BRIDGE check-fast)")
+    ap.add_argument("--hello-token", default="", help="bridge handshake token (native game: the bridge passes it to heur2.exe)")
     ap.add_argument("--hidden-ui", action="store_true",
                     help="hidden UI with _process as in the game (without it the bridge disables _process of hidden layout controls)")
     ap.add_argument("--fast-base", nargs="?", const="all", default="",
@@ -393,7 +394,11 @@ def main():
     if not a.external_game:
         prepare_game(fast_base)
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    if os.name != "nt":
+        # heur2.exe (report from the v1.2.1 zip): on Windows SO_REUSEADDR lets a socket bind a port another program
+        # listens on, and connections may go to that program; without the option bind on a taken port fails and the
+        # exe ends (the bridge takes the next port). SO_EXCLUSIVEADDRUSE under Wine dropped the accepted connection.
+        srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     srv.bind((a.host, a.port))
     srv.listen(1)
     srv.settimeout(a.accept_s if a.external_game else 60)
@@ -572,6 +577,13 @@ def main():
                 end_reason = "bridge_closed"
                 break
             typ = msg.get("type")
+            if typ == "hello":
+                # bridge handshake in the native game: the bridge checks that the heur2 it started listens on the port
+                # (nonce and the --hello-token token; os.getppid under Wine fails on PssCaptureSnapshot); containers do
+                # not send it
+                send_msg(conn, {"type": "hello", "app": "brotato-heur2", "nonce": msg.get("nonce"),
+                                "token": a.hello_token})
+                continue
             if msgs is not None and typ != "move":
                 msgs.write(json.dumps(msg) + "\n")
             if typ == "meta":

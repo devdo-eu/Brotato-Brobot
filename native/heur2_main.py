@@ -158,6 +158,13 @@ def main():
     if "--commit" not in argv and os.path.exists(cf):
         argv += ["--commit", "heur2exe_" + open(cf, encoding="utf-8").read().strip()]
     logging = "--log" in argv
+    # --game-pid (from the bridge): heur2 ends by itself when the game process is gone (Quit, the window's X, a crash,
+    # killed in Task Manager); an argument of the exe only, run.py does not know it
+    game_pid = 0
+    if "--game-pid" in argv[:-1]:
+        k = argv.index("--game-pid")
+        game_pid = int(argv[k + 1]) if argv[k + 1].isdigit() else 0
+        argv = argv[:k] + argv[k + 2:]
     argv = [x for x in argv if x != "--log"]
     if not logging and "--out" not in argv:
         # default: no files at all; harness output goes nowhere
@@ -187,6 +194,8 @@ def main():
         if log is not None:
             argv[i] = alt
     sys.stdout = sys.stderr = log or open(os.devnull, "w", encoding="utf-8")
+    if game_pid > 0:
+        watch_game(game_pid)
     if pruned:
         say(f"heur2: removed old runs directories: {len(pruned)} ({pruned[0]} … {pruned[-1]})")
     sys.argv = [sys.argv[0]] + DEFAULTS + argv
@@ -206,6 +215,47 @@ def main():
         except Exception:
             pass
         sys.exit(1)
+
+
+GAME_GONE_GRACE_S = 5  # after the game is gone: time for a normal end (bridge_closed, summary written) before os._exit
+
+
+def watch_game(pid):
+    """Background thread: waits for the game process to end (WaitForSingleObject on a handle from OpenProcess;
+    os.getppid kills the process under Wine, see --hello-token), then GAME_GONE_GRACE_S for a normal exit and
+    os._exit(0). The onefile child process then ends by itself and the bootloader cleans up _MEI. Without a handle (the
+    game is already gone or no rights) the end comes at once."""
+    if os.name != "nt":
+        return
+    import ctypes
+    import threading
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.OpenProcess.restype = ctypes.c_void_p
+    k32.OpenProcess.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32]
+    k32.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+    k32.WaitForSingleObject.restype = ctypes.c_uint32
+    h = k32.OpenProcess(0x00100000, 0, pid)  # SYNCHRONIZE
+
+    def gone(why):
+        say(f"heur2: game (pid {pid}) ended ({why}), exiting in {GAME_GONE_GRACE_S} s")
+        time.sleep(GAME_GONE_GRACE_S)
+        say("heur2: exit after the game closed")
+        try:
+            sys.stdout.flush()
+        except Exception:
+            pass
+        os._exit(0)
+
+    if not h:
+        threading.Thread(target=gone, args=(f"no handle, error {ctypes.get_last_error()}",), daemon=True).start()
+        return
+    say(f"heur2: watching the game process pid {pid}")
+
+    def wait():
+        r = k32.WaitForSingleObject(h, 0xFFFFFFFF)
+        gone(f"WaitForSingleObject {r}")
+
+    threading.Thread(target=wait, daemon=True).start()
 
 
 def open_log(out):

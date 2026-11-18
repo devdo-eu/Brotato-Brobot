@@ -2,7 +2,8 @@
 # Brotato.pck, heur2.exe, godot\bridge.gd, override.cfg. Does not read the repo, so it works regardless of the worktree state.
 # Startup errors go to a message window (a shortcut may hide the console window).
 # -CpuPolicy helper|rl: type of the CPU added with F9 and the gamepad; the panel has both buttons
-param([int]$Port = 7777, [ValidateSet("helper", "rl")][string]$CpuPolicy = "helper")
+# -Port: first CPU port, 47770 (another program may listen on 7777 and up); the bridge takes the next free port
+param([int]$Port = 47770, [ValidateSet("helper", "rl")][string]$CpuPolicy = "helper")
 $ErrorActionPreference = "Stop"
 $Dir = $PSScriptRoot
 # Messages in Polish when the system language is Polish, otherwise in English.

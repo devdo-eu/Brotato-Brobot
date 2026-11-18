@@ -107,6 +107,9 @@ var cpu_panel = null
 var cpu_notes := {}
 const CPU_NOTE_MS := 10000
 var cpu_scene = null
+var cpu_resume_map := {}  # CPU slot map from cpu_slots.json on the resume screen (_cpu_resume_screen)
+var cpu_resume_at := 0
+var test_resumed := false
 var cpu_frames := 0
 var cpu_scene_ms := 0  # when the CPU entered the current menu scene (OS.get_ticks_msec)
 var phys_flush := true
@@ -133,6 +136,16 @@ var cpu_connecting := false
 var cpu_retry_at := 0
 var holes_n := 0  # number of Jungle holes in the last state (logged on change)
 var run_starts := 0  # failed heur2.exe starts in a row during a run (after losing the harness)
+# Native game (report from the v1.2.1 zip: another program listened on a CPU port, the bridge connected to it and
+# waited for a reply without a limit, the game stood still): a CPU connects only to its own heur2.exe, started on a port
+# checked with TCP_Server, and the connection becomes tcp only after a handshake (hello with a nonce, a reply with app,
+# nonce and the token given to heur2.exe in --hello-token) on a separate bot socket (hs); replies are read with the
+# RECV_MS limit. The handshake state lives only in the bot dictionary (bots[cur]), without _bot_load/_bot_store.
+# Containers and series (--bridge-heur2=none or without --bridge-cpu) are unchanged.
+var h2_native := false
+const HELLO_MS := 3000  # reply to hello after connecting
+const RECV_MS := 10000  # heur2 reply to a game message; longer: connection lost, the CPU stands, a new heur2.exe
+const H2_TRIES := 4  # starts on the next ports in one attempt (wrong reply, exe ended before connecting)
 # Start retries in a run without a limit: the first CPU_RUN_STARTS attempts every 1 s, then every CPU_RETRY_SLOW_MS.
 const CPU_RUN_STARTS := 3
 const CPU_RETRY_SLOW_MS := 5000
@@ -234,6 +247,7 @@ func _init() -> void:
 	no_shared = _arg("no-shared", "0") == "1"
 	series = _arg("coop-series", "0") == "1"
 	coop = _arg("cpu", "0") == "1" or series
+	h2_native = _arg("cpu", "0") == "1" and _arg("heur2", "") != "none"
 	if series:
 		# co-op series: connecting to the player harnesses in _start_coop_run
 		B = -1
@@ -492,6 +506,8 @@ func _q_recv() -> Dictionary:
 
 # The harness's reply to the sent message msg (blocks until received).
 func _recv(msg: Dictionary) -> Dictionary:
+	if h2_native:
+		return _recv_native(msg)
 	var t0 := OS.get_ticks_usec() if prof_on else 0
 	var n := tcp.get_32()
 	var r = tcp.get_data(n)
@@ -639,8 +655,9 @@ func _bot_new(d: int, v: String) -> Dictionary:
 		"want_dir": 0, "hits_by_source": {}, "last_hit": {}, "prev_pos": {}, "prev_gen": 0, "last_hp": -1, "last_gold": -1,
 		"wave_stats": {}, "waves": [], "shop_wave": -1, "weapon_id": "-", "meta_sent": false, "ask_us": [],
 		"heur2_pid": 0, "heur2_t0": 0, "heur2_kill_at": 0, "cpu_connecting": false, "cpu_retry_at": 0, "run_starts": 0,
-		"cpu_weapon_done": false, "dev": d, "variant": v, "port": int(_arg("port", "7777")) + d - CPU_DEVS[0],
-		"cpu_msg": "", "dead_wave": 0, "main_id": 0, "run_retries": 0, "run_pd": 0, "last_inv": {}, "shop_fail": 0}
+		"cpu_weapon_done": false, "dev": d, "variant": v, "port": _port_base() + d - CPU_DEVS[0],
+		"cpu_msg": "", "dead_wave": 0, "main_id": 0, "run_retries": 0, "run_pd": 0, "last_inv": {}, "shop_fail": 0,
+		"hs": null, "hs_at": 0, "hs_nonce": 0, "hs_buf": PoolByteArray(), "hs_token": "", "h2_tries": 0}
 
 
 # Device actions (button_move_up_12, ui_accept_12 etc.) without events, from the keyboard action names (_7) with
@@ -828,13 +845,8 @@ func _cpu_box(cs, panel, i: int, join: bool):
 		lb.name = "Info"
 		lb.align = Label.ALIGN_CENTER
 		box.add_child(lb)
-		# fixed CPU character (CPU_CHAR, its name in the panel header), weapon from the policy (_cpu_pick_weapon); a caption, because the panel
-		# cannot be changed with a pad; one line, because a longer caption covers the character stats in the panel
-		var note = Label.new()
-		note.name = "Note"
-		note.align = Label.ALIGN_CENTER
-		note.text = _tr("broń dobiera CPU", "weapon picked by CPU")
-		box.add_child(note)
+		# fixed CPU character (CPU_CHAR, its name in the panel header), weapon from the policy (_cpu_pick_weapon); no
+		# "weapon picked by CPU" caption (report from the v1.2.1 zip): with 4 players it covered the character stats
 		var btn = Button.new()
 		btn.name = "Remove"
 		btn.text = _tr("Usuń (L3)", "Remove (L3)")
@@ -884,6 +896,130 @@ func _on_cpu_remove_pressed(i: int) -> void:
 			_cpu_remove(k)
 
 
+func _in_coop_resume() -> bool:
+	var cs = get_tree().current_scene
+	return cs != null and cs.filename.ends_with("coop_resume.tscn")
+
+
+# Resuming a run from the main menu (Continue, a user report): the game saves the run state in the shop but does not
+# know which slots a CPU played, and the coop_resume.tscn screen waits until each player joins with their device in
+# turn. In the native game the bridge saves the CPU slot map at every co-op shop (cpu_slots.json); on the resume screen
+# a CPU slot from the map (same player count and characters) joins by itself, otherwise F9/View adds a CPU to the
+# current slot.
+func _cpu_slots_path() -> String:
+	var p := _arg("cpu-slots", "")
+	if p != "":
+		return p
+	var la := OS.get_environment("LOCALAPPDATA")
+	if la == "":
+		return ""
+	return la.replace("\\", "/").plus_file("BrotatoBotPlayer").plus_file("cpu_slots.json")
+
+
+func _cpu_run_chars() -> Array:
+	var chs := []
+	for i in RunData.get_player_count():
+		var c = RunData.get_player_character(i)
+		chs.append(c.my_id if c != null else "")
+	return chs
+
+
+func _cpu_slots_save() -> void:
+	var p := _cpu_slots_path()
+	if p == "":
+		return
+	var cpu := {}
+	for b in bots:
+		var j := _dev_index(b["dev"])
+		if j >= 0:
+			cpu[str(j)] = b["variant"]
+	var _d = Directory.new().make_dir_recursive(p.get_base_dir())
+	var f := File.new()
+	if f.open(p, File.WRITE) != OK:
+		print("BRIDGE cpu slots: save failed ", p)
+		return
+	f.store_string(to_json({"players": RunData.get_player_count(), "wave": RunData.current_wave,
+		"chars": _cpu_run_chars(), "cpu": cpu}))
+	f.close()
+	print("BRIDGE cpu slots saved wave=", RunData.current_wave, " cpu=", cpu)
+
+
+func _cpu_slots_load() -> Dictionary:
+	var p := _cpu_slots_path()
+	var f := File.new()
+	if p == "" or not f.file_exists(p) or f.open(p, File.READ) != OK:
+		return {}
+	var r := JSON.parse(f.get_as_text())
+	f.close()
+	if r.error != OK or typeof(r.result) != TYPE_DICTIONARY:
+		return {}
+	var m: Dictionary = r.result
+	if int(m.get("players", -1)) != RunData.get_player_count() or str(m.get("chars", [])) != str(_cpu_run_chars()):
+		print("BRIDGE cpu slots: map does not match the saved run ", m)
+		return {}
+	return m.get("cpu", {}) if typeof(m.get("cpu", {})) == TYPE_DICTIONARY else {}
+
+
+# coop_resume.tscn screen, every frame: the next slot to join is the number of joined players (the game asks in turn).
+func _cpu_resume_screen(cs) -> void:
+	if cpu_frames == 0:
+		cpu_resume_map = _cpu_slots_load()
+		print("BRIDGE cpu resume screen players=", RunData.get_player_count(), " map=", cpu_resume_map)
+		cpu_notes[-1] = {"pl": "Wznowienie: F9 / View dodaje CPU w slocie, na który czeka gra",
+			"en": "Resume: F9 / View adds a CPU to the slot the game is waiting for", "until": OS.get_ticks_msec() + 20000}
+	var n: int = CoopService.connected_players.size()
+	if n == 0 or n >= RunData.get_player_count() or cpu_frames < 10:
+		return
+	var v = cpu_resume_map.get(str(n), "")
+	if v != "" and OS.get_ticks_msec() >= cpu_resume_at:
+		cpu_resume_at = OS.get_ticks_msec() + 500
+		_cpu_resume_join(str(v), "map")
+
+
+# A CPU joins the slot the resume screen waits for: the player with weapons and items from the save, heur2 at once
+# (meta before the first shop, _in_shop); the resume screen moves to the next slot after connected_players_updated.
+func _cpu_resume_join(v: String, why: String) -> void:
+	if not v in CPU_VARIANTS:
+		v = _cpu_policy()
+	var n: int = CoopService.connected_players.size()
+	if n == 0 or n >= RunData.get_player_count():
+		return
+	var d := -1
+	for x in CPU_DEVS:
+		if d < 0 and _bot_of_dev(x) < 0 and not CoopService.is_device_assigned(x):
+			d = x
+	if d < 0:
+		return
+	bots.append(_bot_new(d, v))
+	_bot_load(bots.size() - 1)
+	_ensure_actions(dev)
+	CoopService._add_player(dev, CoopService.PlayerType.GAMEPAD_XBOX)
+	B = _cpu_index()
+	# the run goes on: without this the first wave after resuming would look like a run restart to the CPU (_in_main, run_pd)
+	run_pd = _run_pd()
+	run_retries = RunData.retries
+	print("BRIDGE cpu resume join dev=", dev, " slot=", B, " variant=", v, " (", why, ")")
+	var ok := _cpu_connect_start()
+	_bot_store()
+	if not ok:
+		print("BRIDGE cpu resume: heur2 did not start, the CPU stands until the next attempt in the shop")
+
+
+# --bridge-cpu-test on the resume screen: the human (keyboard) joins in frame 5, CPUs from the map by themselves; without
+# the map the test presses F9 every 0.5 s while the game waits for the next slot.
+func _test_coop_resume(cs) -> void:
+	var kb: int = CoopService.KEYBOARD_REMAPPED_DEVICE_ID
+	if cpu_frames == 5 and not CoopService.is_device_assigned(kb):
+		_ensure_actions(kb)
+		CoopService._add_player(kb, CoopService.PlayerType.KEYBOARD_AND_MOUSE)
+		printerr("BRIDGE cpu test resume human joined players=", RunData.get_player_count())
+	if _arg("cpu-test-resume-map", "1") == "0" and cpu_frames >= 15 and cpu_frames % 30 == 15:
+		_cpu_resume_join(_cpu_policy(), "test F9")
+	if cpu_frames % 60 == 30:
+		printerr("BRIDGE cpu test resume screen frame=", cpu_frames, " players=", CoopService.connected_players,
+			" bots=", bots.size())
+
+
 func _in_char_selection() -> bool:
 	var cs = get_tree().current_scene
 	return cs != null and cs.filename.ends_with("character_selection.tscn") and RunData.is_coop_run
@@ -904,7 +1040,7 @@ func _input(event: InputEvent) -> void:
 			mouse_shown = true
 		elif event is InputEventKey or event is InputEventJoypadButton or Utils.is_valid_joypad_motion_event(event):
 			mouse_shown = false
-	if not coop or not event.is_pressed() or event.is_echo() or not _in_char_selection():
+	if not coop or not event.is_pressed() or event.is_echo() or not (_in_char_selection() or _in_coop_resume()):
 		return
 	# pad only of a player in the team (pad 0 is GAMEPAD_REMAPPED_DEVICE_ID in the game): an accidental L3 or View from a pad that
 	# has not joined neither adds nor removes a CPU
@@ -914,8 +1050,13 @@ func _input(event: InputEvent) -> void:
 		if not CoopService.is_device_assigned(d):
 			return
 	if (event is InputEventKey and (event.scancode == KEY_F9 or event.physical_scancode == KEY_F9)) or (pad and event.button_index == CPU_PAD_ADD):
-		_cpu_join(_cpu_policy())
+		if _in_coop_resume():
+			_cpu_resume_join(_cpu_policy(), "F9/View")
+		else:
+			_cpu_join(_cpu_policy())
 		get_tree().set_input_as_handled()
+	elif _in_coop_resume():
+		return
 	elif pad and event.button_index == CPU_PAD_REMOVE and not bots.empty():
 		_cpu_remove(bots.size() - 1)
 		get_tree().set_input_as_handled()
@@ -1018,6 +1159,8 @@ func _cpu_remove(k: int) -> void:
 func _cpu_connect_start() -> bool:
 	if cpu_connecting:
 		return true
+	if h2_native:
+		return _cpu_native_start(false)
 	if tcp.get_status() != StreamPeerTCP.STATUS_CONNECTED:
 		_cpu_free_port()
 	if tcp.get_status() == StreamPeerTCP.STATUS_CONNECTED or _connect(300):
@@ -1088,6 +1231,8 @@ const HEUR2_GRACE_MS := 3000
 
 
 func _heur2_kill() -> void:
+	if h2_native and cur >= 0 and cur < bots.size():
+		_hs_close(bots[cur])
 	var was: bool = tcp.get_status() == StreamPeerTCP.STATUS_CONNECTED
 	tcp.disconnect_from_host()
 	if heur2_pid > 0:
@@ -1167,6 +1312,8 @@ func _in_run() -> bool:
 # Every frame while connecting to a launched heur2.exe: an attempt every 250 ms up to HEUR2_WAIT_MS. false: the limit passed at
 # character selection (CPU to be removed); further in the menu the CPU stays and stands still.
 func _cpu_poll_connect() -> bool:
+	if h2_native:
+		return _cpu_native_poll()
 	var st := tcp.get_status()
 	if st == StreamPeerTCP.STATUS_CONNECTED:
 		cpu_connecting = false
@@ -1306,11 +1453,25 @@ func _cpu_menu() -> void:
 		printerr("BRIDGE cpu test label=", nt.replace("\n", " | "), " @", fn.get_file(), " panel=", cpu_panel.is_visible_in_tree())
 	if cpu_test:
 		_cpu_test_shots(cs, fn)
+	if h2_native and cpu_frames == 0 and fn.ends_with("/coop_shop.tscn"):
+		_cpu_slots_save()
+	if fn.ends_with("coop_resume.tscn"):
+		_cpu_resume_screen(cs)
+		if cpu_test:
+			_test_coop_resume(cs)
 	if fn.ends_with("title_screen.tscn"):
 		# exit to the main menu (CoopService.clear): CPUs leave together with the humans, heur2.exe closed
 		while not bots.empty():
 			_cpu_remove(0)
-		if cpu_test and cpu_frames == 10:
+		if cpu_test and cpu_frames == 10 and test_aborted and _arg("cpu-test-abort", "").begins_with("resume") 				and not test_resumed:
+			# --bridge-cpu-test-resume-map=0: without the CPU slot map (an old save), the test adds CPUs like F9 on the
+			# resume screen
+			test_resumed = true
+			if _arg("cpu-test-resume-map", "1") == "0" and _cpu_slots_path() != "":
+				var _r = Directory.new().remove(_cpu_slots_path())
+			printerr("BRIDGE cpu test continue saved=", ProgressData.saved_run_state.get("has_run_state", false))
+			cs._main_menu._on_ContinueButton_pressed()
+		elif cpu_test and cpu_frames == 10:
 			RunData.play_mode = RunData.PlayMode.COOP
 			var _e = get_tree().change_scene(MenuData.character_selection_scene)
 	elif fn.ends_with("character_selection.tscn"):
@@ -2321,18 +2482,29 @@ func _coop_physics() -> void:
 				RunData.reset(true)
 				var _e = get_tree().change_scene(MenuData.game_scene)
 				return
+		# resume-shop: exit to the main menu from the shop pause after wave 1 (after 2 s), then Continue (_cpu_menu on the
+		# title screen) and resuming in coop_resume.tscn; resume-wave the same at 10 s of wave 2 (run saved in the last shop)
+		if ab == "resume-shop" and not test_aborted and shop and RunData.current_wave == 1:
+			hold_go = true
+			test_main_frames += 1
+			if test_main_frames == 120:
+				test_aborted = true
+				printerr("BRIDGE cpu test abort ", ab, " phases=", _test_phases())
+				ProgressData.reset_dlc_resources_to_active_dlcs()
+				var _e = get_tree().change_scene(MenuData.title_screen_scene)
+				return
 		if ab == "restart-retries" and not test_aborted and fn.ends_with("main.tscn") and RunData.current_wave == 1 \
 				and RunData.retries == 0:
 			RunData.retries = 1
 		if not hold_go:
 			_test_humans(cs, fn, shop)
-		if ab in ["quit", "restart", "restart-retries"] and not test_aborted and fn.ends_with("main.tscn") \
+		if ab in ["quit", "restart", "restart-retries", "resume-wave"] and not test_aborted and fn.ends_with("main.tscn") \
 				and RunData.current_wave == 2:
 			test_main_frames += 1
 			if test_main_frames == 600:
 				test_aborted = true
 				printerr("BRIDGE cpu test abort ", ab)
-				if ab == "quit":
+				if ab == "quit" or ab == "resume-wave":
 					ProgressData.reset_dlc_resources_to_active_dlcs()
 					var _e = get_tree().change_scene(MenuData.title_screen_scene)
 				else:
@@ -4201,6 +4373,9 @@ func _test_human_upgrade(ui, h: int) -> void:
 
 
 func _in_shop(cs) -> void:
+	if h2_native and coop and not meta_sent:
+		# without meta heur2 would price the shop with the default danger and zone (a resumed run, a new heur2 in the shop)
+		_cpu_meta()
 	if phase != "shop":
 		phase = "shop"
 		shop_wave = RunData.current_wave
@@ -5371,7 +5546,7 @@ func _cpu_free_port() -> void:
 			busy.append(b["port"])
 	if not port in busy:
 		return
-	var base := int(_arg("port", "7777"))
+	var base := _port_base()
 	for p in range(base, base + 32):
 		if not p in busy:
 			print("BRIDGE cpu dev=", dev, " port ", port, " busy (heur2 closing or other CPU), using ", p)
@@ -5385,3 +5560,225 @@ func _icon_mark_shown() -> bool:
 		if is_instance_valid(m) and m.get_parent() is Control and m.is_visible_in_tree():
 			return true
 	return false
+
+
+# --- native game: own heur2.exe, a free port, handshake, reads with a limit (report from the v1.2.1 zip) ---
+# First CPU port: --bridge-port, without it 7777 (containers, tests) or 47770 in the native game (on a user's computer
+# ASUS Armoury Crate listened on 7778; 7777 and up are common ports of games and tools).
+func _port_base() -> int:
+	return int(_arg("port", "47770" if h2_native else "7777"))
+
+
+func _cpu_native_start(next_port: bool) -> bool:
+	if tcp.get_status() == StreamPeerTCP.STATUS_CONNECTED:
+		_cpu_say("connected (port %d)" % port)
+		_cpu_note_clear()
+		return true
+	var exe := _heur2_path()
+	if cpu_test and test_lost_ms > 0 and test_fail_left > 0 and cur == 0:
+		test_fail_left -= 1
+		printerr("BRIDGE cpu test h2fail start failed dev=", dev, " left=", test_fail_left)
+		exe = ""
+	if exe == "" or not File.new().file_exists(exe):
+		_cpu_say("no heur2.exe (%s)" % exe,
+			"nie wystartował, brak pliku heur2.exe obok gry", "did not start, heur2.exe is missing next to the game")
+		return false
+	_heur2_kill()
+	_cpu_free_port()
+	var p := _cpu_port_probe(port + 1 if next_port else port)
+	if p < 0:
+		_cpu_say("no free port from %d" % _port_base(),
+			"nie wystartował, wszystkie porty zajęte", "did not start, no free local port")
+		return false
+	if p != port:
+		print("BRIDGE cpu dev=", dev, " port ", port, " -> ", p)
+	port = p
+	# handshake token: heur2.exe sends it back in its reply to hello (without the game RNG)
+	var tok := "%d_%d_%d" % [OS.get_unix_time(), OS.get_ticks_usec() % 1000000007, dev]
+	heur2_pid = OS.execute(exe, PoolStringArray(["--policy", variant, "--port", str(port), "--hello-token", tok,
+		"--game-pid", str(OS.get_process_id())]), false)
+	print("BRIDGE heur2 pid=", heur2_pid, " dev=", dev, " policy=", variant, " port=", port)
+	heur2_t0 = OS.get_ticks_msec()
+	cpu_retry_at = 0
+	cpu_connecting = true
+	bots[cur]["hs_at"] = 0
+	bots[cur]["hs_token"] = tok
+	_cpu_say("uruchamiam heur2...")
+	return true
+
+
+# First port from p0 (cycling base..base+31) not held by another CPU or a closing heur2 and on which a listener on
+# 127.0.0.1 can be opened (held by another program: skipped); -1 when there is none.
+func _cpu_port_probe(p0: int) -> int:
+	var busy := []
+	for r in heur2_reap:
+		busy.append(r[2])
+	for b in bots:
+		if b["dev"] != dev:
+			busy.append(b["port"])
+	var base := _port_base()
+	for k in 32:
+		var p := base + posmod(p0 - base + k, 32)
+		if p in busy:
+			continue
+		# smoke test (noprobe option): no listener check, heur2.exe on a taken port, the handshake path works
+		if cpu_test and _arg("cpu-test-noprobe", "0") == "1":
+			return p
+		var srv := TCP_Server.new()
+		var ok := srv.listen(p, "127.0.0.1") == OK
+		srv.stop()
+		if ok:
+			return p
+		print("BRIDGE cpu dev=", dev, " port ", p, " used by another program, skipped")
+	return -1
+
+
+func _hs_close(b: Dictionary) -> void:
+	if b.get("hs") != null:
+		b["hs"].disconnect_from_host()
+	b["hs"] = null
+	b["hs_at"] = 0
+
+
+# Every frame while connecting: the handshake socket connects to the heur2 port (an attempt every 250 ms), sends hello
+# once connected and checks the reply without blocking (bytes already received). A good reply: the socket becomes the
+# CPU's tcp. A wrong reply, none within HELLO_MS or heur2.exe ended before connecting: the next port and a new heur2.exe
+# (up to H2_TRIES).
+func _cpu_native_poll() -> bool:
+	var b: Dictionary = bots[cur]
+	var now := OS.get_ticks_msec()
+	var hs = b["hs"]
+	if hs != null and b["hs_at"] > 0:
+		# non-blocking read: get_partial_data into the bot buffer, the frame once complete
+		var pr = hs.get_partial_data(4096)
+		if pr[0] != OK:
+			return _cpu_native_retry("disconnected before the reply to hello")
+		var buf: PoolByteArray = b["hs_buf"]
+		buf.append_array(pr[1])
+		b["hs_buf"] = buf
+		var r := _hs_parse(buf)
+		if not r.empty():
+			if r.get("type", "") == "hello" and r.get("app", "") == "brotato-heur2" \
+					and int(r.get("nonce", -1)) == b["hs_nonce"] \
+					and str(r.get("token", "")) == b["hs_token"]:
+				tcp = hs
+				b["hs"] = null
+				b["hs_at"] = 0
+				b["h2_tries"] = 0
+				cpu_connecting = false
+				print("BRIDGE connected heur2 dev=", dev, " after ms=", now - heur2_t0, " hello ok")
+				_cpu_say("connected (port %d)" % port)
+				_cpu_note_clear()
+				return true
+			return _cpu_native_retry("wrong reply to hello: %s" % str(r).left(120))
+		if buf.size() > 4100:
+			return _cpu_native_retry("reply to hello too long")
+		if now >= b["hs_at"]:
+			return _cpu_native_retry("no reply to hello within %d ms" % HELLO_MS)
+		return true
+	if hs != null:
+		var st: int = hs.get_status()
+		if st == StreamPeerTCP.STATUS_CONNECTED:
+			hs.set_no_delay(true)
+			# nonce without the game RNG (randi would change the run's random draws)
+			b["hs_nonce"] = int(OS.get_ticks_usec() % 1000000007)
+			var m := to_json({"type": "hello", "nonce": b["hs_nonce"]}).to_utf8()
+			hs.put_32(m.size())
+			var _e = hs.put_data(m)
+			b["hs_buf"] = PoolByteArray()
+			b["hs_at"] = now + HELLO_MS
+			return true
+		if st == StreamPeerTCP.STATUS_CONNECTING:
+			return true
+		_hs_close(b)
+	if now - heur2_t0 > HEUR2_WAIT_MS:
+		b["h2_tries"] = 0
+		return _cpu_native_fail("heur2.exe is not responding on 127.0.0.1:%d" % port)
+	if now >= cpu_retry_at:
+		cpu_retry_at = now + 250
+		if heur2_pid > 0 and not OS.is_process_running(heur2_pid):
+			return _cpu_native_retry("heur2.exe ended before connecting")
+		var s := StreamPeerTCP.new()
+		if s.connect_to_host("127.0.0.1", port) == OK:
+			b["hs"] = s
+	return true
+
+
+# Reply frame (32-bit LE length + JSON) from the handshake buffer; {} while incomplete, {"type": "?"} for a bad length.
+func _hs_parse(buf: PoolByteArray) -> Dictionary:
+	if buf.size() < 4:
+		return {}
+	var n: int = buf[0] | (buf[1] << 8) | (buf[2] << 16) | (buf[3] << 24)
+	if n <= 0 or n > 4096:
+		return {"type": "?", "len": n}
+	if buf.size() < 4 + n:
+		return {}
+	var p = parse_json(buf.subarray(4, 3 + n).get_string_from_utf8())
+	return p if p is Dictionary and not p.empty() else {"type": "?"}
+
+
+func _cpu_native_retry(why: String) -> bool:
+	var b: Dictionary = bots[cur]
+	_hs_close(b)
+	cpu_connecting = false
+	b["h2_tries"] += 1
+	print("BRIDGE cpu dev=", dev, " port ", port, ": ", why)
+	if b["h2_tries"] > H2_TRIES:
+		b["h2_tries"] = 0
+		return _cpu_native_fail("heur2.exe did not connect (%s)" % why)
+	if not _cpu_native_start(true):
+		return not _in_char_selection()
+	return true
+
+
+# Like the end of the limit in _cpu_poll_connect: on character selection the CPU is removed, in a run a later retry.
+func _cpu_native_fail(text: String) -> bool:
+	cpu_connecting = false
+	_heur2_kill()
+	if _in_char_selection() or B < 0:
+		_cpu_say(text + " (log in %LOCALAPPDATA%/BrotatoBotPlayer/runs)",
+			"nie wystartował w %d s, spróbuj dodać go jeszcze raz" % (HEUR2_WAIT_MS / 1000),
+			"did not start within %d s, try adding it again" % (HEUR2_WAIT_MS / 1000))
+	else:
+		_cpu_say_retry(text)
+	return not _in_char_selection()
+
+
+# nbytes bytes of the reply by the deadline t (ms) through get_partial_data (no blocking get_data); null: disconnected
+# or past the limit.
+func _read_exact(nbytes: int, t: int):
+	var out := PoolByteArray()
+	while out.size() < nbytes:
+		var r = tcp.get_partial_data(nbytes - out.size())
+		if r[0] != OK:
+			return null
+		if r[1].size() > 0:
+			out.append_array(r[1])
+		elif OS.get_ticks_msec() >= t:
+			return null
+		else:
+			OS.delay_usec(200)
+	return out
+
+
+# _recv of the native game: the heur2 reply within RECV_MS; longer counts as a lost connection (the game goes on,
+# the CPU stands).
+func _recv_native(msg: Dictionary) -> Dictionary:
+	var t0 := OS.get_ticks_usec() if prof_on else 0
+	var t := OS.get_ticks_msec() + RECV_MS
+	var data = null
+	var h = _read_exact(4, t)
+	if h != null:
+		var n: int = h[0] | (h[1] << 8) | (h[2] << 16) | (h[3] << 24)
+		data = _read_exact(n, t) if n >= 0 else null
+	if prof_on:
+		_pa("wait", t0)
+	if data == null:
+		printerr("BRIDGE harness gone", " (no reply in %d ms)" % RECV_MS if OS.get_ticks_msec() >= t else "")
+		_cpu_lost("Harness heur2 disconnected: the CPU player stands still.")
+		return {}
+	var p = parse_json(data.get_string_from_utf8())
+	if cpu_test and test_lost_ms > 0 and not test_kill_resumed and cur == 0 and str(msg.get("type", "")) != "meta":
+		test_kill_resumed = true
+		printerr("BRIDGE cpu test h2kill resumed dev=", dev, " type=", msg.get("type", ""), " ms=", OS.get_ticks_msec() - test_lost_ms)
+	return p if p is Dictionary else {}

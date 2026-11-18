@@ -20,14 +20,15 @@
 #   steam_appid.txt                  1942280, unless -NoSteam (the Steam build then starts outside the Steam library;
 #                                    you must own the game; with Steam running it uses your Steam profile)
 #
-# Usage: powershell -ExecutionPolicy Bypass -File start_botplayer.ps1 [-GameDir "<game directory>"] [-NoSteam] [-Log] [-Port 7777]
+# Usage: powershell -ExecutionPolicy Bypass -File start_botplayer.ps1 [-GameDir "<game directory>"] [-NoSteam] [-Log] [-Port 47770]
 #   [-CpuPolicy helper|rl]
 # -CpuPolicy: type of the CPU added with F9 and View (helper by default); the panel has "+ CPU Helper" and "+ CPU RL"
+# -Port: first local port of the CPU players (47770 by default); the bridge skips ports that another program holds
 # Update check: before the start one anonymous GET of the latest GitHub release of this project (api.github.com, fixed
 # User-Agent "Brotato-BotPlayer-update-check", no other data, at most about 3 s). When its tag is newer than VERSION in
 # this directory, a dialog shows the release page and asks whether to continue; nothing is downloaded. Any network error
 # or a missing answer: the start continues silently. -NoUpdateCheck turns the check off.
-param([string]$GameDir = "", [switch]$NoSteam, [switch]$Log, [int]$Port = 7777, [ValidateSet("helper", "rl")][string]$CpuPolicy = "helper",
+param([string]$GameDir = "", [switch]$NoSteam, [switch]$Log, [int]$Port = 47770, [ValidateSet("helper", "rl")][string]$CpuPolicy = "helper",
     [switch]$NoUpdateCheck)
 $ErrorActionPreference = "Stop"
 $Dir = $PSScriptRoot
@@ -45,8 +46,9 @@ function Warn([string]$msg) {
 # Stops the heur2.exe processes started by the game process $root (CPU players; a onefile heur2.exe starts a child
 # heur2.exe): the process tree under $root, only processes whose executable is $exePath. Parent ids stay in the
 # process table after the game exits or is killed, so the tree is found afterwards too.
-function Stop-GameHeur2([int]$root, [string]$exePath) {
-    for ($round = 0; $round -lt 3; $round++) {
+function Stop-GameHeur2([int]$root, [string]$exePath, [int]$graceS = 0) {
+    $until = (Get-Date).AddSeconds($graceS)
+    for ($round = 0; $round -lt 3; ) {
         $procs = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Select-Object ProcessId, ParentProcessId, Name, ExecutablePath)
         $tree = @{ $root = $true }
         $grew = $true
@@ -58,8 +60,10 @@ function Stop-GameHeur2([int]$root, [string]$exePath) {
         }
         $kill = @($procs | Where-Object { $_.ProcessId -ne $root -and $tree.ContainsKey([int]$_.ProcessId) -and $_.Name -eq "heur2.exe" -and $_.ExecutablePath -eq $exePath })
         if ($kill.Count -eq 0) { return }
+        if ((Get-Date) -lt $until) { Start-Sleep -Milliseconds 500; continue }
         foreach ($q in $kill) { Stop-Process -Id $q.ProcessId -Force -ErrorAction SilentlyContinue }
         Start-Sleep -Milliseconds 500
+        $round++
     }
 }
 # Brotato directory in the Steam libraries (registry and libraryfolders.vdf, read only); "" when not found.
@@ -181,8 +185,13 @@ try {
     $gargs = @("--bridge-cpu=1", "--bridge-port=$Port", "--bridge-async-q=1", "--bridge-enemy-cache=1", "--bridge-json-thread=1", "--bridge-cpu-matrix=1", "--bridge-cpu-policy=$CpuPolicy")
     if ($Log) { $gargs += "--bridge-cpu-log=1" }
     $game = Start-Process -FilePath $exe -WorkingDirectory $Dir -ArgumentList $gargs -PassThru
-    # heur2.exe warm-up in the background (the first onefile start takes up to about 27 s), as in start_coop.ps1
-    $wargs = @("--port", "7799", "--accept-s", "1")
+    # heur2.exe warm-up in the background (the first onefile start takes up to about 27 s), as in start_coop.ps1, on a
+    # port that is free right now (the system picks it)
+    $l = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, 0)
+    $l.Start()
+    $wport = ([System.Net.IPEndPoint]$l.LocalEndpoint).Port
+    $l.Stop()
+    $wargs = @("--port", "$wport", "--accept-s", "1")
     if ($Log) { $wargs += "--log" }
     $p = Start-Process -FilePath $h2 -ArgumentList $wargs -WindowStyle Hidden -Wait -PassThru
     if ($p.ExitCode -ne 0) { Warn (T "Gracz CPU może nie wystartować: rozgrzewka heur2.exe skończyła się kodem $($p.ExitCode). Szczegóły: uruchom z -Log." "The CPU player may not start: the heur2.exe warm-up exited with code $($p.ExitCode). For details run with -Log.") }
@@ -190,9 +199,10 @@ try {
     if ($game -ne $null -and -not $game.HasExited) { Stop-Process -Id $game.Id -Force -ErrorAction SilentlyContinue }
     Fail (T "Start nie powiódł się: $($_.Exception.Message)" "Start failed: $($_.Exception.Message)")
 }
-# wait for the game (Quit, the window's X, or the process killed), then stop the heur2.exe processes it started
+# wait for the game (Quit, the window's X, or the process killed), then stop the heur2.exe processes it started; they
+# end by themselves about 5 s after the game (--game-pid from the bridge), so they get up to 8 s first
 Write-Host (T "Gra działa. To okno zamknie się samo po wyjściu z gry." "The game is running. This window closes by itself when you quit the game.")
 $game.WaitForExit()
-Stop-GameHeur2 $game.Id $h2
+Stop-GameHeur2 $game.Id $h2 8
 Write-Host (T "Gra zakończona." "Game closed.")
 exit 0
