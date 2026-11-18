@@ -23,10 +23,10 @@ Install
      L3 removes the last added CPU. A team has at most 4 players.
 
 CPU types
-  Helper  heuristic movement and shop.
+  Helper  heuristic movement and shop; since v1.2.1 the shop also prices the Primal Dread items.
   RL      movement from a model trained with reinforcement learning, shop from a learned shop model (level-ups and
           crates as Helper). In the test series the u440 movement beat Helper in teams of 2 and was level with
-          it in teams of 4; the RL CPU of release v1.1 was level with Helper in teams of 3 (see docs/RESULTS.md
+          it in teams of 4; the RL CPU of release v1.2 was level with Helper in teams of 3 (see docs/RESULTS.md
           on GitHub). Without move_rl.mlk2 it moves like Helper; without shop_rl.npz it buys like Helper.
 
 The launcher copies the game executable, its .pck, the .dll files and steam_data.json (when present) into this

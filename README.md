@@ -7,8 +7,8 @@ with them. A CPU wears a small animated terminal over its eyes.
 
 ## Download and run
 
-1. Download `Brotato-BotPlayer-1.2.zip` from
-   [release v1.2](https://github.com/devdo-eu/Brotato-BotPlayer/releases/tag/v1.2) and unpack it into a folder of
+1. Download `Brotato-BotPlayer-1.2.1.zip` from
+   [release v1.2.1](https://github.com/devdo-eu/Brotato-BotPlayer/releases/tag/v1.2.1) and unpack it into a folder of
    your choice. No Docker or Python is needed.
 2. Start the game from that folder (Steam must be running and you must own the game):
    ```

@@ -2,8 +2,8 @@
 
 ## Install
 
-1. Download `Brotato-BotPlayer-1.2.zip` from
-   [release v1.2](https://github.com/devdo-eu/Brotato-BotPlayer/releases/tag/v1.2) and unpack it into a folder for
+1. Download `Brotato-BotPlayer-1.2.1.zip` from
+   [release v1.2.1](https://github.com/devdo-eu/Brotato-BotPlayer/releases/tag/v1.2.1) and unpack it into a folder for
    the modded game (for example `C:\Games\BrotatoBotPlayer`). It has `heur2.exe`, the RL weights `move_rl.mlk2` and
    `shop_rl.npz` (next to `heur2.exe`), `godot/bridge.gd`, `start_botplayer.ps1`, the mod zip and
    `README_INSTALL.txt`. The release asset `SHA256SUMS.txt` has the sha256 of the zip, `heur2.exe` and the weight
