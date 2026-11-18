@@ -7,6 +7,9 @@ with them. A CPU wears a small animated terminal over its eyes.
 
 ## Download and run
 
+Requires Brotato 1.2.x (tested with 1.2.0.1). The bridge does not load in older versions such as 1.1.13.2;
+the launcher stops with a message then. On Steam update the game and leave any beta (Properties > Betas: None).
+
 1. Download `Brotato-BotPlayer-1.2.1.zip` from
    [release v1.2.1](https://github.com/devdo-eu/Brotato-BotPlayer/releases/tag/v1.2.1) and unpack it into a folder of
    your choice. No Docker or Python is needed.
@@ -17,8 +20,7 @@ with them. A CPU wears a small animated terminal over its eyes.
    For GOG or Epic add `-GameDir "<directory with Brotato.exe and Brotato.pck>" -NoSteam`.
 
 The launcher works on a copy of the game files and never writes to the game directory or the save files. The game
-plays on your normal profile and unlocks nothing. Tested with game version 1.2.0.1. More in
-[docs/PLAYING.md](docs/PLAYING.md).
+plays on your normal profile and unlocks nothing. More in [docs/PLAYING.md](docs/PLAYING.md).
 
 ## CPU players in the game
 

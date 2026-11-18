@@ -1,6 +1,8 @@
 Brotato-BotPlayer: CPU teammates for Brotato co-op (Windows)
 
-You need your own copy of Brotato. This package contains no game files.
+You need your own copy of Brotato, version 1.2.x (tested with 1.2.0.1). The bridge does not load in older versions
+such as 1.1.13.2; on Steam update the game and leave any beta (Properties > Betas: None). This package contains no
+game files.
 
 Contents
   heur2.exe                     the CPU player process (one per CPU, started by the game)

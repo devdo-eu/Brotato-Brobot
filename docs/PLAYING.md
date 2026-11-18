@@ -29,9 +29,10 @@ The modded game plays on your normal profile. It unlocks nothing, the launcher n
 with CPU teammates count toward your progress like any other game. DLC content is available only if you own it in
 your store.
 
-The bridge was tested with game version 1.2.0.1 (Steam); 1.2.0.3 checked by code review, live test pending. A live
-test of `start_botplayer.ps1` is pending too. Other stores (GOG, Epic) should work, since the bridge does not depend on
-the platform, but they have not been tested.
+The game must be version 1.2.x: in older versions such as 1.1.13.2 the bridge does not load, and the launcher stops
+with a message when it finds an older version in the game's `.pck`. The bridge was tested with game version 1.2.0.1
+(Steam); 1.2.0.3 checked by code review, live test pending. A live test of `start_botplayer.ps1` is pending too. Other
+stores (GOG, Epic) should work, since the bridge does not depend on the platform, but they have not been tested.
 
 ## CPU players
 

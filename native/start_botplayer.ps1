@@ -48,6 +48,28 @@ function Find-SteamGame {
     }
     return ""
 }
+# Game version from the .pck: the mod loader options script keeps the game version as a string constant ("1.2.0.1");
+# the highest "1.x.y.z" string constant in the pck is the version. $null when none is found (then no check).
+function Get-GameVersion([string]$path) {
+    $re = New-Object System.Text.RegularExpressions.Regex '\x04\x00\x00\x00[\x07-\x09]\x00\x00\x00(1\.\d{1,2}\.\d{1,2}\.\d{1,2})'
+    $enc = [System.Text.Encoding]::GetEncoding(28591)
+    $best = $null
+    $fs = [System.IO.File]::OpenRead($path)
+    try {
+        $buf = New-Object byte[] (16MB + 64)
+        $pos = 0L
+        while ($pos -lt $fs.Length) {
+            $fs.Position = $pos
+            $n = $fs.Read($buf, 0, $buf.Length)
+            foreach ($m in $re.Matches($enc.GetString($buf, 0, $n))) {
+                $v = [version]$m.Groups[1].Value
+                if ($best -eq $null -or $v -gt $best) { $best = $v }
+            }
+            $pos += 16MB
+        }
+    } finally { $fs.Close() }
+    return $best
+}
 try {
     # game files: read only from the game directory (copied when missing or when the source has a different timestamp)
     if ($GameDir -eq "" -and -not $NoSteam) {
@@ -73,6 +95,11 @@ try {
     }
     $pckHere = Get-ChildItem -Path $Dir -Filter *.pck | Select-Object -First 1
     if ($pckHere -eq $null) { Fail (T "Brak plików gry: uruchom raz z -GameDir `"<katalog gry>`"" "Game files missing: run once with -GameDir `"<game directory>`"") }
+    # the bridge needs game version 1.2.x (tested with 1.2.0.1); 1.1.13.2 has no Keys autoload
+    $gv = Get-GameVersion $pckHere.FullName
+    if ($gv -ne $null -and $gv -lt [version]"1.2") {
+        Fail (T "Brotato $gv nie jest obsługiwane: wymagana wersja 1.2.x. Steam: zaktualizuj grę i wyłącz betę (Właściwości > Bety: Brak)." "Brotato $gv is not supported: game version 1.2.x is required. Steam: update the game and leave any beta (Properties > Betas: None).")
+    }
     $exe = Join-Path $Dir ($pckHere.BaseName + ".exe")
     $h2 = Join-Path $Dir "heur2.exe"
     $bridge = Join-Path $Dir "godot\bridge.gd"
