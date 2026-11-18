@@ -28,8 +28,10 @@ Task Manager) it stops the `heur2.exe` processes the game started, prints "Game 
 the bridge as a Godot Mod Loader mod (`mod/Brotato-BotPlayer.zip`, see `README_INSTALL.txt`).
 
 The modded game plays on your normal profile. It unlocks nothing, the launcher never touches save files, and games
-with CPU teammates count toward your progress like any other game. DLC content is available only if you own it in
-your store.
+with CPU teammates count toward your progress like any other game. DLC content is available only if you own it in your
+store. The modded Steam build also starts when Steam is not running, but then the game saves to a different profile
+(`user://user` instead of `user://<steam_id>`): a run saved with Steam running does not show under Continue without
+Steam, and the other way round.
 
 The game must be version 1.2.x: in older versions such as 1.1.13.2 the bridge does not load, and the launcher stops
 with a message when it finds an older version in the game's `.pck`. The bridge was tested with game version 1.2.0.1
