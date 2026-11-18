@@ -2,8 +2,8 @@
 
 ## Install
 
-1. Download `Brotato-BotPlayer-1.2.1.zip` from
-   [release v1.2.1](https://github.com/devdo-eu/Brotato-BotPlayer/releases/tag/v1.2.1) and unpack it into a folder for
+1. Download `Brotato-BotPlayer-1.2.2.zip` from
+   [release v1.2.2](https://github.com/devdo-eu/Brotato-BotPlayer/releases/tag/v1.2.2) and unpack it into a folder for
    the modded game (for example `C:\Games\BrotatoBotPlayer`). It has `heur2.exe`, the RL weights `move_rl.mlk2` and
    `shop_rl.npz` (next to `heur2.exe`), `godot/bridge.gd`, `start_botplayer.ps1`, the mod zip and
    `README_INSTALL.txt`. The release asset `SHA256SUMS.txt` has the sha256 of the zip, `heur2.exe` and the weight
@@ -79,3 +79,8 @@ take it and the bridge connects to that program instead. One case reported by a 
 (`ArmouryCrateControlInterface`) listens on 7778, so the second CPU hung. `netstat -ano | findstr :7778` in a command
 prompt shows the process id of the program that holds the port. In v1.2.1 start the launcher with another base port,
 for example `-Port 7800` (the CPUs then use 7800–7803).
+
+From v1.2.2 the CPU ports start at 47770 (`-Port` changes that). Before starting `heur2.exe` the bridge checks that it
+can listen on the port and skips ports another program holds, and it uses a connection only after `heur2.exe` answers
+a handshake with the token the bridge gave it. A reply from a game message must come within 10 s; after that the CPU
+stands still and the bridge starts a new `heur2.exe`, while the game goes on.
