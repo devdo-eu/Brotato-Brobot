@@ -19,11 +19,13 @@
    ```
 
 The launcher copies the game executable, its `.pck`, the `.dll` files and `steam_data.json` (when present) from the
-game directory into its own folder (nothing is written to the game directory) and copies them again when they
-change. On every start it writes an `override.cfg` with only the bridge autoload (by its absolute path) and, unless
+game directory into its own folder (nothing is written to the game directory) and copies them again when they change.
+On every start it writes an `override.cfg` with only the bridge autoload (by its absolute path) and, unless
 `-NoSteam`, a `steam_appid.txt` so that the Steam build starts from the copy. Then it starts the game with the
-`--bridge-*` options and runs `heur2.exe` once in the background so the first CPU joins quickly. The zip also has the
-bridge as a Godot Mod Loader mod (`mod/Brotato-BotPlayer.zip`, see `README_INSTALL.txt`).
+`--bridge-*` options and runs `heur2.exe` once in the background so the first CPU joins quickly. From v1.2.2 the
+launcher window stays open while the game runs; when the game closes (Quit, the window's X, or the process ended in
+Task Manager) it stops the `heur2.exe` processes the game started, prints "Game closed." and exits. The zip also has
+the bridge as a Godot Mod Loader mod (`mod/Brotato-BotPlayer.zip`, see `README_INSTALL.txt`).
 
 The modded game plays on your normal profile. It unlocks nothing, the launcher never touches save files, and games
 with CPU teammates count toward your progress like any other game. DLC content is available only if you own it in

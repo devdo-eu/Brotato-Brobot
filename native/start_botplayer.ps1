@@ -38,6 +38,30 @@ function Fail([string]$msg) {
     [void][System.Windows.Forms.MessageBox]::Show($msg, "Brotato-BotPlayer", "OK", "Error")
     exit 1
 }
+function Warn([string]$msg) {
+    Add-Type -AssemblyName System.Windows.Forms
+    [void][System.Windows.Forms.MessageBox]::Show($msg, "Brotato-BotPlayer", "OK", "Warning")
+}
+# Stops the heur2.exe processes started by the game process $root (CPU players; a onefile heur2.exe starts a child
+# heur2.exe): the process tree under $root, only processes whose executable is $exePath. Parent ids stay in the
+# process table after the game exits or is killed, so the tree is found afterwards too.
+function Stop-GameHeur2([int]$root, [string]$exePath) {
+    for ($round = 0; $round -lt 3; $round++) {
+        $procs = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Select-Object ProcessId, ParentProcessId, Name, ExecutablePath)
+        $tree = @{ $root = $true }
+        $grew = $true
+        while ($grew) {
+            $grew = $false
+            foreach ($q in $procs) {
+                if ($tree.ContainsKey([int]$q.ParentProcessId) -and -not $tree.ContainsKey([int]$q.ProcessId)) { $tree[[int]$q.ProcessId] = $true; $grew = $true }
+            }
+        }
+        $kill = @($procs | Where-Object { $_.ProcessId -ne $root -and $tree.ContainsKey([int]$_.ProcessId) -and $_.Name -eq "heur2.exe" -and $_.ExecutablePath -eq $exePath })
+        if ($kill.Count -eq 0) { return }
+        foreach ($q in $kill) { Stop-Process -Id $q.ProcessId -Force -ErrorAction SilentlyContinue }
+        Start-Sleep -Milliseconds 500
+    }
+}
 # Brotato directory in the Steam libraries (registry and libraryfolders.vdf, read only); "" when not found.
 function Find-SteamGame {
     $sp = (Get-ItemProperty -Path "HKCU:\Software\Valve\Steam" -Name SteamPath -ErrorAction SilentlyContinue).SteamPath
@@ -156,12 +180,19 @@ try {
     [System.IO.File]::WriteAllText((Join-Path $Dir "override.cfg"), $cfg, $utf8)
     $gargs = @("--bridge-cpu=1", "--bridge-port=$Port", "--bridge-async-q=1", "--bridge-enemy-cache=1", "--bridge-json-thread=1", "--bridge-cpu-matrix=1", "--bridge-cpu-policy=$CpuPolicy")
     if ($Log) { $gargs += "--bridge-cpu-log=1" }
-    Start-Process -FilePath $exe -WorkingDirectory $Dir -ArgumentList $gargs
+    $game = Start-Process -FilePath $exe -WorkingDirectory $Dir -ArgumentList $gargs -PassThru
     # heur2.exe warm-up in the background (the first onefile start takes up to about 27 s), as in start_coop.ps1
     $wargs = @("--port", "7799", "--accept-s", "1")
     if ($Log) { $wargs += "--log" }
     $p = Start-Process -FilePath $h2 -ArgumentList $wargs -WindowStyle Hidden -Wait -PassThru
-    if ($p.ExitCode -ne 0) { Fail (T "Gracz CPU może nie wystartować: rozgrzewka heur2.exe skończyła się kodem $($p.ExitCode). Szczegóły: uruchom z -Log." "The CPU player may not start: the heur2.exe warm-up exited with code $($p.ExitCode). For details run with -Log.") }
+    if ($p.ExitCode -ne 0) { Warn (T "Gracz CPU może nie wystartować: rozgrzewka heur2.exe skończyła się kodem $($p.ExitCode). Szczegóły: uruchom z -Log." "The CPU player may not start: the heur2.exe warm-up exited with code $($p.ExitCode). For details run with -Log.") }
 } catch {
+    if ($game -ne $null -and -not $game.HasExited) { Stop-Process -Id $game.Id -Force -ErrorAction SilentlyContinue }
     Fail (T "Start nie powiódł się: $($_.Exception.Message)" "Start failed: $($_.Exception.Message)")
 }
+# wait for the game (Quit, the window's X, or the process killed), then stop the heur2.exe processes it started
+Write-Host (T "Gra działa. To okno zamknie się samo po wyjściu z gry." "The game is running. This window closes by itself when you quit the game.")
+$game.WaitForExit()
+Stop-GameHeur2 $game.Id $h2
+Write-Host (T "Gra zakończona." "Game closed.")
+exit 0
