@@ -54,3 +54,13 @@ stores (GOG, Epic) should work, since the bridge does not depend on the platform
 The CPU players write no files by default. For a bug report start the launcher with `-Log`: each CPU then writes
 its run log and game record to `%LOCALAPPDATA%\BrotatoBotPlayer\runs` (`heur2.exe --log`). The game keeps its own
 log in its usual place.
+
+## Troubleshooting
+
+**The game hangs in wave 1 and a CPU keeps reconnecting (v1.2.1 and earlier).** Each CPU talks to its own
+`heur2.exe` over a local TCP port: `-Port` (7777 by default) for the first CPU, 7778, 7779 and 7780 for the next ones,
+plus 7799 for the warm-up at start. When another program already listens on one of these ports, `heur2.exe` cannot
+take it and the bridge connects to that program instead. One case reported by a user: ASUS Armoury Crate
+(`ArmouryCrateControlInterface`) listens on 7778, so the second CPU hung. `netstat -ano | findstr :7778` in a command
+prompt shows the process id of the program that holds the port. In v1.2.1 start the launcher with another base port,
+for example `-Port 7800` (the CPUs then use 7800–7803).
