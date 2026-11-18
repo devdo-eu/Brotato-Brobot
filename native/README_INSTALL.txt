@@ -18,8 +18,8 @@ Install
   1. Unpack this archive into a folder of your choice, for example C:\Games\BrotatoBotPlayer.
   2. Start the game from that folder:
        powershell -ExecutionPolicy Bypass -File start_botplayer.ps1
-     Steam version: Steam must be running and you must own the game. The launcher finds Brotato in your Steam
-     libraries. For a copy from another store:
+     Steam version: you must own the game. Steam recommended (uses your Steam profile and its saves); the mod also
+     starts without Steam, with a separate save profile. The launcher finds Brotato in your Steam libraries. For a copy from another store:
        powershell -ExecutionPolicy Bypass -File start_botplayer.ps1 -GameDir "<directory with Brotato.exe and Brotato.pck>" -NoSteam
   3. On the co-op character selection screen add a CPU with the "+ CPU Helper" or "+ CPU RL" button, or with F9 or
      View on a gamepad (these add Helper; start the launcher with -CpuPolicy rl to make them add RL).

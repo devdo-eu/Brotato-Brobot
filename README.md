@@ -13,7 +13,8 @@ the launcher stops with a message then. On Steam update the game and leave any b
 1. Download `Brotato-BotPlayer-1.2.1.zip` from
    [release v1.2.1](https://github.com/devdo-eu/Brotato-BotPlayer/releases/tag/v1.2.1) and unpack it into a folder of
    your choice. No Docker or Python is needed.
-2. Start the game from that folder (Steam must be running and you must own the game):
+2. Start the game from that folder (you must own the game; Steam recommended (uses your Steam profile and its
+   saves); the mod also starts without Steam):
    ```
    powershell -ExecutionPolicy Bypass -File start_botplayer.ps1
    ```

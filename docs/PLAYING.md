@@ -8,7 +8,8 @@
    `shop_rl.npz` (next to `heur2.exe`), `godot/bridge.gd`, `start_botplayer.ps1`, the mod zip and
    `README_INSTALL.txt`. The release asset `SHA256SUMS.txt` has the sha256 of the zip, `heur2.exe` and the weight
    files (`Get-FileHash` in PowerShell).
-2. Start the game (Steam version: Steam must be running and you must own the game):
+2. Start the game (Steam version: you must own the game; Steam recommended (uses your Steam profile and its saves);
+   the mod also starts without Steam, see below):
    ```
    powershell -ExecutionPolicy Bypass -File start_botplayer.ps1
    ```
