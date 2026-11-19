@@ -10,8 +10,8 @@ with them. A CPU wears a small animated terminal over its eyes.
 Requires Brotato 1.2.x (tested with 1.2.0.1). The bridge does not load in older versions such as 1.1.13.2;
 the launcher stops with a message then. On Steam update the game and leave any beta (Properties > Betas: None).
 
-1. Download `Brotato-BotPlayer-1.2.3.zip` from
-   [release v1.2.3](https://github.com/devdo-eu/Brotato-BotPlayer/releases/tag/v1.2.3) and unpack it into a folder of
+1. Download `Brotato-BotPlayer-1.2.4.zip` from
+   [release v1.2.4](https://github.com/devdo-eu/Brotato-BotPlayer/releases/tag/v1.2.4) and unpack it into a folder of
    your choice. No Docker or Python is needed.
 2. Double-click `Start Brotato BotPlayer.bat` in that folder (you must own the game; Steam recommended (uses your
    Steam profile and its saves); the mod also starts without Steam). Windows may ask once before it runs a file from
@@ -46,6 +46,10 @@ Paired series at danger 6 with both DLC, endless mode, RL against Helper (both s
 With 2 and 4 CPU together (320 pairs) u440 against Helper: Δ +0.65 (p 0.001). u440 against u430 (both with the
 `heur2` shop): 2 CPU Δ +0.12 (p 0.64), wins 194 / 193; 3 CPU Δ +0.44 (p 0.082), wins 117 / 113; 4 CPU Δ +0.15
 (p 0.67), wins 110 / 109; over all 440 pairs Δ +0.22 (p 0.18).
+
+These series were played before v1.2.4. Since v1.2.4 the Helper shop sticks from wave 5 to the weapon family it
+holds most of: in co-op test series of 2 and 4 players, 400 pairs against the Helper shop without it, last wave
++0.81 ± 0.32 uncapped, +0.35 ± 0.17 capped at wave 20, wins 188 / 166.
 
 Full tables, tests and weight checksums: [docs/RESULTS.md](docs/RESULTS.md).
 

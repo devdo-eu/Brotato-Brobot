@@ -2270,6 +2270,29 @@ class HeurShop2(HeurShop):
     # p 0.053, Δ20 +0.20; c2 100 pairs 81/79, Δ20 −0.05); FAM_COH=0 returns to the state before the change.
     # Works only in co-op (team_n >= 2, set by run.py as with RR_KEEP); solo unchanged.
     FAM_COH, FC_FROM, FC_MAXF, FC_K = True, 1, 2, 0.0
+    # FAMILY_FOCUS: the number of weapon families the helper holds at wave 10 correlates with an earlier death (r -0.23
+    # with 2 players, -0.12 with 4), and human players usually collect one family from the start. FAM_COH does not act
+    # in the swap (_swap), so a third family came in by selling and buying a higher tier. From FF_FROM: a swap is
+    # dropped when the hands then hold more families than max(FF_MAXF, before the swap); a weapon of the dominant family
+    # (most pieces, tie: sum of tiers) gets v + FF_B; a weapon of a new family with fewer than FC_MAXF families v * FF_NEW.
+    # Only in co-op (team_n >= 2). On by default for the helper only (FF_HUMAN 0): 2 and 4 players, 400 pairs against the
+    # helper without it, wins 188/166, last wave without the cap +0.81 +- 0.32, waves capped at 20 +0.35 +- 0.17.
+    FAMILY_FOCUS, FF_FROM, FF_MAXF, FF_B, FF_NEW = True, 5, 2, 1.0, 0.5
+    # FF_HUMAN 0: FAMILY_FOCUS only in the helper shop; the stand-in for the human player (HumanShop, used in the test
+    # series) buys as before (with it the series lost through a stand-in with a ranged weapon; in the game humans buy).
+    FF_HUMAN, _STANDIN = 0.0, False
+
+    def _ff_on(self):
+        return self.FAMILY_FOCUS and getattr(self, "team_n", 0) >= 2 and (self.FF_HUMAN or not self._STANDIN)
+
+    @staticmethod
+    def _dom_family(ws):
+        c = {}
+        for w in ws:
+            k = w.get("weapon_id")
+            n, t = c.get(k, (0, 0))
+            c[k] = (n + 1, t + (w.get("tier") or 0))
+        return max(c, key=c.get) if c else None
 
     def _wrel(self, it, inv):
         ws, st, lvl, wave = inv["weapons"], inv["stats"], inv.get("level", 0), inv.get("wave", 1)
@@ -2390,6 +2413,11 @@ class HeurShop2(HeurShop):
                 if (self.FAM_COH and getattr(self, "team_n", 0) >= 2 and inv["wave"] >= self.FC_FROM and it.get("weapon_id") not in own
                         and len(own) >= self.FC_MAXF):
                     v *= self.FC_K
+                if self._ff_on() and inv["wave"] >= self.FF_FROM and inv["weapons"]:
+                    if it.get("weapon_id") == self._dom_family(inv["weapons"]):
+                        v += self.FF_B
+                    elif it.get("weapon_id") not in own:
+                        v *= self.FF_NEW
             elif hk:
                 v = (self._score(it, inv) - self._sv([["stat_max_hp", it["price"] / hk, ""]], inv)) / max(it["price"], 1) * 10.0
             else:
@@ -2580,6 +2608,9 @@ class HeurShop2(HeurShop):
             if self.SWAP_TIER_UP and it.get("tier", 0) <= ws[j].get("tier", 0):
                 continue
             new = ws[:j] + [it] + ws[j + 1:]
+            if (self._ff_on() and wave >= self.FF_FROM
+                    and len({w.get("weapon_id") for w in new}) > max(self.FF_MAXF, len({w.get("weapon_id") for w in ws}))):
+                continue
             st_new = wvalue._stats_after(st, ws, new)
             after = self._team(dict(inv, weapons=self._wscal(inv, new)), st_new, bonus)
             # Defense from the swap: _stats_after recomputes sets and the weapon's own stats, but _team
@@ -3002,6 +3033,7 @@ class HumanShop(HeurShop2):
     with can_buy) in place of the heur2 choice. Upgrades and crates as in heur2. run.py gives this shop to the human movement policy."""
 
     RAND_P, RAND_MAX = 0.3, 1
+    _STANDIN = True
 
     def __init__(self, seed, **kw):
         super().__init__(seed, **kw)

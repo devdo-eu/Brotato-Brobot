@@ -35,7 +35,9 @@ Update check
   release page; nothing is downloaded. Without an answer the game starts as usual. -NoUpdateCheck turns it off.
 
 CPU types
-  Helper  heuristic movement and shop; since v1.2.1 the shop also prices the Primal Dread items.
+  Helper  heuristic movement and shop; since v1.2.1 the shop also prices the Primal Dread items; since v1.2.4
+          from wave 5 it sticks to the weapon family it holds most of (+0.81 waves in co-op test series of
+          400 pairs).
   RL      movement from a model trained with reinforcement learning, shop from a learned shop model (level-ups and
           crates as Helper). In the test series the u440 movement beat Helper in teams of 2 and was level with
           it in teams of 4; the RL CPU of release v1.2 was level with Helper in teams of 3 (see docs/RESULTS.md
