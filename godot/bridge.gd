@@ -4335,7 +4335,21 @@ func _upgrades(cs) -> void:
 			return
 		if _test_h2kill("upgrade"):
 			return
-		var r := _ask({"type": "upgrade", "options": opts, "inv": _inv_now()})
+		# Reroll (upgrades_ui_player_container.gd _on_RerollButton_pressed): _reroll_price from
+		# ItemService.get_reroll_price (reroll_price_hash discount already in the price), grows with each reroll on this
+		# screen after the wave; new options without the previous ones (_old_upgrades). upgrades_left: level-ups of
+		# player B waiting after the current one.
+		var price: int = pc._reroll_price
+		var r := _ask({"type": "upgrade", "options": opts, "reroll_price": price, "level": pc._level,
+				"upgrades_left": ui._upgrades_to_process[B].size(), "inv": _inv_now()})
+		if r.get("action", "pick") == "reroll":
+			if pc._reroll_button.visible and RunData.get_player_gold(B) >= price:
+				# the game sets _button_pressed until ButtonDelayTimer ends, then the bridge asks again with the new options
+				pc._on_RerollButton_pressed()
+				return
+			# without gold or with one option (button hidden) the game does not reroll; the bridge takes pick
+			print("BRIDGE upgrade reroll refused gold=", RunData.get_player_gold(B), " price=", price,
+					" visible=", pc._reroll_button.visible)
 		var i := int(clamp(int(r.get("pick", 0)), 0, datas.size() - 1))
 		pc._on_choose_button_pressed(datas[i])
 	elif pc._items_container.visible and pc._item_data:

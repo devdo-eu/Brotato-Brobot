@@ -2507,6 +2507,95 @@ class HeurShop2(HeurShop):
             return 0
         return min((it["price"] for it in m.get("items") or []), default=0)
 
+    # UP_RR: reroll of a level-up offer. Bridge: "reroll_price" in the upgrade message, reply {"action": "reroll",
+    # "pick": i} (pick, when the bridge refuses). Game (item_service.gd get_upgrades/get_upgrade_data/get_tier_from_wave):
+    # 4 new options without the stats of the current offer, tier from level and luck (level 5 uncommon, 10/15/20 rare,
+    # other multiples of 5 legendary), stat drawn from the tier pool. Gain: E[_score of the pick after the reroll] -
+    # _score of the current pick (pick as in upgrade, with the tier multiplier; gain without it), values of 16 stats x 4
+    # tiers computed once per decision, expectation from UP_RR_N draws with a fixed seed. Reroll when the gain >= UP_RR_K x
+    # gold rate of the wave x price and UP_RR_RES gold stays after it; at most UP_RR_MAX per level-up, from wave UP_RR_FROM.
+    # Gold rate: median _score/price of the last shop purchase of the wave of the helper in test series.
+    # On by default only in co-op (team_n >= 2), K 8: series on 800 pairs (2, 3 and 4 players) against the helper
+    # without it, wins +177/-129 (p 0.008), waves capped at 20 +0.32 (p 0.041), uncapped +0.57; HumanShop never rerolls.
+    UP_RR, UP_RR_FROM, UP_RR_MAX, UP_RR_RES, UP_RR_K, UP_RR_N = True, 5, 1, 30, 8.0, 400
+    UP_RR_VPG = ((4, 0.164), (9, 0.0745), (14, 0.0456), (19, 0.0387), (24, 0.0165), (29, 0.0126), (999, 0.0054))
+    UP_TIERS = ((0, 1.0, 0.0, 1.0), (0, 0.0, 0.06, 0.6), (2, 0.0, 0.02, 0.25), (6, 0.0, 0.0023, 0.08))
+    UP_TAB = {"armor": (1, 2, 3, 4), "attack_speed": (5, 10, 15, 20), "crit_chance": (3, 5, 7, 9), "dodge": (3, 6, 9, 12),
+              "elemental_damage": (1, 2, 3, 4), "engineering": (2, 3, 4, 5), "harvesting": (5, 8, 10, 12),
+              "hp_regeneration": (2, 3, 4, 5), "lifesteal": (1, 2, 3, 4), "luck": (5, 10, 15, 20), "max_hp": (3, 6, 9, 12),
+              "melee_damage": (2, 4, 6, 8), "percent_damage": (5, 8, 12, 16), "range": (15, 30, 45, 60),
+              "ranged_damage": (1, 2, 3, 4), "speed": (3, 6, 9, 12)}
+
+    def _up_tier_p(self, level, luck):
+        if level == 5:
+            return (0.0, 1.0, 0.0, 0.0)
+        if level in (10, 15, 20):
+            return (0.0, 0.0, 1.0, 0.0)
+        if level % 5 == 0:
+            return (0.0, 0.0, 0.0, 1.0)
+        c = []
+        for mw, base, bonus, mx in self.UP_TIERS:
+            wb = max(0.0, (level - 1 - mw) * bonus)
+            c.append(min(base + (wb * (1 + luck) if luck >= 0 else wb / (1 + abs(luck))), mx))
+        p = [0.0] * 4
+        for i in range(3, -1, -1):
+            p[i] = max(0.0, c[i] - max(c[i + 1:], default=0.0)) if i else 0.0
+        p[0] = max(0.0, 1.0 - sum(p[1:]))
+        return tuple(p)
+
+    def _up_opt(self, stat, t):
+        v = self.UP_TAB[stat][t]
+        return {"category": "item", "effects": [["stat_" + stat, v, ""]], "id": f"upgrade_{stat}_{t + 1}", "max_nb": -1,
+                "tags": [], "tier": t, "value": 1,
+                "effects_detail": [{"class": "effect", "key": "stat_" + stat, "text": "", "value": v}]}
+
+    def _up_rr_gain(self, m):
+        """(gain, _score of the current pick) of a level-up reroll in _score units."""
+        inv = m["inv"]
+        sc = [self._score(o, inv) for o in m["options"]]
+        cur = max(range(len(sc)), key=lambda i: sc[i] * (1 + m["options"][i].get("tier", 0)))
+        old = {o["id"].replace("upgrade_", "").rsplit("_", 1)[0] for o in m["options"]}
+        pool = [s for s in self.UP_TAB if s not in old]
+        if len(pool) < 4:
+            return 0.0, sc[cur]
+        val = {(s, t): self._score(self._up_opt(s, t), inv) for s in pool for t in range(4)}
+        level = m.get("level", inv.get("level", 1))
+        p = self._up_tier_p(level, inv["stats"].get("stat_luck", 0) / 100.0)
+        rng = random.Random(level * 7919 + inv["wave"])
+        tot = 0.0
+        for _ in range(self.UP_RR_N):
+            best = None
+            for s in rng.sample(pool, 4):
+                t = rng.choices(range(4), p)[0]
+                k = val[(s, t)] * (1 + t)
+                if best is None or k > best[0]:
+                    best = (k, val[(s, t)])
+            tot += best[1]
+        return tot / self.UP_RR_N - sc[cur], sc[cur]
+
+    def _up_rr(self, m):
+        """True when the level-up offer should be rerolled."""
+        inv = m["inv"]; rp = m.get("reroll_price")
+        if (not self.UP_RR or rp is None or getattr(self, "team_n", 0) < 2 or inv["wave"] < self.UP_RR_FROM
+                or len(m["options"]) < 2):
+            return False
+        key = (inv["wave"], m.get("level", inv.get("level")))
+        if key != getattr(self, "_uprr_key", None):
+            self._uprr_key, self._uprr_n = key, 0
+        if self._uprr_n >= self.UP_RR_MAX or inv["gold"] < rp + self.UP_RR_RES:
+            return False
+        vpg = next(v for w, v in self.UP_RR_VPG if inv["wave"] <= w)
+        if self._up_rr_gain(m)[0] < self.UP_RR_K * vpg * rp:
+            return False
+        self._uprr_n += 1
+        return True
+
+    def upgrade(self, m):
+        r = super().upgrade(m)
+        if self._up_rr(m):
+            r = dict(r, action="reroll")
+        return r
+
     LOCK2 = True
     LOCK_MAX = 2
     LOCK_WAVES = 2
@@ -3034,6 +3123,8 @@ class HumanShop(HeurShop2):
 
     RAND_P, RAND_MAX = 0.3, 1
     _STANDIN = True
+    # helper switches (--move-set) do not apply to the human stand-in
+    UP_RR = property(lambda self: False, lambda self, v: None)
 
     def __init__(self, seed, **kw):
         super().__init__(seed, **kw)
