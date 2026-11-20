@@ -1,5 +1,5 @@
 # Image that builds the mlk2 kernel: gcc for Linux (.so for measurements in brotato-botplayer/ml) and mingw-w64 for
-# Windows (.dll for heur2.exe). Build: native/mlk2/build_mlk2.sh.
+# Windows (.dll for BotPlayer.exe). Build: native/mlk2/build_mlk2.sh.
 FROM ubuntu:24.04
 RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64 file \
  && rm -rf /var/lib/apt/lists/*

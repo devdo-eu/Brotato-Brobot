@@ -1,4 +1,4 @@
-"""Offline replay of shop decisions on messages from a game (msgs.jsonl.gz from run.py --dump-msgs, in heur2.exe ).
+"""Offline replay of shop decisions on messages from a game (msgs.jsonl.gz from run.py --dump-msgs, in BotPlayer.exe ).
 
 A fresh shop policy (default heur2) receives meta, start, shop, upgrade and item_box from the game in order, as in run.py
 (danger and d6 from meta, team_n from the player count, coop_index), and the replies are compared with the decisions saved in

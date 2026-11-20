@@ -1,4 +1,4 @@
-"""S3 shop model through the C kernel (native/mlk2/mlshop.c in mlk2.dll) without numpy: for heur2.exe, the RL CPU type.
+"""S3 shop model through the C kernel (native/mlk2/mlshop.c in mlk2.dll) without numpy: for BotPlayer.exe, the RL CPU type.
 Same interface as mlshop.py: load(path) -> W, forward(W, cat, ids, X, tm) -> (16 logits, None).
 
 The weights are the same .npz file as for mlshop.load (fp32, or int8 with a scale per output row), read with zipfile
@@ -30,7 +30,7 @@ def order(L):
 
 
 def shop_weights():
-    """Shop weights of the RL CPU: shop_rl.npz next to heur2.exe (outside the exe next to this module);
+    """Shop weights of the RL CPU: shop_rl.npz next to BotPlayer.exe (outside the exe next to this module);
     MLSHOP_RL_WEIGHTS takes precedence. The file can be replaced without rebuilding the exe."""
     if os.environ.get("MLSHOP_RL_WEIGHTS"):
         return os.environ["MLSHOP_RL_WEIGHTS"]

@@ -2,11 +2,12 @@
 
 ## Install
 
-1. Download `Brotato-BotPlayer-1.2.7.zip` from
-   [release v1.2.7](https://github.com/devdo-eu/Brotato-BotPlayer/releases/tag/v1.2.7) and unpack it into a folder for
-   the modded game (for example `C:\Games\BrotatoBotPlayer`). It has `heur2.exe`, the RL weights `move_rl.mlk2` and
-   `shop_rl.npz` (next to `heur2.exe`), `godot/bridge.gd`, `start_botplayer.ps1` with its shortcut
-   `Start Brotato BotPlayer.bat`, the mod zip and `README_INSTALL.txt`. The release asset `SHA256SUMS.txt` has the sha256 of the zip, `heur2.exe` and the weight
+1. Download `Brotato-BotPlayer-1.2.8.zip` from
+   [release v1.2.8](https://github.com/devdo-eu/Brotato-BotPlayer/releases/tag/v1.2.8) and unpack it into a folder for
+   the modded game (for example `C:\Games\BrotatoBotPlayer`). It has `BotPlayer.exe` (the CPU player process;
+   `heur2.exe` up to v1.2.7), the RL weights `move_rl.mlk2` and
+   `shop_rl.npz` (next to `BotPlayer.exe`), `godot/bridge.gd`, `start_botplayer.ps1` with its shortcut
+   `Start Brotato BotPlayer.bat`, the mod zip and `README_INSTALL.txt`. The release asset `SHA256SUMS.txt` has the sha256 of the zip, `BotPlayer.exe` and the weight
    files (`Get-FileHash` in PowerShell).
 2. Start the game: double-click `Start Brotato BotPlayer.bat` (Steam version: you must own the game; Steam
    recommended (uses your Steam profile and its saves); the mod also starts without Steam, see below). Windows may ask
@@ -27,9 +28,9 @@ The launcher copies the game executable, its `.pck`, the `.dll` files and `steam
 game directory into its own folder (nothing is written to the game directory) and copies them again when they change.
 On every start it writes an `override.cfg` with only the bridge autoload (by its absolute path) and, unless
 `-NoSteam`, a `steam_appid.txt` so that the Steam build starts from the copy. Then it starts the game with the
-`--bridge-*` options and runs `heur2.exe` once in the background so the first CPU joins quickly. From v1.2.2 the
+`--bridge-*` options and runs `BotPlayer.exe` once in the background so the first CPU joins quickly. From v1.2.2 the
 launcher window stays open while the game runs; when the game closes (Quit, the window's X, or the process ended in
-Task Manager) it stops the `heur2.exe` processes the game started, prints "Game closed." and exits. The zip also has
+Task Manager) it stops the `BotPlayer.exe` processes the game started, prints "Game closed." and exits. The zip also has
 the bridge as a Godot Mod Loader mod (`mod/Brotato-BotPlayer.zip`, see `README_INSTALL.txt`).
 
 The modded game plays on your normal profile. It unlocks nothing, the launcher never touches save files, and games
@@ -53,18 +54,18 @@ stores (GOG, Epic) should work, since the bridge does not depend on the platform
   RL: movement from the u440 model; shop, level-ups (including the level-up reroll) and crates from the S4d shop
   model (since v1.2.6; before that the S3 shop model with level-ups and crates as Helper); an RL CPU plays the model
   with any number of players;
-- without `move_rl.mlk2` next to `heur2.exe`, or with a broken file or an exe built without `ML=...`, an RL CPU
+- without `move_rl.mlk2` next to `BotPlayer.exe`, or with a broken file or an exe built without `ML=...`, an RL CPU
   moves like Helper for the whole run; without `shop_rl.npz` (or with a broken file, or without `ML=...`) it buys,
   levels up and opens crates like Helper for the whole run;
 - a CPU wears a small animated terminal over its eyes, so you can tell it from human players in the wave, the shop
   and the character screen;
 - remove: L3 removes the last added CPU; the "Remove (L3)" button in the CPU panel removes the selected one;
 - a CPU always plays Well-Rounded and picks its own starting weapon; after "New run" it rejoins by itself;
-- if `heur2.exe` stops, the CPU stands still with a message on screen and the bridge restarts the process;
+- if `BotPlayer.exe` stops, the CPU stands still with a message on screen and the bridge restarts the process;
   in the shop and on the level-up screen a CPU without its process confirms by itself after about 5 s.
 
 The CPU players write no files by default. For a bug report start the launcher with `-Log`: each CPU then writes
-its run log and game record to `%LOCALAPPDATA%\BrotatoBotPlayer\runs` (`heur2.exe --log`). The game keeps its own
+its run log and game record to `%LOCALAPPDATA%\BrotatoBotPlayer\runs` (`BotPlayer.exe --log`). The game keeps its own
 log in its usual place.
 
 ## Update check
@@ -79,6 +80,11 @@ Nothing is downloaded or installed. With no answer, a network error or a private
 
 ## Troubleshooting
 
+**"The package is incomplete or mixed with another version" (from v1.2.8).** Before the start the launcher checks the
+package files against `MANIFEST.sha256` and the version stamp in `godotridge.gd`. The message lists the files that
+differ; usually a new zip was unpacked over an older folder and the unpack stopped halfway. Unpack the zip again into an
+empty folder. The check also stops a package whose files you edited by hand, including `start_botplayer.ps1`.
+
 **The game hangs in wave 1 and a CPU keeps reconnecting (v1.2.1 and earlier).** Each CPU talks to its own
 `heur2.exe` over a local TCP port: `-Port` (7777 by default) for the first CPU, 7778, 7779 and 7780 for the next ones,
 plus 7799 for the warm-up at start. When another program already listens on one of these ports, `heur2.exe` cannot
@@ -87,7 +93,7 @@ take it and the bridge connects to that program instead. One case reported by a 
 prompt shows the process id of the program that holds the port. In v1.2.1 start the launcher with another base port,
 for example `-Port 7800` (the CPUs then use 7800–7803).
 
-From v1.2.2 the CPU ports start at 47770 (`-Port` changes that). Before starting `heur2.exe` the bridge checks that it
-can listen on the port and skips ports another program holds, and it uses a connection only after `heur2.exe` answers
+From v1.2.2 the CPU ports start at 47770 (`-Port` changes that). Before starting `BotPlayer.exe` the bridge checks that it
+can listen on the port and skips ports another program holds, and it uses a connection only after `BotPlayer.exe` answers
 a handshake with the token the bridge gave it. A reply from a game message must come within 10 s; after that the CPU
-stands still and the bridge starts a new `heur2.exe`, while the game goes on.
+stands still and the bridge starts a new `BotPlayer.exe`, while the game goes on.

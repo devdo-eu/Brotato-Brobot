@@ -1,4 +1,4 @@
-# Image that builds heur2.exe: Wine + Windows Python 3.12.3 (the same version as python3 in brotato-botplayer/harness)
+# Image that builds BotPlayer.exe: Wine + Windows Python 3.12.3 (the same version as python3 in brotato-botplayer/harness)
 # + PyInstaller. Build: native/build_heur2.sh.
 FROM ubuntu:24.04
 RUN dpkg --add-architecture i386 && apt-get update \

@@ -1,4 +1,4 @@
-"""Test of the heur2.exe result directory (run_dir_name): python3 native/test_heur2_main.py in brotato-botplayer/harness.
+"""Test of the BotPlayer.exe result directory (run_dir_name): python3 native/test_heur2_main.py in brotato-botplayer/harness.
 
 1. run_dir_name: the same time, different ports or pid give different names; the name starts with the time (sorting).
 2. Two heur2_main.py processes (python3, the same path as the exe without PyInstaller) starting at once on ports 7777

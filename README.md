@@ -10,8 +10,8 @@ with them. A CPU wears a small animated terminal over its eyes.
 Requires Brotato 1.2.x (tested with 1.2.0.1). The bridge does not load in older versions such as 1.1.13.2;
 the launcher stops with a message then. On Steam update the game and leave any beta (Properties > Betas: None).
 
-1. Download `Brotato-BotPlayer-1.2.7.zip` from
-   [release v1.2.7](https://github.com/devdo-eu/Brotato-BotPlayer/releases/tag/v1.2.7) and unpack it into a folder of
+1. Download `Brotato-BotPlayer-1.2.8.zip` from
+   [release v1.2.8](https://github.com/devdo-eu/Brotato-BotPlayer/releases/tag/v1.2.8) and unpack it into a folder of
    your choice. No Docker or Python is needed.
 2. Double-click `Start Brotato BotPlayer.bat` in that folder (you must own the game; Steam recommended (uses your
    Steam profile and its saves); the mod also starts without Steam). Windows may ask once before it runs a file from
@@ -64,7 +64,7 @@ Full tables, tests and weight checksums: [docs/RESULTS.md](docs/RESULTS.md).
 ## More
 
 - [docs/PLAYING.md](docs/PLAYING.md): launcher options, the mod zip, logs for bug reports
-- [docs/BUILDING.md](docs/BUILDING.md): building `heur2.exe` and the release zip from source (needs Docker),
+- [docs/BUILDING.md](docs/BUILDING.md): building `BotPlayer.exe` (`heur2.exe` up to v1.2.7) and the release zip from source (needs Docker),
   repository layout, tests
 - [docs/HARNESS.md](docs/HARNESS.md): headless games in Docker, policies, training
 - [docs/COOP_SCALING.md](docs/COOP_SCALING.md): how the game scales with 1–4 players
