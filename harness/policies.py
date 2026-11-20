@@ -3162,6 +3162,12 @@ class MLShop(HeurShop2):
     numpy is imported only here (image brotato-botplayer/ml)."""
 
     ML_LOCKS, ML_DISC, ML_STEPS = 6, 2, 60
+    # ML_MECA: S4 has no meca action (shop_prep4 drops those rows), so the RL CPU did not spend the meca parts of the
+    # Primal Dread DLC: c4rl_s4d 0.06 meca weapons per player and 2.3 parts left at the end of a game against 1.2 and 0.2
+    # for the Helper (c4hh_ur8, s101-200). With 1 the meca and meca_pick actions and the effect of a meca weapon in a buy
+    # come from the heur2 rules (_meca, _meca_opts); the model makes the other decisions. Off by default (series pass
+    # --move-set ML_MECA=1).
+    ML_MECA = 0
 
     BACKEND = "mlshop"  # module with load and forward: mlshop (numpy) or mlshopc (C kernel in mlk2.dll, BotPlayer.exe)
 
@@ -3182,9 +3188,16 @@ class MLShop(HeurShop2):
         if self._mlw != inv["wave"]:
             self._mlw, self._mln = inv["wave"], collections.Counter()
             self.rerolls_wave, self.rerolls, self.bought = inv["wave"], 0, 0
+        if self.ML_MECA:
+            # meca parts by the heur2 rule before the model (also the effect choice after a meca action: meca_offer);
+            # MECA_MAX as the safety limit
+            mc = self._meca(m, inv)
+            if mc is not None:
+                return mc
         self._mln["n"] += 1
         if self._mln["n"] > self.ML_STEPS:
             return {"action": "go"}
+        picks = self._meca_opts(m)[1] if self.ML_MECA and any(it.get("options") for it in m["items"]) else {}
         cat, ids, X, tm, legal = shopenc.encode(m, self.rerolls, max(getattr(self, "team_n", 0), 1), self.W["vocab"],
                                                  self.W.get("enc", 1), self._mln["xr"])
         if self.rerolls >= self.MAX_REROLLS:
@@ -3201,7 +3214,9 @@ class MLShop(HeurShop2):
         self._mln[kind] += 1
         if kind == "buy":
             self.bought += 1
-            return {"action": "buy", "slot": a - shopenc.ACT_BUY}
+            s = a - shopenc.ACT_BUY
+            # a meca weapon on offer: the effect (0/1) from the heur2 pricing; without the field the bridge takes 0
+            return {"action": "buy", "slot": s} if picks.get(s) is None else {"action": "buy", "slot": s, "effect": picks[s]}
         if kind == "lock":
             return {"action": "lock", "slot": a - shopenc.ACT_LOCK}
         if kind == "reroll":
@@ -3258,6 +3273,9 @@ class RLShop(MLShop):
     with one log line and no exception; then upgrade and crate come from HeurShop2 too."""
 
     BACKEND = "mlshopc"
+    # meca by the heur2 rule by default in the RL CPU (v1.2.8): c2/c4rl_mc against c*rl_s4d, differing wins 42/17 in total
+    # (p 0.002); temporary, until a shop model with meca actions; the exe gets no --move-set
+    ML_MECA = 1
 
     def __init__(self, seed, model=None, **kw):
         import mlshopc
