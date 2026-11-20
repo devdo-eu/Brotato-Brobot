@@ -39,6 +39,25 @@ function Fail([string]$msg) {
     [void][System.Windows.Forms.MessageBox]::Show($msg, "Brotato-BotPlayer", "OK", "Error")
     exit 1
 }
+# Paths of the package and the game may contain [ ] (e.g. "Brotato [CPU]"): Test-Path, Get-ChildItem -Path and
+# Start-Process treat them as wildcards in Windows PowerShell 5.1, so files are looked up with -LiteralPath and
+# processes started through ProcessStartInfo.
+function Get-Pck([string]$dir) {
+    Get-ChildItem -LiteralPath $dir -Filter *.pck -ErrorAction SilentlyContinue | Select-Object -First 1
+}
+function Quote-Arg([string]$a) {
+    if ($a -notmatch '[\s"]') { return $a }
+    return '"' + ($a -replace '(\\*)"', '$1$1\"' -replace '(\\+)$', '$1$1') + '"'
+}
+function Start-Literal([string]$file, [string]$dir, [string[]]$argv, [bool]$hidden) {
+    $si = New-Object System.Diagnostics.ProcessStartInfo
+    $si.FileName = $file
+    $si.WorkingDirectory = $dir
+    $si.Arguments = (@($argv) | ForEach-Object { Quote-Arg $_ }) -join " "
+    $si.UseShellExecute = $false
+    if ($hidden) { $si.CreateNoWindow = $true; $si.WindowStyle = "Hidden" }
+    return [System.Diagnostics.Process]::Start($si)
+}
 function Warn([string]$msg) {
     Add-Type -AssemblyName System.Windows.Forms
     [void][System.Windows.Forms.MessageBox]::Show($msg, "Brotato-BotPlayer", "OK", "Warning")
@@ -74,12 +93,14 @@ function Find-SteamGame {
     if (-not $sp) { return "" }
     $libs = @($sp)
     $vdf = Join-Path $sp "steamapps\libraryfolders.vdf"
-    if (Test-Path $vdf) {
-        foreach ($m in [regex]::Matches((Get-Content $vdf -Raw), '"path"\s+"([^"]+)"')) { $libs += ($m.Groups[1].Value -replace '\\\\', '\') }
+    # libraryfolders.vdf is UTF-8: without -Encoding Windows PowerShell 5.1 reads it as ANSI and a library path with
+    # non-ASCII letters (e.g. D:\Gry Łukasza) is not found
+    if (Test-Path -LiteralPath $vdf) {
+        foreach ($m in [regex]::Matches((Get-Content -LiteralPath $vdf -Raw -Encoding UTF8), '"path"\s+"([^"]+)"')) { $libs += ($m.Groups[1].Value -replace '\\\\', '\') }
     }
     foreach ($l in $libs) {
         $d = Join-Path $l "steamapps\common\Brotato"
-        if (Test-Path (Join-Path $d "Brotato.pck")) { return $d }
+        if (Test-Path -LiteralPath (Join-Path $d "Brotato.pck")) { return $d }
     }
     return ""
 }
@@ -129,8 +150,8 @@ function Get-GameVersion([string]$path) {
 }
 try {
     $vf = Join-Path $Dir "VERSION"
-    if (-not $NoUpdateCheck -and (Test-Path $vf)) {
-        $mine = (Get-Content $vf -TotalCount 1).Trim()
+    if (-not $NoUpdateCheck -and (Test-Path -LiteralPath $vf)) {
+        $mine = (Get-Content -LiteralPath $vf -TotalCount 1).Trim()
         $newer = Get-NewerRelease "https://api.github.com/repos/devdo-eu/Brotato-BotPlayer/releases/latest" $mine
         if ($newer -ne $null) {
             $page = "$ReleasesUrl/tag/$newer"
@@ -145,26 +166,26 @@ try {
     # game files: read only from the game directory (copied when missing or when the source has a different timestamp)
     if ($GameDir -eq "" -and -not $NoSteam) {
         $GameDir = Find-SteamGame
-        if ($GameDir -eq "" -and -not (Test-Path (Join-Path $Dir "*.pck"))) {
+        if ($GameDir -eq "" -and -not (Get-Pck $Dir)) {
             Fail (T "Nie znaleziono Brotato w bibliotekach Steama: podaj -GameDir `"<katalog gry>`"" "Brotato not found in the Steam libraries: pass -GameDir `"<game directory>`"")
         }
     }
     if ($GameDir -ne "") {
-        if (-not (Test-Path (Join-Path $GameDir "*.pck"))) { Fail (T "W katalogu gry nie ma pliku .pck: $GameDir" "No .pck file in the game directory: $GameDir") }
-        $pck = Get-ChildItem -Path $GameDir -Filter *.pck | Select-Object -First 1
+        if (-not (Get-Pck $GameDir)) { Fail (T "W katalogu gry nie ma pliku .pck: $GameDir" "No .pck file in the game directory: $GameDir") }
+        $pck = Get-Pck $GameDir
         $gexe = Join-Path $GameDir ($pck.BaseName + ".exe")
-        if (-not (Test-Path $gexe)) { Fail (T "Brak pliku gry: $gexe" "Game executable not found: $gexe") }
-        $files = @($pck.FullName, $gexe) + @(Get-ChildItem -Path $GameDir -Filter *.dll | ForEach-Object { $_.FullName })
+        if (-not (Test-Path -LiteralPath $gexe)) { Fail (T "Brak pliku gry: $gexe" "Game executable not found: $gexe") }
+        $files = @($pck.FullName, $gexe) + @(Get-ChildItem -LiteralPath $GameDir -Filter *.dll | ForEach-Object { $_.FullName })
         $sd = Join-Path $GameDir "steam_data.json"
-        if (Test-Path $sd) { $files += $sd }
+        if (Test-Path -LiteralPath $sd) { $files += $sd }
         foreach ($src in $files) {
             $dst = Join-Path $Dir (Split-Path $src -Leaf)
-            if (-not (Test-Path $dst) -or (Get-Item $src).LastWriteTimeUtc -ne (Get-Item $dst).LastWriteTimeUtc) {
-                Copy-Item $src $dst -Force
+            if (-not (Test-Path -LiteralPath $dst) -or (Get-Item -LiteralPath $src).LastWriteTimeUtc -ne (Get-Item -LiteralPath $dst).LastWriteTimeUtc) {
+                Copy-Item -LiteralPath $src -Destination $dst -Force
             }
         }
     }
-    $pckHere = Get-ChildItem -Path $Dir -Filter *.pck | Select-Object -First 1
+    $pckHere = Get-Pck $Dir
     if ($pckHere -eq $null) { Fail (T "Brak plików gry: uruchom raz z -GameDir `"<katalog gry>`"" "Game files missing: run once with -GameDir `"<game directory>`"") }
     # the bridge needs game version 1.2.x (tested with 1.2.0.1); 1.1.13.2 has no Keys autoload
     $gv = Get-GameVersion $pckHere.FullName
@@ -175,7 +196,7 @@ try {
     $h2 = Join-Path $Dir "heur2.exe"
     $bridge = Join-Path $Dir "godot\bridge.gd"
     foreach ($f in @($exe, $h2, $bridge)) {
-        if (-not (Test-Path $f)) { Fail (T "Brak pliku: $f" "Missing file: $f") }
+        if (-not (Test-Path -LiteralPath $f)) { Fail (T "Brak pliku: $f" "Missing file: $f") }
     }
     $utf8 = New-Object System.Text.UTF8Encoding $false
     $appid = Join-Path $Dir "steam_appid.txt"
@@ -186,7 +207,7 @@ try {
     [System.IO.File]::WriteAllText((Join-Path $Dir "override.cfg"), $cfg, $utf8)
     $gargs = @("--bridge-cpu=1", "--bridge-port=$Port", "--bridge-async-q=1", "--bridge-enemy-cache=1", "--bridge-json-thread=1", "--bridge-cpu-matrix=1", "--bridge-cpu-policy=$CpuPolicy")
     if ($Log) { $gargs += "--bridge-cpu-log=1" }
-    $game = Start-Process -FilePath $exe -WorkingDirectory $Dir -ArgumentList $gargs -PassThru
+    $game = Start-Literal $exe $Dir $gargs $false
     # heur2.exe warm-up in the background (the first onefile start takes up to about 27 s), as in start_coop.ps1, on a
     # port that is free right now (the system picks it)
     $l = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, 0)
@@ -195,7 +216,8 @@ try {
     $l.Stop()
     $wargs = @("--port", "$wport", "--accept-s", "1")
     if ($Log) { $wargs += "--log" }
-    $p = Start-Process -FilePath $h2 -ArgumentList $wargs -WindowStyle Hidden -Wait -PassThru
+    $p = Start-Literal $h2 $Dir $wargs $true
+    $p.WaitForExit()
     if ($p.ExitCode -ne 0) { Warn (T "Gracz CPU może nie wystartować: rozgrzewka heur2.exe skończyła się kodem $($p.ExitCode). Szczegóły: uruchom z -Log." "The CPU player may not start: the heur2.exe warm-up exited with code $($p.ExitCode). For details run with -Log.") }
 } catch {
     if ($game -ne $null -and -not $game.HasExited) { Stop-Process -Id $game.Id -Force -ErrorAction SilentlyContinue }
