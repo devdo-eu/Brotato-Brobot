@@ -236,7 +236,7 @@ def main():
                     help="co-op test: byte comparison of the state with the shared part against a state built from scratch (BRIDGE check-shared)")
     ap.add_argument("--check-fast", action="store_true",
                     help="test: fast bridge paths compared in the same game with the old path (BRIDGE check-fast)")
-    ap.add_argument("--hello-token", default="", help="bridge handshake token (native game: the bridge passes it to heur2.exe)")
+    ap.add_argument("--hello-token", default="", help="bridge handshake token (native game: the bridge passes it to BotPlayer.exe)")
     ap.add_argument("--hidden-ui", action="store_true",
                     help="hidden UI with _process as in the game (without it the bridge disables _process of hidden layout controls)")
     ap.add_argument("--fast-base", nargs="?", const="all", default="",

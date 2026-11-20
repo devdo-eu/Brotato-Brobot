@@ -29,14 +29,14 @@ that has all content unlocked; series played with it are comparable only with ea
 ## Policies
 
 - `helper` (movement) and `heur2` (shop, level-ups, crates): hand-written heuristics, the default for CPU
-  teammates and the version shipped in `heur2.exe`.
+  teammates and the version shipped in `BotPlayer.exe`.
 - `ml` (movement): a small transformer trained by behaviour cloning on `helper` and then PPO; inference is
   numpy only, weights are a `.npz` file passed with `--model`. `mlc` is the same model through the `mlk2` kernel.
-- `rl` (movement): `mlc` with the u440 weights (`move_rl.mlk2` next to `heur2.exe`); the "RL" CPU type of the
+- `rl` (movement): `mlc` with the u440 weights (`move_rl.mlk2` next to `BotPlayer.exe`); the "RL" CPU type of the
   bridge.
 - `ml` (shop): the S3 shop model, see [RESULTS.md](RESULTS.md#shop-model-s3); `mlc` is the same model through the
-  `mlk2` kernel, and `rl` is `mlc` with `shop_rl.npz` next to `heur2.exe` (the shop of the "RL" CPU type, chosen by
-  `heur2.exe --policy rl`). `heur2` stays the default shop everywhere else. `heur2` prices the Primal Dread items
+  `mlk2` kernel, and `rl` is `mlc` with `shop_rl.npz` next to `BotPlayer.exe` (the shop of the "RL" CPU type, chosen by
+  `BotPlayer.exe --policy rl`). `heur2` stays the default shop everywhere else. `heur2` prices the Primal Dread items
   from the game code (`PD_VAL`, on by default, see [RESULTS.md](RESULTS.md#primal-dread-item-pricing-in-the-heur2-shop-pd_val)).
 - `human`: a stand-in for a human player (reaction lag, direction noise, random purchases) used to evaluate
   CPU teammates in mixed teams.
@@ -45,4 +45,4 @@ that has all content unlocked; series played with it are comparable only with ea
 
 The scripts in `ml/` run in the PyTorch (CUDA) image `Dockerfile.train`: behaviour cloning and DAgger on `helper`
 (`train_bc.py`), PPO on the co-op games (`train_rl.py`) and the shop model (`shop_prep.py`, `shop_train.py`,
-`shop_dag.py`). `harness/mlkc.py export` turns movement weights into the int8 `move_rl.mlk2` used by `heur2.exe`.
+`shop_dag.py`). `harness/mlkc.py export` turns movement weights into the int8 `move_rl.mlk2` used by `BotPlayer.exe`.

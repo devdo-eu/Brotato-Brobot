@@ -1667,7 +1667,7 @@ class MLMove:
     """Movement model from a weights file (--model path .npz, mlmodel.py) computed in-process on the CPU.
 
     Input from encode.encode on the same view as the helper, choice by argmax of the logits (deterministic, seed pairs).
-    numpy is imported only here, so the other policies and heur2.exe do not need it.
+    numpy is imported only here, so the other policies and BotPlayer.exe do not need it.
     """
 
     # DAgger (M3): with --dump-teacher the helper computes in shadow on the same view, and its choice (hdir) and
@@ -1726,11 +1726,11 @@ class MLMove:
 
 
 class MLCMove:
-    """ml movement model through the C kernel mlk2 (mlkc.py): heur2.exe --policy ml (no numpy) and RL actors.
+    """ml movement model through the C kernel mlk2 (mlkc.py): BotPlayer.exe --policy ml (no numpy) and RL actors.
 
     Without SAMPLE the same choice as MLMove (argmax of the logits, previous direction in encode), int8 weights. --model:
     a .mlk2 file or .npz (train_rl --export; quantized on load, needs numpy); without it the file and library bundled in
-    heur2.exe (mlkc.default_weights, default_lib). argmax agrees with MLMove fp32 about 98% of the time (int8 activations).
+    BotPlayer.exe (mlkc.default_weights, default_lib). argmax agrees with MLMove fp32 about 98% of the time (int8 activations).
     SAMPLE=1 (--move-set, RL actors like MLMove): direction from softmax(logits / TEMP) with a numpy generator seeded with
     seed and pid, and a model field {lp, v} in the step (logp of the sampled direction and the value V, both from the int8
     weights), read by ml/train_rl.py; prev_dir in encode is the sampled direction.
@@ -1745,7 +1745,7 @@ class MLCMove:
         if (self.k.F, self.k.n_cat, self.k.n_typ) != (encode.F, len(encode.CATS), encode.N_TYPES):
             raise ValueError(f"model {self.k.weights_path}: F={self.k.F}, categories {self.k.n_cat}, types {self.k.n_typ}; "
                              f"encode v{getattr(encode, 'VERSION', 1)}: F={encode.F}, {len(encode.CATS)}, {encode.N_TYPES}")
-        # ASCII only: in --replay mode heur2.exe on Windows writes to a cp1252 console
+        # ASCII only: in --replay mode BotPlayer.exe on Windows writes to a cp1252 console
         print(f"MLCMove: {self.k.weights_path} d={self.k.d} L={self.k.L} path={self.k.path} value={self.k.has_value}",
               flush=True)
         self.seed, self.rng = seed, None
@@ -1774,7 +1774,7 @@ class MLCMove:
 
 
 class RLMove:
-    """heur2.exe policy rl: MLCMove movement with the RL model u440 (mlkc.rl_weights, move_rl.mlk2 next to the exe), heur2
+    """BotPlayer.exe policy rl: MLCMove movement with the RL model u440 (mlkc.rl_weights, move_rl.mlk2 next to the exe), heur2
     shop as in the series. It plays the model with any number of players. Without the weights or mlk2 (OSError,
     ValueError) it moves like helper for the whole run and logs it (NOTE). --move-set and the zone (set_zone) go to
     helper, as with the MLMove shadow.
@@ -1786,7 +1786,7 @@ class RLMove:
         import mlkc
         self.helper = HelperMove(seed)
         self.shadow = self.helper
-        # missing or broken weights or mlk2.dll (antivirus, heur2.exe copied alone): helper movement for the whole run
+        # missing or broken weights or mlk2.dll (antivirus, BotPlayer.exe copied alone): helper movement for the whole run
         # instead of an exception, after which the exe exits with code 1 and the bridge restarts it without end
         try:
             self.ml = MLCMove(seed, model=model or mlkc.rl_weights())
@@ -3163,7 +3163,7 @@ class MLShop(HeurShop2):
 
     ML_LOCKS, ML_DISC, ML_STEPS = 6, 2, 60
 
-    BACKEND = "mlshop"  # module with load and forward: mlshop (numpy) or mlshopc (C kernel in mlk2.dll, heur2.exe)
+    BACKEND = "mlshop"  # module with load and forward: mlshop (numpy) or mlshopc (C kernel in mlk2.dll, BotPlayer.exe)
 
     def __init__(self, seed, model=None, **kw):
         super().__init__(seed, **kw)
@@ -3253,7 +3253,7 @@ class MLCShop(MLShop):
 
 
 class RLShop(MLShop):
-    """Shop of the RL CPU type in heur2.exe: the S3 shop model through the C kernel with the weights shop_rl.npz next to
+    """Shop of the RL CPU type in BotPlayer.exe: the S3 shop model through the C kernel with the weights shop_rl.npz next to
     the exe (mlshopc.shop_weights). Without the weights or mlk2.dll it uses the heur2 shop (HeurShop2) for the whole run,
     with one log line and no exception; then upgrade and crate come from HeurShop2 too."""
 

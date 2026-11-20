@@ -113,7 +113,7 @@ with tempfile.TemporaryDirectory() as d:
     assert heur2_main.open_log(os.path.join(blocker, "x")) is None
     print("result directory OK")
 
-# 5. default heur2.exe (no --log): a whole game through a fake bridge creates no file anywhere
+# 5. default BotPlayer.exe (no --log): a whole game through a fake bridge creates no file anywhere
 with tempfile.TemporaryDirectory() as d:
     la, tmp, cwd = (os.path.join(d, n) for n in ("la", "tmp", "cwd"))
     for x in (la, tmp, cwd):
@@ -148,7 +148,7 @@ with tempfile.TemporaryDirectory() as d:
     made = [os.path.join(r_, f) for x in (la, tmp, cwd) for r_, ds, fs in os.walk(x) for f in fs + ds]
     assert not made, made
     print("no files by default OK")
-# 6. old result directories: without --log heur2.exe neither creates nor deletes anything in runs (no rotation);
+# 6. old result directories: without --log BotPlayer.exe neither creates nor deletes anything in runs (no rotation);
 # with --log it writes its own directory and removes the oldest ones so that 100 old ones stay next to its own
 with tempfile.TemporaryDirectory() as d:
     la, tmp = os.path.join(d, "la"), os.path.join(d, "tmp")

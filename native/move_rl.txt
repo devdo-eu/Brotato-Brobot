@@ -1,7 +1,7 @@
-# Weights of the heur2.exe rl policy: movement model u440, the file move_rl.mlk2 next to heur2.exe.
+# Weights of the BotPlayer.exe rl policy: movement model u440, the file move_rl.mlk2 next to BotPlayer.exe.
 # Export: python3 harness/mlkc.py export move_rl.npz move_rl.mlk2 (int8, mlk2 kernel). package_release.sh checks the mlk2 line.
 npz 76e76de61e25c8fcf7beefb2d193377009f4e90936b7c7e483581e5c5d3bfc35
 mlk2 229a262be7319b3078db14cf3f6ef25b59fd333ead903d5691ed0b7441141ac0
 # Shop of the RL CPU since v1.2.6: the S4d shop model (shop, level-ups, crates; ml/shop_s4d.txt, shop_s4d_int8.npz)
-# as shop_rl.npz next to heur2.exe. package_release.sh checks the shop line.
+# as shop_rl.npz next to BotPlayer.exe. package_release.sh checks the shop line.
 shop 1742fcc6d86e1fd2e9b64e8e2c5272f7b9e7765c732f4701705b3720e9594443

@@ -1,5 +1,5 @@
 /* C kernel of the S3 shop model: the same computation as harness/mlshop.forward (numpy float32) without numpy, for
- * heur2.exe (the RL CPU type buys with the shop model). The caller passes the dequantized weights (float32, as
+ * BotPlayer.exe (the RL CPU type buys with the shop model). The caller passes the dequantized weights (float32, as
  * mlshop.load) as one contiguous buffer in the order of mlshopc.order; the function has no global state shared with
  * the movement model in mlk2.c (same library mlk2.dll).
  * Dot products are summed in double and rounded to float once per result; bias additions, LayerNorm and softmax in

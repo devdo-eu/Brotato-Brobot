@@ -58,6 +58,12 @@ function Test-Package {
         if ($m) { $stamp = $m.Matches[0].Groups[1].Value }
     }
     if ($stamp -ne $v) { $bad += "godot/bridge.gd" }
+    # BotPlayer.exe (from v1.2.8) carries the package version in its Windows version info (build_heur2.sh BP_VERSION)
+    $bp = Join-Path $Dir "BotPlayer.exe"
+    if (Test-Path -LiteralPath $bp) {
+        $fv = (Get-Item -LiteralPath $bp).VersionInfo.FileVersion
+        if ($fv -ne "$v.0") { $bad += "BotPlayer.exe" }
+    }
     $mf = Join-Path $Dir "MANIFEST.sha256"
     if (Test-Path -LiteralPath $mf) {
         foreach ($line in Get-Content -LiteralPath $mf) {

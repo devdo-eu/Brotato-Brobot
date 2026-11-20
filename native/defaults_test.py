@@ -1,4 +1,4 @@
-"""heur2.exe agreement with the reference series: run.py arguments from heur2_main.DEFAULTS (after --policy) against the series
+"""BotPlayer.exe agreement with the reference series: run.py arguments from heur2_main.DEFAULTS (after --policy) against the series
 arguments in the container (coop2_det2_hlp and coop4_det2_hlp on eb6a391). run.py fields that change the decisions of the
 movement or shop policy must be equal; harness and bridge fields (the native game takes them from the menu and the game) are in the
 HARNESS list. A series --move-set entry matches when the native policy already has that value by default.

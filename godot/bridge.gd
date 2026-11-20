@@ -48,7 +48,7 @@ var quit_frame := 0
 # selection screen in co-op every free slot gets the buttons "+ CPU heur2", "+ CPU heur3" and "+ CPU helper", a CPU slot gets a "Remove" button (mouse
 # and player 0's focus emulator, i.e. pad and keyboard like the rest of the menu; F9 adds a helper). Each CPU plays on its own
 # virtual device from CPU_DEVS (outside pads 0–7 and debug devices 8–11, so humans can join freely), with its
-# own heur2.exe --policy <variant> on port --bridge-port + (device − 12). The CPU character is Well Rounded, the weapon is
+# own BotPlayer.exe --policy <variant> on port --bridge-port + (device − 12). The CPU character is Well Rounded, the weapon is
 # chosen by the policy ("start" message), the rest (difficulty, zone) by the human in the menu. The state of each CPU (BOT_VARS) lives
 # in bots and is loaded into the script fields for the duration of its step (_bot_load / _bot_store), so the rest of the bridge works on
 # a single player B as before. Without the flag B = 0 and the bridge works as before.
@@ -86,7 +86,7 @@ var shop_fail := 0
 # (in co-op one bridge serves several CPU players)
 var meca_pending := {}
 const SHOP_FAIL_MAX := 3
-# heur2.exe after "end": [pid, kill time] (_heur2_release)
+# BotPlayer.exe after "end": [pid, kill time] (_heur2_release)
 var heur2_reap := []
 # --bridge-cpu-test-abort: wave 2 frames in main and a marker of the abort having been performed
 var test_main_frames := 0
@@ -130,7 +130,7 @@ var test_lost_ms := 0
 var test_kill_resumed := false
 var meta_sent := false
 var ask_us := []
-# heur2.exe next to the game (--bridge-heur2=path, "none" to not launch): the bridge launches it when a CPU joins, connects
+# BotPlayer.exe next to the game (--bridge-heur2=path, "none" to not launch): the bridge launches it when a CPU joins, connects
 # to it without blocking the menu and closes it after the game ends (with a margin for writing the result) and when the game exits.
 const HEUR2_WAIT_MS := 60000  # first onefile start on the host 26.9 s (Defender, unpacking), later ones about 1.2 s
 var heur2_pid := 0
@@ -139,11 +139,11 @@ var heur2_kill_at := 0
 var cpu_connecting := false
 var cpu_retry_at := 0
 var holes_n := 0  # number of Jungle holes in the last state (logged on change)
-var run_starts := 0  # failed heur2.exe starts in a row during a run (after losing the harness)
+var run_starts := 0  # failed BotPlayer.exe starts in a row during a run (after losing the harness)
 # Native game (report from the v1.2.1 zip: another program listened on a CPU port, the bridge connected to it and
-# waited for a reply without a limit, the game stood still): a CPU connects only to its own heur2.exe, started on a port
+# waited for a reply without a limit, the game stood still): a CPU connects only to its own BotPlayer.exe, started on a port
 # checked with TCP_Server, and the connection becomes tcp only after a handshake (hello with a nonce, a reply with app,
-# nonce and the token given to heur2.exe in --hello-token) on a separate bot socket (hs); replies are read with the
+# nonce and the token given to BotPlayer.exe in --hello-token) on a separate bot socket (hs); replies are read with the
 # RECV_MS limit. The handshake state lives only in the bot dictionary (bots[cur]), without _bot_load/_bot_store.
 # join window after a CPU that completed all picks: end time of the window (ms) or 0
 const CPU_JOIN_GRACE_MS := 3000
@@ -152,7 +152,7 @@ var test_retries := 0  # --bridge-cpu-test-retry: how many wave replay windows t
 # Containers and series (--bridge-heur2=none or without --bridge-cpu) are unchanged.
 var h2_native := false
 const HELLO_MS := 3000  # reply to hello after connecting
-const RECV_MS := 10000  # heur2 reply to a game message; longer: connection lost, the CPU stands, a new heur2.exe
+const RECV_MS := 10000  # heur2 reply to a game message; longer: connection lost, the CPU stands, a new BotPlayer.exe
 const H2_TRIES := 4  # starts on the next ports in one attempt (wrong reply, exe ended before connecting)
 # Start retries in a run without a limit: the first CPU_RUN_STARTS attempts every 1 s, then every CPU_RETRY_SLOW_MS.
 const CPU_RUN_STARTS := 3
@@ -455,7 +455,7 @@ func _prof_flush(w: int) -> void:
 
 # --bridge-cpu-test-h2kill=wave|shop|upgrade (robustness test, release_smoke.sh option kill=...): the first CPU once per
 # process prints a marker at 10 s of wave 1, in the shop after wave 1 or on the first upgrade screen, and the smoke test then kills
-# its heur2.exe. In the shop and upgrade the CPU holds the query for 2 s so that it hits an already dead process.
+# its BotPlayer.exe. In the shop and upgrade the CPU holds the query for 2 s so that it hits an already dead process.
 func _test_h2kill(at: String) -> bool:
 	if not cpu_test or cur != 0 or _arg("cpu-test-h2kill", "") != at or not _cpu_active():
 		return false
@@ -701,7 +701,7 @@ func _cpu_say(text: String, user_pl := "", user_en := "") -> void:
 		print("BRIDGE cpu note dev=", dev, " ", _tr(cpu_notes[dev]["pl"], cpu_notes[dev]["en"]))
 
 
-# Failed heur2.exe start during a run: the bridge retries by itself (no limit), and the shop and upgrade are confirmed by the CPU itself after
+# Failed BotPlayer.exe start during a run: the bridge retries by itself (no limit), and the shop and upgrade are confirmed by the CPU itself after
 # CPU_AUTO_MS, so the message does not tell the player to add the CPU again.
 func _cpu_say_retry(text: String) -> void:
 	_cpu_say(text + ", retrying start", "nie wystartował, ponawiam; sklep i awans wybiera sam",
@@ -730,7 +730,7 @@ func _cpu_notes_text() -> String:
 	return PoolStringArray(lines).join("\n")
 
 
-# The harness vanished during the game: the CPU stands still, and after 1 s the bridge connects it to a new heur2.exe; the run is counted from scratch (meta at the
+# The harness vanished during the game: the CPU stands still, and after 1 s the bridge connects it to a new BotPlayer.exe; the run is counted from scratch (meta at the
 # start of the next wave in _in_main, waves from zero).
 func _cpu_lost(text: String) -> void:
 	_q_set(false)
@@ -753,7 +753,7 @@ func _cpu_lost(text: String) -> void:
 	waves = []
 	frame = 0
 	wave_stats = {}
-	# first attempt of the new heur2.exe immediately (resume 3.4–3.8 s under Wine with a 1 s wait, test limit 3 s)
+	# first attempt of the new BotPlayer.exe immediately (resume 3.4–3.8 s under Wine with a 1 s wait, test limit 3 s)
 	cpu_retry_at = OS.get_ticks_msec()
 
 
@@ -1119,7 +1119,7 @@ func _input(event: InputEvent) -> void:
 
 
 # Joining a CPU with variant v: a player on a free device from CPU_DEVS right away (slot taken, character chosen), then the
-# harness: already listening (Docker) or heur2.exe and connecting in the background (_cpu_poll_connect).
+# harness: already listening (Docker) or BotPlayer.exe and connecting in the background (_cpu_poll_connect).
 func _cpu_join(v: String) -> void:
 	if not _in_char_selection():
 		return
@@ -1177,7 +1177,7 @@ func _cpu_select_char(cs, i: int) -> void:
 	cs._set_selected_element(i)
 
 
-# Removing CPU no. k: harness and heur2.exe closed, the player leaves CoopService. During a run (exit to the main
+# Removing CPU no. k: harness and BotPlayer.exe closed, the player leaves CoopService. During a run (exit to the main
 # menu from pause) the harness first gets the end of the interrupted run (_finish with aborted), and the exe is closed after 5 s.
 # At character selection the game shifts player indices after _remove_player, and the selection arrays (_has_player_selected,
 # _player_characters in base_selection.gd and character_selection.gd clears only at 0 players): a player behind the CPU would get
@@ -1219,9 +1219,9 @@ func _cpu_remove(k: int) -> void:
 		seen_devs.append(p[0])
 
 
-# Connection to the current CPU's harness: immediately if it is already listening (Docker, test in a container), otherwise heur2.exe
+# Connection to the current CPU's harness: immediately if it is already listening (Docker, test in a container), otherwise BotPlayer.exe
 # --policy <variant> --port <port> and connecting in _cpu_poll_connect. Also after a run, when the CPU stays in the team.
-# false: no harness and no heur2.exe.
+# false: no harness and no BotPlayer.exe.
 func _cpu_connect_start() -> bool:
 	if cpu_connecting:
 		return true
@@ -1235,16 +1235,16 @@ func _cpu_connect_start() -> bool:
 		return true
 	var exe := _heur2_path()
 	if cpu_test and test_lost_ms > 0 and test_fail_left > 0 and cur == 0:
-		# robustness test: a start after the loss ends as if the heur2.exe file were missing
+		# robustness test: a start after the loss ends as if the BotPlayer.exe file were missing
 		test_fail_left -= 1
 		printerr("BRIDGE cpu test h2fail start failed dev=", dev, " left=", test_fail_left)
 		exe = ""
 	if exe == "" or not File.new().file_exists(exe):
-		_cpu_say("no heur2.exe (%s) and no harness on 127.0.0.1:%d" % [exe, port],
-			"nie wystartował, brak pliku heur2.exe obok gry", "did not start, heur2.exe is missing next to the game")
+		_cpu_say("no %s (%s) and no harness on 127.0.0.1:%d" % [CPU_EXE, exe, port],
+			"nie wystartował, brak pliku %s obok gry" % CPU_EXE, "did not start, %s is missing next to the game" % CPU_EXE)
 		return false
 	_heur2_kill()
-	# --bridge-cpu-log=1 (launcher -Log): heur2.exe writes its run log; by default it writes no files
+	# --bridge-cpu-log=1 (launcher -Log): the CPU exe writes its run log; by default it writes no files
 	var h2args := ["--policy", variant, "--port", str(port)]
 	if _arg("cpu-log", "0") == "1":
 		h2args.append("--log")
@@ -1257,18 +1257,25 @@ func _cpu_connect_start() -> bool:
 	return true
 
 
+# CPU player exe: BotPlayer.exe from v1.2.8 (heur2.exe up to v1.2.7, still found when BotPlayer.exe is missing)
+const CPU_EXE := "BotPlayer.exe"
+const CPU_EXE_OLD := "heur2.exe"
+
+
 func _heur2_path() -> String:
 	var p := _arg("heur2", "")
 	if p == "none":
 		return ""
 	if p != "":
 		return p
-	# next to the game or (mod through Mod Loader) in the mods/ directory next to the mod zip
+	# next to the game or (mod through Mod Loader) in the mods/ directory next to the mod zip; BotPlayer.exe from v1.2.8,
+	# heur2.exe from older packages when BotPlayer.exe is missing. With neither file the BotPlayer.exe path (for the message).
 	var d := OS.get_executable_path().get_base_dir()
-	for c in [d.plus_file("heur2.exe"), d.plus_file("mods").plus_file("heur2.exe")]:
-		if File.new().file_exists(c):
-			return c
-	return d.plus_file("heur2.exe")
+	for n in [CPU_EXE, CPU_EXE_OLD]:
+		for c in [d.plus_file(n), d.plus_file("mods").plus_file(n)]:
+			if File.new().file_exists(c):
+				return c
+	return d.plus_file(CPU_EXE)
 
 
 # Harness without menu (--bridge-danger=N, 0-6, default 0): danger level through the RunData API and difficulty effects
@@ -1288,7 +1295,7 @@ func _apply_danger() -> void:
 		effect.apply(0)
 
 
-# Closing a CPU's heur2.exe (removal, no reply, game exit). heur2.exe is a PyInstaller onefile: OS.kill on
+# Closing a CPU's BotPlayer.exe (removal, no reply, game exit). BotPlayer.exe is a PyInstaller onefile: OS.kill on
 # the launcher process skips cleanup of the unpacked _MEI directory in %TEMP%, and the child process ends only on its own.
 # So first the connection is dropped (heur2 ends by itself: bridge_closed, and without a connection after accept_s), and OS.kill
 # only after HEUR2_GRACE_MS and only for a process that is still running (OS.is_process_running), no kill on a pid that the
@@ -1316,7 +1323,7 @@ func _heur2_reap_add(pid: int, kill_ms: int, done: bool, poke_ms: int) -> void:
 	heur2_reap.append([pid, now + kill_ms, port, done, now + poke_ms, null])
 
 
-# After "end" heur2.exe writes the summary and exits by itself; the bridge kills it after 5 s in case it hangs (heur2_reap list,
+# After "end" BotPlayer.exe writes the summary and exits by itself; the bridge kills it after 5 s in case it hangs (heur2_reap list,
 # independent of the CPU, because the CPU may already be gone or may have started a new exe).
 func _heur2_release() -> void:
 	if heur2_pid > 0:
@@ -1375,7 +1382,7 @@ func _in_run() -> bool:
 	return phase in ["wave", "wave_end", "upgrades", "shop", "leaving_shop"]
 
 
-# Every frame while connecting to a launched heur2.exe: an attempt every 250 ms up to HEUR2_WAIT_MS. false: the limit passed at
+# Every frame while connecting to a launched BotPlayer.exe: an attempt every 250 ms up to HEUR2_WAIT_MS. false: the limit passed at
 # character selection (CPU to be removed); further in the menu the CPU stays and stands still.
 func _cpu_poll_connect() -> bool:
 	if h2_native:
@@ -1395,11 +1402,11 @@ func _cpu_poll_connect() -> bool:
 		tcp.disconnect_from_host()
 		_heur2_kill()
 		if _in_char_selection() or B < 0:
-			_cpu_say("heur2.exe is not responding on 127.0.0.1:%d (log in %%LOCALAPPDATA%%/BrotatoBotPlayer/runs)" % port,
+			_cpu_say("%s is not responding on 127.0.0.1:%d (log in %%LOCALAPPDATA%%/BrotatoBotPlayer/runs)" % [CPU_EXE, port],
 				"nie wystartował w %d s, spróbuj dodać go jeszcze raz" % (HEUR2_WAIT_MS / 1000),
 				"did not start within %d s, try adding it again" % (HEUR2_WAIT_MS / 1000))
 		else:
-			_cpu_say_retry("heur2.exe is not responding on 127.0.0.1:%d" % port)
+			_cpu_say_retry("%s is not responding on 127.0.0.1:%d" % [CPU_EXE, port])
 		return not _in_char_selection()
 	if st != StreamPeerTCP.STATUS_CONNECTING and OS.get_ticks_msec() >= cpu_retry_at:
 		_q_set(false)
@@ -1410,7 +1417,7 @@ func _cpu_poll_connect() -> bool:
 
 
 # Game exit: CPUs in the middle of a run send the end of an interrupted run, the bridge waits 1.5 s for the summary to be written, then drops
-# the connections and waits up to HEUR2_GRACE_MS for heur2.exe to end by itself, and OS.kill closes the rest.
+# the connections and waits up to HEUR2_GRACE_MS for BotPlayer.exe to end by itself, and OS.kill closes the rest.
 func _notification(what: int) -> void:
 	if coop and (what == NOTIFICATION_WM_QUIT_REQUEST or what == NOTIFICATION_PREDELETE):
 		_bot_store()
@@ -1526,7 +1533,7 @@ func _cpu_menu() -> void:
 		if cpu_test:
 			_test_coop_resume(cs)
 	if fn.ends_with("title_screen.tscn"):
-		# exit to the main menu (CoopService.clear): CPUs leave together with the humans, heur2.exe closed
+		# exit to the main menu (CoopService.clear): CPUs leave together with the humans, BotPlayer.exe closed
 		while not bots.empty():
 			_cpu_remove(0)
 		if cpu_test and cpu_frames == 10 and test_aborted and _arg("cpu-test-abort", "").begins_with("resume") 				and not test_resumed:
@@ -1583,7 +1590,7 @@ func _cpu_menu() -> void:
 				cs._on_element_pressed(pick, 0)
 
 
-# Menu step of the current CPU. false: the CPU is to be removed (heur2.exe did not come up at character selection).
+# Menu step of the current CPU. false: the CPU is to be removed (BotPlayer.exe did not come up at character selection).
 func _bot_menu(cs, new_scene: bool) -> bool:
 	if new_scene:
 		cpu_weapon_done = false
@@ -1601,7 +1608,7 @@ func _bot_menu(cs, new_scene: bool) -> bool:
 	# the in-run start counter counts only consecutive failed attempts (a restart from pause reconnects from scratch in every run)
 	if _cpu_active() or fn.ends_with("character_selection.tscn"):
 		run_starts = 0
-	# run after a restart from pause or after losing the harness: a new heur2.exe in main or the shop, an attempt every 1 s (the CPU stands still
+	# run after a restart from pause or after losing the harness: a new BotPlayer.exe in main or the shop, an attempt every 1 s (the CPU stands still
 	# until connected, meta at the start of the next wave)
 	if (fn.ends_with("main.tscn") or fn.ends_with("shop.tscn")) and B >= 0 and not meta_sent and not _cpu_active() \
 			and not cpu_connecting and phase != "ended" and OS.get_ticks_msec() >= cpu_retry_at:
@@ -1611,7 +1618,7 @@ func _bot_menu(cs, new_scene: bool) -> bool:
 		run_starts += 1
 		print("BRIDGE cpu dev=", dev, " run start ", run_starts)
 		if not _cpu_connect_start():
-			_cpu_say_retry("no heur2.exe (%s)" % _heur2_path())
+			_cpu_say_retry("no %s (%s)" % [CPU_EXE, _heur2_path()])
 	if fn.ends_with("character_selection.tscn"):
 		_ensure_actions(dev)
 		# Back from weapon selection (weapon_selection.gd _go_back): the players stay in CoopService, but the game removes the characters
@@ -1619,7 +1626,7 @@ func _bot_menu(cs, new_scene: bool) -> bool:
 		if new_scene and B >= 0:
 			_cpu_select_char(cs, B)
 			print("BRIDGE cpu dev=", dev, " char reselected slot=", B)
-		# the CPU from the previous run returns to the team behind the first human and connects at once to a new heur2.exe
+		# the CPU from the previous run returns to the team behind the first human and connects at once to a new BotPlayer.exe
 		if B < 0 and RunData.is_coop_run and not _humans().empty() \
 				and CoopService.connected_players.size() < CoopService.get_max_players():
 			_cpu_seat(cs)
@@ -1630,7 +1637,7 @@ func _bot_menu(cs, new_scene: bool) -> bool:
 				and not cpu_connecting:
 			var _ok2 := _cpu_connect_start()
 	elif fn.ends_with("weapon_selection.tscn"):
-		# weapon from the policy after connecting; without a harness (heur2.exe did not come up) the first weapon, so the menu does not stand still
+		# weapon from the policy after connecting; without a harness (BotPlayer.exe did not come up) the first weapon, so the menu does not stand still
 		if B >= 0 and not cpu_weapon_done and OS.get_ticks_msec() - cpu_scene_ms >= 83 and not cpu_connecting:
 			cpu_weapon_done = true
 			_cpu_pick_weapon(cs)
@@ -2552,7 +2559,7 @@ func _physics_real() -> void:
 
 
 # Co-op: each CPU's step in turn on its state (_bot_load). The run end screen (coop_end_run.tscn, also after the death of
-# all characters) ends each CPU's run, also without a harness (closing heur2.exe).
+# all characters) ends each CPU's run, also without a harness (closing BotPlayer.exe).
 func _coop_physics() -> void:
 	var cs = get_tree().current_scene
 	if cs == null or bots.empty():
@@ -4760,7 +4767,7 @@ func _finish(cs, died: bool, aborted: bool = false) -> void:
 		_set_move(0)
 		tcp.disconnect_from_host()
 		# the CPU stays in bots (removing it at the end screen left RunData with 2 players and the character selection lost
-		# the focus emulator); at character selection the bridge puts it back and connects it to a new heur2.exe.
+		# the focus emulator); at character selection the bridge puts it back and connects it to a new BotPlayer.exe.
 		_heur2_release()
 		B = -1
 		phase = "ended"
@@ -5342,7 +5349,7 @@ func _cpu_test_shots(cs, fn: String) -> void:
 		shot_up_n += 1
 		if shot_up_n == 8:
 			key = "5_upgrade_w%d" % RunData.current_wave
-	# resilience test: the screen 0.5 s after losing heur2.exe (the CPU message bar as seen by a human)
+	# resilience test: the screen 0.5 s after losing BotPlayer.exe (the CPU message bar as seen by a human)
 	# shop: the first frame with the CPU sign visible on the character portrait (icon in the CPU column's inventory)
 	if key == "" and fn.ends_with("shop.tscn") and _icon_mark_shown() \
 			and not shot_done.has("s25_%d_%d" % [shot_run, RunData.current_wave]):
@@ -5617,10 +5624,10 @@ func _cpu_human_first(cs) -> void:
 		printerr("BRIDGE cpu test human first players=", CoopService.connected_players)
 
 
-# Old _MEI* directories left by heur2.exe in %TEMP% (a PyInstaller onefile killed by OS.kill or on a crash does not clean up,
+# Old _MEI* directories left by BotPlayer.exe in %TEMP% (a PyInstaller onefile killed by OS.kill or on a crash does not clean up,
 # about 16 MB each). Once at game start with a CPU, Windows only. A heur2 directory is recognized by the file
 # heur2_commit.txt in the root (build_heur2.sh --add-data), other PyInstaller programs are left untouched. Before
-# deleting, a rename to _MEIdel_*: Windows refuses it when any file in the directory is open (a live heur2.exe),
+# deleting, a rename to _MEIdel_*: Windows refuses it when any file in the directory is open (a live BotPlayer.exe),
 # so the running process's directory stays.
 func _mei_cleanup() -> void:
 	if OS.get_name() != "Windows":
@@ -5871,7 +5878,7 @@ func _test_pad_steps(n: int) -> void:
 		printerr("BRIDGE cpu test pad ok=", test_pad_ok, " players=", CoopService.connected_players)
 
 
-# The current CPU's port free of a heur2.exe being closed (heur2_reap) and of other CPUs. A CPU removed while its exe
+# The current CPU's port free of a BotPlayer.exe being closed (heur2_reap) and of other CPUs. A CPU removed while its exe
 # was still unpacking and immediately added again (View after L3, pad test 8.11) got the same port: the old exe
 # occupied it later, the bridge connected to the old one, the closing control connection hit the new one, and OS.kill hit the old one's
 # bootstrap process (_MEI was left behind). Then the first free port from --bridge-port upward.
@@ -5900,7 +5907,7 @@ func _icon_mark_shown() -> bool:
 	return false
 
 
-# --- native game: own heur2.exe, a free port, handshake, reads with a limit (report from the v1.2.1 zip) ---
+# --- native game: own BotPlayer.exe, a free port, handshake, reads with a limit (report from the v1.2.1 zip) ---
 # First CPU port: --bridge-port, without it 7777 (containers, tests) or 47770 in the native game (on a user's computer
 # ASUS Armoury Crate listened on 7778; 7777 and up are common ports of games and tools).
 func _port_base() -> int:
@@ -5918,8 +5925,8 @@ func _cpu_native_start(next_port: bool) -> bool:
 		printerr("BRIDGE cpu test h2fail start failed dev=", dev, " left=", test_fail_left)
 		exe = ""
 	if exe == "" or not File.new().file_exists(exe):
-		_cpu_say("no heur2.exe (%s)" % exe,
-			"nie wystartował, brak pliku heur2.exe obok gry", "did not start, heur2.exe is missing next to the game")
+		_cpu_say("no %s (%s)" % [CPU_EXE, exe],
+			"nie wystartował, brak pliku %s obok gry" % CPU_EXE, "did not start, %s is missing next to the game" % CPU_EXE)
 		return false
 	_heur2_kill()
 	_cpu_free_port()
@@ -5931,7 +5938,7 @@ func _cpu_native_start(next_port: bool) -> bool:
 	if p != port:
 		print("BRIDGE cpu dev=", dev, " port ", port, " -> ", p)
 	port = p
-	# handshake token: heur2.exe sends it back in its reply to hello (without the game RNG)
+	# handshake token: BotPlayer.exe sends it back in its reply to hello (without the game RNG)
 	var tok := "%d_%d_%d" % [OS.get_unix_time(), OS.get_ticks_usec() % 1000000007, dev]
 	var h2args := ["--policy", variant, "--port", str(port), "--hello-token", tok, "--game-pid", str(OS.get_process_id())]
 	# --bridge-cpu-log=1 (launcher -Log): every co-op CPU writes its run log, as in _cpu_connect_start
@@ -5962,7 +5969,7 @@ func _cpu_port_probe(p0: int) -> int:
 		var p := base + posmod(p0 - base + k, 32)
 		if p in busy:
 			continue
-		# smoke test (noprobe option): no listener check, heur2.exe on a taken port, the handshake path works
+		# smoke test (noprobe option): no listener check, BotPlayer.exe on a taken port, the handshake path works
 		if cpu_test and _arg("cpu-test-noprobe", "0") == "1":
 			return p
 		var srv := TCP_Server.new()
@@ -5983,7 +5990,7 @@ func _hs_close(b: Dictionary) -> void:
 
 # Every frame while connecting: the handshake socket connects to the heur2 port (an attempt every 250 ms), sends hello
 # once connected and checks the reply without blocking (bytes already received). A good reply: the socket becomes the
-# CPU's tcp. A wrong reply, none within HELLO_MS or heur2.exe ended before connecting: the next port and a new heur2.exe
+# CPU's tcp. A wrong reply, none within HELLO_MS or BotPlayer.exe ended before connecting: the next port and a new BotPlayer.exe
 # (up to H2_TRIES).
 func _cpu_native_poll() -> bool:
 	var b: Dictionary = bots[cur]
@@ -6034,11 +6041,11 @@ func _cpu_native_poll() -> bool:
 		_hs_close(b)
 	if now - heur2_t0 > HEUR2_WAIT_MS:
 		b["h2_tries"] = 0
-		return _cpu_native_fail("heur2.exe is not responding on 127.0.0.1:%d" % port)
+		return _cpu_native_fail("%s is not responding on 127.0.0.1:%d" % [CPU_EXE, port])
 	if now >= cpu_retry_at:
 		cpu_retry_at = now + 250
 		if heur2_pid > 0 and not OS.is_process_running(heur2_pid):
-			return _cpu_native_retry("heur2.exe ended before connecting")
+			return _cpu_native_retry("%s ended before connecting" % CPU_EXE)
 		var s := StreamPeerTCP.new()
 		if s.connect_to_host("127.0.0.1", port) == OK:
 			b["hs"] = s
@@ -6066,7 +6073,7 @@ func _cpu_native_retry(why: String) -> bool:
 	print("BRIDGE cpu dev=", dev, " port ", port, ": ", why)
 	if b["h2_tries"] > H2_TRIES:
 		b["h2_tries"] = 0
-		return _cpu_native_fail("heur2.exe did not connect (%s)" % why)
+		return _cpu_native_fail("%s did not connect (%s)" % [CPU_EXE, why])
 	if not _cpu_native_start(true):
 		return not _in_char_selection()
 	return true

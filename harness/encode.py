@@ -10,7 +10,7 @@ v2 (after M1 on 120 games, top-1 plateau 0.6): enemies outside the threat radius
 as a separate category enemy_far, materials as clusters in 150 px cells from the whole map (materials_all, like the helper's target
 choice), trees, fruits and spawn markers from the *_all fields, enemy charge and shot fields (time, range, cooldown,
 shot_in, recover_left, move_target), previous direction one-hot. F 24 → 32.
-Without numpy: a list of lists, so that heur2.exe does not need it; training converts it to arrays.
+Without numpy: a list of lists, so that BotPlayer.exe does not need it; training converts it to arrays.
 """
 import math
 import zlib

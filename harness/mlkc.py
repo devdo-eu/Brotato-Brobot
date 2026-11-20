@@ -1,4 +1,4 @@
-"""ml move model through the mlk2 C kernel (native/mlk2) without numpy: for heur2.exe in the native game and RL actors.
+"""ml move model through the mlk2 C kernel (native/mlk2) without numpy: for BotPlayer.exe in the native game and RL actors.
 
 Mlkc(lib, weights): the mlk2.dll or mlk2.so library (ctypes) and weights: a .mlk2 file (npz_to_mlk2 / native/mlk2/mlk2.py
 export) or an .npz from mlmodel.save / train_rl --export (int8 quantization on load, needs numpy; this is how RL actors
@@ -39,7 +39,7 @@ RL_FILE = "move_rl.mlk2"
 
 
 def rl_weights():
-    """Weights of the rl policy: move_rl.mlk2 next to heur2.exe (directory of sys.executable in a PyInstaller package),
+    """Weights of the rl policy: move_rl.mlk2 next to BotPlayer.exe (directory of sys.executable in a PyInstaller package),
     outside the exe next to this module; MLK2_RL_WEIGHTS takes precedence. The file can be replaced without rebuilding
     the exe."""
     if os.environ.get("MLK2_RL_WEIGHTS"):
@@ -122,7 +122,7 @@ class Mlkc:
         self.lib_path, self.weights_path = lib or default_lib(), weights or default_weights()
         for f in (self.lib_path, self.weights_path):
             if not os.path.isfile(f):
-                raise FileNotFoundError(f"mlkc: missing {f} (heur2.exe without the model kernel: build_heur2.sh with "
+                raise FileNotFoundError(f"mlkc: missing {f} (BotPlayer.exe without the model kernel: build_heur2.sh with "
                                         f"ML=...; --policy rl needs move_rl.mlk2 next to the exe; outside the exe "
                                         f"MLK2_LIB and MLK2_WEIGHTS or --model)")
         self.lib = C.CDLL(self.lib_path)

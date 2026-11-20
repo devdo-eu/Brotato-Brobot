@@ -13,7 +13,7 @@ import sys
 
 import numpy as np
 
-# quantization and .mlk2 writing live in harness/mlkc.py (one source for RL actors, heur2.exe and tests)
+# quantization and .mlk2 writing live in harness/mlkc.py (one source for RL actors, BotPlayer.exe and tests)
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "harness"))
 from mlkc import export_bin, fl, int8_weights  # noqa: E402,F401
 

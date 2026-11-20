@@ -1,10 +1,10 @@
-"""heur2.exe: the heur2 harness for the native Windows game (bridge --bridge-cpu=1, CPU player in co-op).
+"""BotPlayer.exe: the heur2 harness for the native Windows game (bridge --bridge-cpu=1, CPU player in co-op).
 
 Without arguments run.py --external-game with the reference series settings (heur2br + heur2, weapon from choose_start, fog,
 camera frame, threat radius 250, puddles without cost); danger comes from meta (the human's menu choice). Command-line
 arguments go after the defaults, so they override them (e.g. --port).
 
-No files by default: without --log (and without --out) heur2.exe writes nothing (run.py --no-files, output to devnull).
+No files by default: without --log (and without --out) BotPlayer.exe writes nothing (run.py --no-files, output to devnull).
 --log writes the game result and heur2.log to %LOCALAPPDATA%\\BrotatoBotPlayer\\runs\\<time>_p<port>_<pid>
 (run_dir_name), for bug reports.
 
@@ -14,7 +14,7 @@ heur2br with targets on looters, spawners, shooters and trees (policies.HeurMove
 buys with the S3 shop model (policies.RLShop, shop_rl.npz next to the exe; without it the heur2 shop).
 
 --replay OUTPUT GAME...: movement decisions on saved states (states.jsonl.gz from --dump-states 1) on the same path
-as run.py (honest_view, threat_view, decide), one JSON line per state; for comparing heur2.exe with the harness in Docker.
+as run.py (honest_view, threat_view, decide), one JSON line per state; for comparing BotPlayer.exe with the harness in Docker.
 With --policy before --replay it computes the chosen policy.
 
 --shop-replay OUTPUT SHOP GAME...: answers of a shop policy (policies.SHOP key, e.g. rl or heur2) to the shop, upgrade
@@ -99,7 +99,7 @@ def shop_replay(out, shop_name, games):
 
 
 def run_dir_name(argv, now=None, pid=None):
-    """Result directory in runs: start second, port and pid. The bridge launches a separate heur2.exe on the port of each CPU
+    """Result directory in runs: start second, port and pid. The bridge launches a separate BotPlayer.exe on the port of each CPU
     (7777 + k); after "New run" all start at once, and with only the second in the name (until 8.11) two CPUs wrote to
     one directory (one summary lost, steps.jsonl.gz interleaved). The beginning of the name as before, it sorts
     by time."""
@@ -115,7 +115,7 @@ KEEP_AGE_S = 24 * 3600  # never deletes a directory younger than this
 
 def prune_runs(base, current, keep=KEEP_RUNS, age_s=KEEP_AGE_S, now=None):
     """Deletes the oldest result directories in base beyond keep; only names from run_dir_name (or the old ones, a bare second),
-    never current or a directory modified in the last age_s. Several heur2.exe at once (CPUs after "New run") may delete
+    never current or a directory modified in the last age_s. Several BotPlayer.exe at once (CPUs after "New run") may delete
     the same one: deletion errors are skipped. Returns the list of deleted names."""
     now = now or time.time()
     try:
