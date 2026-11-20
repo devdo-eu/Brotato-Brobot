@@ -3172,6 +3172,7 @@ class MLShop(HeurShop2):
         if not model:
             raise ValueError("--shop-policy ml needs --model <weights .npz>")
         self.mlshop, self.W = mlshop, mlshop.load(model)
+        self.model_path = model  # run.py: sha256 of the RL CPU shop weights in the summary (rl_shop_sha256)
         self._mlw, self._mln = None, collections.Counter()
 
     def shop(self, m):

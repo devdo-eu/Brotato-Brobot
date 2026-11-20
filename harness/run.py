@@ -6,6 +6,7 @@ Godot in /godot; the bridge from /app/godot is copied next to the PCK, because G
 import argparse
 import collections
 import gzip
+import hashlib
 import json
 import math
 import os
@@ -32,6 +33,9 @@ import lagpred  # noqa: E402
 import policies  # noqa: E402
 import start  # noqa: E402
 
+# sha256 of the engine binary and game pck this run plays from (prepare_game); without them a wrong binary left no
+# trace in the data. A native game (--external-game) copies no files, so None there
+GAME_SHA = {}
 GAME_BUILD = os.environ.get("BROTATO_BUILD", "26406319")  # 1.2.0.1 (Primal Dread); 23429717 is 1.1.15.4
 WORK = "/tmp/g"
 
@@ -78,8 +82,9 @@ class NullWriter:
 
 def native_call(a, errs, what, fn, default):
     """Policy decision; in a native game an exception yields a fallback answer (default) and a log entry, because without an answer
-    the CPU player would stand still until the end of the game. Series (without --external-game) unchanged: the exception propagates."""
-    if not a.external_game:
+    the CPU player would stand still until the end of the game. Series (without --external-game, also the child harnesses of a
+    co-op series with --series-child) unchanged: the exception propagates, as for player 0."""
+    if not a.external_game or a.series_child:
         return fn()
     try:
         return fn()
@@ -148,6 +153,12 @@ def prepare_game(fast_base=()):
     shutil.copy("/godot/Godot_v3.7-dev1_linux_server.64", WORK + "/godot_bin")
     os.chmod(WORK + "/godot_bin", 0o755)
     shutil.copy("/game/Brotato.pck", WORK + "/Brotato.pck")
+    for key, path in (("godot_bin", WORK + "/godot_bin"), ("pck", WORK + "/Brotato.pck")):
+        h = hashlib.sha256()
+        with open(path, "rb") as fh:
+            for chunk in iter(lambda: fh.read(1 << 20), b""):
+                h.update(chunk)
+        GAME_SHA[key] = h.hexdigest()
     shutil.copy("/app/godot/bridge.gd", WORK + "/godot/bridge.gd")
     shutil.copy("/app/godot/override.cfg", WORK + "/override.cfg")
     # Platform stub for running the game without Steam (godot/platform_local.gd, LOCAL platform, no DLC):
@@ -181,6 +192,17 @@ def latency_stats(xs):
     pick = lambda q: ys[min(len(ys) - 1, int(q * len(ys)))]
     return {"n": len(ys), "median_s": pick(0.5), "p95_s": pick(0.95), "max_s": ys[-1],
             "within_100ms": round(sum(1 for y in ys if y <= 0.1) / len(ys), 4)}
+
+
+def rl_shop_sha(shop):
+    """sha256 of the RL CPU shop weights file when RLShop plays with the model; None without weights."""
+    if getattr(shop, "use", None) != "ml":
+        return None
+    try:
+        import hashlib
+        return hashlib.sha256(open(shop.model_path, "rb").read()).hexdigest()
+    except (OSError, AttributeError, TypeError):
+        return None
 
 
 def main():
@@ -229,6 +251,9 @@ def main():
     ap.add_argument("--accept-s", type=int, default=60, help="how many seconds to wait for the game to connect")
     ap.add_argument("--step", type=int, default=6)
     ap.add_argument("--port", type=int, default=7777)
+    ap.add_argument("--series-child", action="store_true",
+                    help="harness of player 1..N-1 of a co-op series (coop_series.spawn_children): --external-game without "
+                         "the native mode (a policy exception stops the game as for player 0, no fallback answer)")
     ap.add_argument("--out", default="", help="result directory (required unless --no-files)")
     ap.add_argument("--no-files", action="store_true",
                     help="native game only: write no files at all (no result directory, steps, states, msgs, meta, summary)")
@@ -417,6 +442,12 @@ def main():
     if a.danger:
         cmd.append(f"--bridge-danger={a.danger}")
     if a.enemy_scaling:
+        try:
+            es = [float(x) for x in a.enemy_scaling.split(",")]
+        except ValueError:
+            es = []
+        if len(es) != 3 or min(es) <= 0:
+            raise SystemExit(f"--enemy-scaling: H,D,S, three numbers > 0 with a decimal point (got {a.enemy_scaling!r})")
         cmd.append(f"--bridge-enemy-scaling={a.enemy_scaling}")
     if a.endless:
         cmd.append("--bridge-endless=1")
@@ -599,7 +630,7 @@ def main():
                         with open(os.path.join(a.out, "meta.json"), "w") as f:  # incl. starting_weapons with weapon data
                             json.dump(msg, f)
                 except OSError as e:
-                    if not a.external_game:
+                    if not a.external_game or a.series_child:
                         raise
                     log_line(f"harness: writing meta.json failed: {e!r}")
                 if a.external_game:
@@ -645,6 +676,11 @@ def main():
                 if a.external_game:
                     print(f"harness: game over, wave {msg.get('wave')}, won {msg.get('won')}, aborted {bool(msg.get('aborted'))}", flush=True)
                 break
+            if typ in ("upgrade", "item_box", "shop") and not getattr(shop, "team_n", 1) and (meta or {}).get("players"):
+                # Continue from a save in the shop or at a level-up: the first decision comes before any movement, so
+                # team_n (from the movement's allies) was 0 and that shop ran without the team value, FAMILY_FOCUS and
+                # UP_RR. The player count from meta; in a normal game movement always comes first, so decisions are the same.
+                shop.team_n = int(meta["players"])
             t1 = time.perf_counter()
             if typ == "move":
                 if "allies" in msg and hasattr(shop, "team_n"):
@@ -808,6 +844,7 @@ def main():
     summary = {
         "seed": a.seed, "move_policy": a.move_policy, "shop_policy": a.shop_policy,
         "game_build": GAME_BUILD, "game_version": meta.get("version") if meta else None,
+        "game_sha256": dict(GAME_SHA) or None,
         # --coop-chars: the player's character and weapon from meta (bridge, per player); without a list as before from arguments
         "char": (meta or {}).get("char") or a.char if a.coop_chars else a.char,
         "start_weapon": ((start_rec or {}).get("choice") or (meta or {}).get("weapon") or None) if a.coop_chars
@@ -831,6 +868,10 @@ def main():
         "shop_meca": getattr(shop, "meca_log", None),
         "shop_meca_buy": getattr(shop, "meca_buys", None),
         "invalid_choices": getattr(move, "invalid", None), "decision_time_s": {k: round(v, 3) for k, v in dec_time.items()},
+        # sha256 of the RL CPU shop weights (shop_rl.npz): the review replays the shop on these weights (the pin in
+        # move_rl.txt at the exe's source commit could be older than the weights in the release package)
+        "rl_shop_sha256": rl_shop_sha(shop) if a.shop_policy == "rl" else None,
+        "shop_team_meta": True,  # team_n from meta before the first movement (shop_replay also replays the old behavior)
         "wall_s": round(time.time() - t0, 1), "godot_exit": proc.returncode if proc is not None else None,
         "death": end.get("last_hit") if end and end.get("dead") else None,
         "death_wave_frame": end["waves"][-1]["frames"] if end and end.get("dead") and end.get("waves") else None,
@@ -870,6 +911,8 @@ def main():
     if not a.no_files:
         with open(os.path.join(a.out, "summary.json"), "w") as f:
             json.dump(summary, f, indent=1)
+    if (meta or {}).get("test"):
+        summary["test"] = True  # native test run (bridge --bridge-cpu-test, meta "test"); only in a test
     print(json.dumps({k: summary[k] for k in ("seed", "move_policy", "shop_policy", "end_reason", "waves_survived",
                                                "won", "materials_total", "damage_total", "wall_s")}))
     if coop_pols:

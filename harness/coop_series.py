@@ -76,7 +76,8 @@ def spawn_children(argv, team_out, port, pols):
         d = os.path.join(team_out, f"p{k}")
         os.makedirs(d, exist_ok=True)
         cmd = [sys.executable, "-u", os.path.abspath(sys.argv[0])] + child_argv(argv) + [
-            "--external-game", "--accept-s", "120", "--port", str(port + k), "--out", d, "--move-policy", pols[k]]
+            "--external-game", "--series-child", "--accept-s", "120", "--port", str(port + k), "--out", d,
+            "--move-policy", pols[k]]
         log = open(os.path.join(d, "harness.log"), "w")
         procs.append((subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT), log, d))
     t0 = time.time()
@@ -173,6 +174,8 @@ def team_summary(team_out, pols, t0):
         "seed": p0.get("seed"), "coop": True, "coop_players": len(pols), "coop_policies": pols,
         "move_policy": "coop:" + ",".join(pols), "shop_policy": p0.get("shop_policy"),
         "game_build": p0.get("game_build"), "game_version": p0.get("game_version"), "char": p0.get("char"),
+        # sha256 of the binary and pck from the player who started the game (the others only connect and have None)
+        "game_sha256": next((s.get("game_sha256") for s in ok if s.get("game_sha256")), None),
         "danger": p0.get("danger"), "enemy_scaling": p0.get("enemy_scaling"), "dlc": p0.get("dlc"), "dlcs": p0.get("dlcs"), "zone": p0.get("zone"),
         "pool": p0.get("pool"), "endless": p0.get("endless"), "fog_honest": p0.get("fog_honest"),
         "view_honest": p0.get("view_honest"), "threat_r": p0.get("threat_r"), "fast_base": p0.get("fast_base"),
@@ -183,7 +186,8 @@ def team_summary(team_out, pols, t0):
         "waves_survived": max((s.get("waves_survived") or 0) for s in ok) if ok else None,
         "materials_total": sum(s.get("materials_total") or 0 for s in ok),
         "damage_total": sum(s.get("damage_total") or 0 for s in ok),
-        "cpu_deaths": [s.get("cpu_deaths") for s in sums if s is not None],
+        # position k = player k; a missing player summary = None (no shift of the following players' indexes)
+        "cpu_deaths": [s.get("cpu_deaths") if s is not None else None for s in sums],
         "ally_dist": {"n": len(dist), "mean": round(statistics.mean(dist), 1) if dist else None,
                       "median": round(statistics.median(dist), 1) if dist else None,
                       f"lt{NEAR}": round(sum(x < NEAR for x in dist) / len(dist), 3) if dist else None},

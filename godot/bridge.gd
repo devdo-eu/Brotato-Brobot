@@ -141,6 +141,10 @@ var run_starts := 0  # failed heur2.exe starts in a row during a run (after losi
 # checked with TCP_Server, and the connection becomes tcp only after a handshake (hello with a nonce, a reply with app,
 # nonce and the token given to heur2.exe in --hello-token) on a separate bot socket (hs); replies are read with the
 # RECV_MS limit. The handshake state lives only in the bot dictionary (bots[cur]), without _bot_load/_bot_store.
+# join window after a CPU that completed all picks: end time of the window (ms) or 0
+const CPU_JOIN_GRACE_MS := 3000
+var join_grace_until := 0
+var test_retries := 0  # --bridge-cpu-test-retry: how many wave replay windows the stand-in humans closed with Retry
 # Containers and series (--bridge-heur2=none or without --bridge-cpu) are unchanged.
 var h2_native := false
 const HELLO_MS := 3000  # reply to hello after connecting
@@ -733,6 +737,10 @@ func _cpu_lost(text: String) -> void:
 	_set_move(0)
 	_cpu_say(text, "stracił połączenie i stoi, łączę ponownie", "lost connection and stands still, reconnecting")
 	_heur2_release()
+	# the death wave is game state, not harness state: during a run it stays, so a new harness for a dead CPU gets dead
+	# true (without this wave_stats.skip blocked setting it again and _finish reported dead false); phase change below
+	if not _in_run():
+		dead_wave = 0
 	# end of wave and the upgrade screen stay in their own phase: "menu" moved the CPU back to the wave phase on the upgrade screen (movement queries
 	# during a wave scene being cleaned up, the game crashed under Wine in 2 of 3 robustness tests); meta goes at the wave start
 	if phase != "wave_end" and phase != "upgrades":
@@ -740,7 +748,6 @@ func _cpu_lost(text: String) -> void:
 	meta_sent = false
 	waves = []
 	frame = 0
-	dead_wave = 0
 	wave_stats = {}
 	# first attempt of the new heur2.exe immediately (resume 3.4–3.8 s under Wine with a 1 s wait, test limit 3 s)
 	cpu_retry_at = OS.get_ticks_msec()
@@ -795,7 +802,7 @@ func _cpu_slot_ui(cs) -> void:
 			var st := "connecting"
 			if not b["cpu_connecting"]:
 				st = "ready" if b["tcp"].get_status() == StreamPeerTCP.STATUS_CONNECTED else "no heur2"
-			pb.get_node("Info").text = "CPU %s (%s)" % [b["variant"], st] if _arg("cpu-variants", "0") == "1" else "CPU %d %s" % [k + 1, _cpu_label(b["variant"])]
+			pb.get_node("Info").text = "CPU %s (%s)" % [b["variant"], st] if _arg("cpu-variants", "0") == "1" else "CPU %d %s" % [_cpu_no(k) + 1, _cpu_label(b["variant"])]
 			pb.get_node("Info").add_color_override("font_color", _cpu_color(k))
 	# player 0's focus on a CPU button that has just disappeared (slot taken or freed): onto a player 0 character grid element
 	# (their current character or the first element), because focus on another CPU button made Enter add a CPU
@@ -1126,6 +1133,16 @@ func _cpu_join(v: String) -> void:
 	_bot_load(bots.size() - 1)
 	var cs = get_tree().current_scene
 	_cpu_seat(cs)
+	# a CPU confirms at once; when it completes all picks, the game starts the 0.8 s start timer and stops listening for
+	# joins (base_selection._set_selected_element), so a human could not join after F9. The bridge stops the timer,
+	# listens for joins for CPU_JOIN_GRACE_MS, then starts like the game if everyone is still confirmed (_cpu_join_grace)
+	if "_selections_completed_timer" in cs and not cs._selections_completed_timer.is_stopped():
+		cs._selections_completed_timer.stop()
+		CoopService.listening_for_inputs = true
+		join_grace_until = OS.get_ticks_msec() + CPU_JOIN_GRACE_MS
+		print("BRIDGE cpu join grace ", CPU_JOIN_GRACE_MS, " ms players=", CoopService.connected_players)
+		if cpu_test:
+			printerr("BRIDGE cpu test join grace frame=", cpu_frames)
 	var ok := _cpu_connect_start()
 	_bot_store()
 	if not ok:
@@ -1522,10 +1539,13 @@ func _cpu_menu() -> void:
 	elif fn.ends_with("character_selection.tscn"):
 		if RunData.is_coop_run:
 			if cpu_frames == 0:
+				join_grace_until = 0
 				seen_devs = []
 				for p in CoopService.connected_players:
 					seen_devs.append(p[0])
 			_cpu_seen_players(cs)
+			_cpu_human_first(cs)
+			_cpu_join_grace(cs)
 			_cpu_slot_ui(cs)
 		if cpu_test:
 			_test_char_selection(cs)
@@ -1539,6 +1559,11 @@ func _cpu_menu() -> void:
 				cs._set_selected_element(h)
 	elif fn.ends_with("difficulty_selection.tscn"):
 		if cpu_test and cpu_frames == 10:
+			# the difficulty screen has one FocusEmulator1 on player 0's device; when player 0 is a CPU the human has no
+			# input (the test picks the difficulty by a call, so only the device is logged)
+			var fe0 = cs.get_node_or_null("FocusEmulator1")
+			var d0 = fe0._device if fe0 != null and "_device" in fe0 else -1
+			printerr("BRIDGE cpu test difficulty focus device=", d0, " cpu=", _bot_of_dev(d0) >= 0, " players=", CoopService.connected_players)
 			# the requested difficulty if the profile has it unlocked
 			var want := int(_arg("danger", "0"))
 			var els := []
@@ -1635,6 +1660,10 @@ func _test_char_selection(cs) -> void:
 	var late := _arg("cpu-test-late-human", "0") == "1"
 	for j in humans.size():
 		var jf := 20 + 4 * ncpu - 2 if late and j == 1 else 10 + 2 * j
+		# --bridge-cpu-test-join-after=1: the CPUs join after the humans confirmed (frame 90, like F9), a late human in
+		# frame 120, that is inside the join window
+		if late and j == 1 and _arg("cpu-test-join-after", "0") == "1":
+			jf = 120
 		if cpu_frames == jf and not CoopService.is_device_assigned(humans[j]):
 			_ensure_actions(humans[j])
 			CoopService._add_player(humans[j], CoopService.PlayerType.GAMEPAD_XBOX if pad and j == 0
@@ -1658,6 +1687,12 @@ func _test_char_selection(cs) -> void:
 		printerr("BRIDGE cpu test players=", CoopService.connected_players, " bots=", bots.size(), " chars=", chs)
 	# --bridge-cpu-test-human-leave=1: in frame 75 the second human (debug 8) leaves as with a disconnected pad
 	# (coop_service._on_Input_joy_connection_changed: remove and connected_players_updated), the CPUs behind it change index
+	# --bridge-cpu-test-human-leave=first: in frame 50 the first human (slot 0) leaves, e.g. with [H, CPU, H] and
+	# --bridge-cpu-test-late-human=1 a CPU becomes player 0
+	if _arg("cpu-test-human-leave", "0") == "first" and cpu_frames == 50 and not CoopService.connected_players.empty() 			and _bot_of_dev(CoopService.connected_players[0][0]) < 0:
+		CoopService.connected_players.remove(0)
+		CoopService.emit_signal("connected_players_updated", CoopService.connected_players)
+		printerr("BRIDGE cpu test first human left players=", CoopService.connected_players)
 	if _arg("cpu-test-human-leave", "0") == "1" and cpu_frames == 75:
 		for pi in CoopService.connected_players.size():
 			if CoopService.connected_players[pi][0] == CoopService.FIRST_DEBUG_DEVICE_ID:
@@ -1678,7 +1713,16 @@ func _test_char_selection(cs) -> void:
 	if pad:
 		_test_pad_steps(cpus.size())
 		return
-	var f := 20
+	var f := 90 if _arg("cpu-test-join-after", "0") == "1" else 20
+	# humans without a pick after the join window (a late human) pick in frame 330
+	if _arg("cpu-test-join-after", "0") == "1" and cpu_frames == 330:
+		for h in _humans():
+			if not cs._has_player_selected[h]:
+				for c in ItemService.characters:
+					if c.my_id == CPU_CHAR:
+						cs._player_characters[h] = c
+				cs._set_selected_element(h)
+				printerr("BRIDGE cpu test late select player=", h)
 	for v in cpus:
 		if cpu_frames == f:
 			_cpu_join(v)
@@ -1690,10 +1734,12 @@ func _test_char_selection(cs) -> void:
 			printerr("BRIDGE cpu test remove dev=", d2, " players=", CoopService.connected_players)
 			_cpu_remove(_bot_of_dev(d2))
 			_test_sel(cs, "after-remove")
+			_test_cpu_labels(cs, "after-remove")
 		elif cpu_frames == f + 180:
 			_cpu_join(cpus[1])
 			printerr("BRIDGE cpu test rejoin players=", CoopService.connected_players)
 			_test_sel(cs, "after-rejoin")
+			_test_cpu_labels(cs, "after-rejoin")
 
 
 # CPU weapons from the shop policy (choose_start, like --bridge-ask-weapon): as many "start" queries as the game requires picks
@@ -2257,6 +2303,11 @@ func _start_coop_run() -> void:
 	RunData.init_bosses_spawn()
 	if _arg("boss", "") != "":
 		RunData.bosses_spawn = [_arg("boss", "")]
+	# --bridge-start-wave=N in co-op as in _start_run (run.py passed the flag, but co-op ignored it and played from
+	# wave 1): main.gd takes the wave data from RunData.current_wave, characters with their starting stats
+	var start_wave := int(_arg("start-wave", "1"))
+	if start_wave > 1:
+		RunData.current_wave = start_wave
 	_apply_enemy_scaling()
 	ProgressData.load_status = LoadStatus.SAVE_OK
 	_mute()
@@ -2273,6 +2324,8 @@ func _start_coop_run() -> void:
 # and difficulty effects (everything already in the state). Scene change from the physics step with --bridge-wave-seed as in _start_run.
 func _coop_resume_run(state: Dictionary, s: int, pols: Array) -> void:
 	RunData.resume_from_state(state)
+	if _arg("enemy-scaling", "") != "":
+		_apply_enemy_scaling()
 	for k in bots.size():
 		_bot_load(k)
 		var ws = RunData.get_player_weapons(k)
@@ -2403,6 +2456,8 @@ func _resume(path: String) -> bool:
 	RunData.reset()
 	RunData.set_player_count(1)
 	RunData.resume_from_state(state)
+	if _arg("enemy-scaling", "") != "":
+		_apply_enemy_scaling()
 	var ws = RunData.get_player_weapons(B)
 	weapon_id = ws[0].my_id if ws.size() > 0 else "-"
 	return true
@@ -2693,16 +2748,44 @@ func _test_sel(cs, tag: String) -> void:
 		" chars=", chars)
 
 
+# --bridge-cpu-test: "CPU n" labels in the character selection panels with the slot's device (a stable number per
+# device)
+func _test_cpu_labels(cs, tag: String) -> void:
+	_cpu_slot_ui(cs)
+	var r := []
+	var panels: Array = cs._get_panels()
+	for i in CoopService.connected_players.size():
+		var d: int = CoopService.connected_players[i][0]
+		if _bot_of_dev(d) >= 0:
+			var info = panels[i].get_node_or_null("B6Cpu/Info")
+			r.append([d, info.text if info != null else "?"])
+	printerr("BRIDGE cpu test labels ", tag, " ", r)
+
+
 # --bridge-cpu-test: humans take the first upgrade and every crate, in the shop Go right away (no purchases).
 func _test_humans(cs, fn: String, shop: bool) -> void:
 	if shop:
+		# --bridge-cpu-test-endless=1: human 0 turns on Endless in the shop before wave 20
+		# (coop_shop_player_container.gd: the switch only for player 0), like a player who keeps going after a win
+		if _arg("cpu-test-endless", "0") == "1" and RunData.is_coop_run and 0 in _humans() and not RunData.is_endless_run:
+			var pc = cs._get_coop_player_container(0) if cs.has_method("_get_coop_player_container") else null
+			if pc != null and pc._endless_button.visible:
+				pc._endless_button.pressed = true
+				printerr("BRIDGE cpu test endless on wave=", RunData.current_wave, " endless=", RunData.is_endless_run)
 		for h in _humans():
 			if not cs._player_pressed_go_button[h]:
 				cs._on_GoButton_pressed(h)
 	elif fn.ends_with("main.tscn") and "_coop_upgrades_ui" in cs:
 		# death of all players: the game waits in the wave replay window (retry_wave.gd) for a human's choice; the stand-in
 		# humans end the run like "End run"/OK (without this the test stood at the death wave, bug hunt c7 8.11)
-		if "_retry_wave" in cs and cs._retry_wave.visible and not cs._retry_wave.cancel_button_pressed:
+		if "_retry_wave" in cs and cs._retry_wave.visible and not cs._retry_wave.cancel_button_pressed \
+				and not cs._retry_wave.confirm_button_pressed:
+			# --bridge-cpu-test-retry=N: the first N replay windows are Retry (the wave again with the CPUs)
+			if test_retries < int(_arg("cpu-test-retry", "0")):
+				test_retries += 1
+				printerr("BRIDGE cpu test retry window wave=", RunData.current_wave, ": retry ", test_retries)
+				cs._retry_wave._on_ConfirmButton_pressed()
+				return
 			printerr("BRIDGE cpu test retry window wave=", RunData.current_wave, ": end run")
 			cs._retry_wave._on_CancelButton_pressed()
 			return
@@ -2715,14 +2798,19 @@ func _test_humans(cs, fn: String, shop: bool) -> void:
 func _cpu_meta() -> void:
 	meta_sent = true
 	# co-op series: seed, character, pool and boss from arguments as in the solo run's meta
-	var r := _ask({"type": "meta", "seed": int(_arg("seed", "1")) if series else 0,
+	var m := {"type": "meta", "seed": int(_arg("seed", "1")) if series else 0,
 		"char": _coop_char(B) if series else _cpu_char(), "weapon": weapon_id, "weapons": _weapon_ids(B),
 		"zone": RunData.current_zone, "dlcs": RunData.enabled_dlcs, "danger": RunData.current_difficulty,
 		"physics_fps": Engine.iterations_per_second, "step": step, "version": ProgressData.VERSION,
 		"start_wave": RunData.current_wave, "boss": _arg("boss", "") if series else "", "resume": "",
 		"pool": "save", "starting_weapons": [],
 		"events": _events(), "coop": true, "series": series, "players": RunData.get_player_count(),
-		"cpu_index": B, "variant": variant, "device": dev})
+		"cpu_index": B, "variant": variant, "device": dev}
+	# native test run (--bridge-cpu-test): test runs were mixed with games in the analytics; the key only in a test,
+	# so the meta of series and games is unchanged
+	if cpu_test:
+		m["test"] = true
+	var r := _ask(m)
 	print("BRIDGE cpu meta dev=", dev, " variant=", variant, " ack=", r)
 	var wl := []
 	for w in RunData.get_player_weapons(B):
@@ -2783,6 +2871,14 @@ func _in_main(cs) -> void:
 			# ticked yet. A counter from the game clock gives the same decision grid as in the full game (there it comes out 0).
 			var wt: Timer = cs._wave_timer
 			wave_frame = int(round((wt.wait_time - wt.time_left) * Engine.iterations_per_second)) - 1
+		var mid := false
+		if coop and not wave_seed and not cs._wave_timer.is_stopped() \
+				and cs._wave_timer.wait_time - cs._wave_timer.time_left > 1.0:
+			# harness reconnect in the middle of a wave (_cpu_lost): the counter from the wave clock, the wave entry is
+			# partial; at a normal wave start the clock is under 1 s and the counter stays 0
+			var wt2: Timer = cs._wave_timer
+			wave_frame = int(round((wt2.wait_time - wt2.time_left) * Engine.iterations_per_second))
+			mid = true
 		want_dir = 0
 		if coop and bots.size() > 1 and not no_shared:
 			# the dictionary may have been shared with another CPU (_store_pos): a new empty one instead of clear
@@ -2795,6 +2891,8 @@ func _in_main(cs) -> void:
 		last_gold = RunData.get_player_gold(B)
 		wave_stats = {"wave": RunData.current_wave, "damage_taken": 0, "healed": 0, "materials": 0, "frames": 0, "hp_start": last_hp,
 			"dodged": 0}
+		if mid:
+			wave_stats["partial"] = true
 		hits_by_source = {}
 		wave_stats["damage_by_source"] = hits_by_source
 		# --bridge-save-wave=N: only wave N; serializing the state changes allocations and the further course of the game, so
@@ -2836,6 +2934,15 @@ func _in_main(cs) -> void:
 			if not wave_stats.get("skip", false):
 				waves.append(wave_stats.duplicate())
 			phase = "wave_end"
+			# --bridge-cpu-test-full-inv=1: after wave 1 the CPU gets copies of its first weapon up to full slots
+			# (weapon_slot), so the shop, combining and level-ups from wave 2 run with a full inventory
+			if cpu_test and _arg("cpu-test-full-inv", "0") == "1" and RunData.current_wave == 1:
+				var ws: Array = RunData.get_player_weapons(B)
+				var slots := int(RunData.get_player_effects(B)[Keys.weapon_slot_hash])
+				while not ws.empty() and ws.size() < slots:
+					var _nw = RunData.add_weapon(ws[0], B)
+					ws = RunData.get_player_weapons(B)
+				printerr("BRIDGE cpu test full inv dev=", dev, " weapons=", ws.size(), " slots=", slots)
 		else:
 			if wave_frame == 600 and RunData.current_wave == 1:
 				var _k := _test_h2kill("wave")
@@ -2957,9 +3064,14 @@ func _trace(cs, player) -> void:
 		if n.visible:
 			pr.append([n.global_position.x, n.global_position.y])
 	pr.sort()
-	trace.store_line(to_json({"f": frame, "p": [player.global_position.x, player.global_position.y],
+	var trc := {"f": frame, "p": [player.global_position.x, player.global_position.y],
 		"hp": player.current_stats.health, "gold": RunData.get_player_gold(B), "urng": Utils._rng.state,
-		"en": en, "mat": mats, "pp": pr, "keys": pressed}))
+		"en": en, "mat": mats, "pp": pr, "keys": pressed}
+	if coop:
+		# co-op: all CPUs in one file, the player by device and index (solo unchanged)
+		trc["dev"] = dev
+		trc["pi"] = B
+	trace.store_line(to_json(trc))
 
 
 func _track(cs, player) -> void:
@@ -3113,6 +3225,10 @@ func _log_hit(player, src: String, value, is_dodge: bool, hb) -> void:
 	var rec := {"f": frame, "wave": RunData.current_wave, "wf": wave_frame, "src": src, "value": value, "dodge": is_dodge,
 		"player": _r(player.global_position) if player else null,
 		"hurt": _shape_info(player.get_node_or_null("Hurtbox/Collision")) if player else {}}
+	if coop:
+		# co-op: hits of all CPUs in one file, the player by device and index (solo unchanged)
+		rec["dev"] = dev
+		rec["pi"] = B
 	if hb != null and is_instance_valid(hb):
 		var shapes := []
 		for c in hb.get_children():
@@ -4869,8 +4985,15 @@ class MatrixFx extends Node2D:
 							draw_rect(Rect2(c[0] - 1.5 * PX + rx * PX, y + ry * PX, PX, PX), col)
 
 
+# CPU number (from 0) from the device (CPU_DEVS), stable when another CPU is removed; the "CPU n" label and the marker
+# color follow the device (after removing a CPU from the middle the later CPUs changed number and color). k: index in bots.
+func _cpu_no(k: int) -> int:
+	var i := CPU_DEVS.find(bots[k]["dev"]) if k >= 0 and k < bots.size() else -1
+	return i if i >= 0 else k
+
+
 func _cpu_color(k: int) -> Color:
-	return CPU_COLORS[k % CPU_COLORS.size()]
+	return CPU_COLORS[_cpu_no(k) % CPU_COLORS.size()]
 
 
 # Rectangle of the texture's opaque pixels relative to its center (cached by resource path).
@@ -5125,7 +5248,7 @@ func _cpu_side_panels(cs, fn: String) -> void:
 		if "item_popup" in c and c.item_popup != null and c.item_popup.visible:
 			c.item_popup.hide()
 		if "_coop_player_label" in c and c._coop_player_label != null:
-			c._coop_player_label.text = "CPU %d" % (k + 1)
+			c._coop_player_label.text = "CPU %d" % (_cpu_no(k) + 1)
 			c._coop_player_label.add_color_override("font_color", _cpu_color(k))
 
 
@@ -5427,7 +5550,9 @@ func _cpu_seen_players(cs) -> void:
 		var idx := 0
 		while idx < now.size() and now[idx] == seen_devs[idx]:
 			idx += 1
-		for i in range(idx, now.size()):
+		# up to the player count before leaving: the former last slot too (the selection arrays have UI_MAX_PLAYER_COUNT
+		# fields, the game clears them only at 0 players), otherwise a new player in that slot gets another's confirmed pick
+		for i in range(idx, seen_devs.size()):
 			cs._clear_selected_element(i)
 		for b in bots:
 			var j := _dev_index(b["dev"])
@@ -5437,6 +5562,55 @@ func _cpu_seen_players(cs) -> void:
 		_cpu_slot_ui(cs)
 		print("BRIDGE cpu player left via game slot=", idx, " players=", CoopService.connected_players)
 	seen_devs = now
+
+
+# End of the join window after a CPU (_cpu_join): start as in the game (listening off, 0.8 s timer) when all players
+# are still confirmed and there is more than 1; a new human or an undone pick leaves the start to the game (their confirm).
+func _cpu_join_grace(cs) -> void:
+	if join_grace_until == 0 or OS.get_ticks_msec() < join_grace_until:
+		return
+	join_grace_until = 0
+	var n := RunData.get_player_count()
+	for i in n:
+		if not cs._has_player_selected[i]:
+			print("BRIDGE cpu join grace end: player ", i, " without a pick")
+			if cpu_test:
+				printerr("BRIDGE cpu test join grace end frame=", cpu_frames, " wait player=", i)
+			return
+	if n > 1 and cs._selections_completed_timer.is_stopped():
+		CoopService.listening_for_inputs = false
+		cs._selections_completed_timer.start()
+		if cpu_test:
+			printerr("BRIDGE cpu test join grace end frame=", cpu_frames, " start players=", n)
+
+
+# A human is always player 0: screens with one focus emulator (difficulty, end of run) listen only to player 0's
+# device, and in co-op the mouse and ui_cancel do not work there, so with a CPU in slot 0 (e.g. [H, CPU, H] and the
+# first human leaves) the human was stuck on the difficulty screen. The bridge takes out the CPUs in front of the
+# first human and adds them again at the end (same variants, like removing and re-adding them with the button).
+func _cpu_human_first(cs) -> void:
+	var cp: Array = CoopService.connected_players
+	var hs := _humans()
+	# --bridge-cpu-human-first=0: no reordering (negative control of the test)
+	if cp.empty() or hs.empty() or _bot_of_dev(cp[0][0]) < 0 or _arg("cpu-human-first", "1") == "0":
+		return
+	var devs := []
+	for i in hs[0]:
+		devs.append(cp[i][0])
+	var vs := []
+	for d in devs:
+		var k := _bot_of_dev(d)
+		if k >= 0:
+			vs.append(bots[k]["variant"])
+			_cpu_remove(k)
+	for v in vs:
+		_cpu_join(v)
+	seen_devs = []
+	for p in CoopService.connected_players:
+		seen_devs.append(p[0])
+	print("BRIDGE cpu human first: CPU ", vs, " to the end, players=", CoopService.connected_players)
+	if cpu_test:
+		printerr("BRIDGE cpu test human first players=", CoopService.connected_players)
 
 
 # Old _MEI* directories left by heur2.exe in %TEMP% (a PyInstaller onefile killed by OS.kill or on a crash does not clean up,
@@ -5505,7 +5679,7 @@ func _cpu_end_tag(c, hint, k: int) -> void:
 		var ref = _first_label(hint)
 		if ref != null:
 			tag.add_font_override("font", ref.get_font("font"))
-	tag.text = "CPU %d" % (k + 1)
+	tag.text = "CPU %d" % (_cpu_no(k) + 1)
 	tag.add_color_override("font_color", _cpu_color(k))
 	tag.rect_global_position = hint.rect_global_position
 	tag.rect_size = hint.rect_size
@@ -5949,10 +6123,19 @@ func _recv_native(msg: Dictionary) -> Dictionary:
 # RunData.reset copies to current_run_accessibility_settings (run_data.gd:779). Speed also scales charges and
 # projectiles. Without the argument the game's settings stay (1.0 in a container); the native game from the menu does
 # not use this path.
+# A bad value (not 3 values, a non-number or <= 0) ends the game with code 7 instead of a silent run on the game's
+# settings. With --bridge-resume it is also called after resume_from_state, which overwrites the scaling from the state.
 func _apply_enemy_scaling() -> void:
 	var es := _arg("enemy-scaling", "")
 	if es != "":
 		var v := es.split(",")
+		var ok := v.size() == 3
+		for x in v:
+			ok = ok and x.is_valid_float() and float(x) > 0.0
+		if not ok:
+			printerr("BRIDGE enemy_scaling: bad argument ", es, " (H,D,S, three numbers > 0)")
+			get_tree().quit(7)
+			return
 		ProgressData.settings.enemy_scaling = {"health": float(v[0]), "damage": float(v[1]), "speed": float(v[2])}
 		printerr("BRIDGE enemy_scaling=", ProgressData.settings.enemy_scaling)
 	RunData.current_run_accessibility_settings = ProgressData.settings.enemy_scaling.duplicate()
