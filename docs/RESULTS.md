@@ -121,8 +121,23 @@ there. The Helper CPU keeps `heur2` everywhere.
 S4 was trained from S3 by behaviour cloning on `heur2` shop, level-up and crate decisions, with a higher weight on
 level-ups whose offer could be rerolled. S4d continued S4 with a DAgger step on the RL CPU's own games (437 player
 recordings, 50 206 shop and 10 057 level-up states, 4 epochs). On held-out level-ups S4d matched the teacher's pick in
-85.7% (S4 82.0%) and its rerolls in 61% (S4 41%); shop decisions did not change. In paired co-op series S4d did not
-do worse than S4 (discordant wins 94 / 86, p 0.60).
+85.7% (S4 82.0%) and its rerolls in 61% (S4 41%); shop decisions did not change.
+
+Paired co-op series, standard settings, seeds 101–300: the RL CPU (Well Rounded) in a team with Helper and the human
+stand-in, one side with the new shop model, the other with the previous one:
+
+| Comparison | Players | Pairs | Wins new / old | Last wave uncapped, Δ |
+| --- | --- | --- | --- | --- |
+| S4 against S3 | 2 | 161 | 84 / 71 | +0.82 ± 0.64 |
+| S4 against S3 | 3 | 97 | 74 / 77 | no difference |
+| S4 against S3 | 4 | 149 | 55 / 43 | +1.24 ± 0.62 (p 0.045) |
+| S4d against S4 | 2 | 600 in all | 91 / 101 | −0.42 ± 0.53 |
+| S4d against S4 | 3 | (same series) | 166 / 156 | +0.47 ± 0.36 |
+| S4d against S4 | 4 | (same series) | 88 / 78 | +0.46 ± 0.52 |
+
+S4 against S3 with 2 and 4 players together: discordant wins 80 / 55 (p about 0.03). S4d against S4 over all 600
+pairs: discordant wins 123 / 113 (p 0.56), last wave +0.25 ± 0.26 uncapped, so S4d is not worse than S4; the
+difference is within noise. S4d was chosen because it rerolls level-ups closer to the teacher.
 
 On the shop, level-up and crate states of 10 recorded games (1488 shops, 251 level-ups, 94 crates) the C kernel gave
 the same answers as the numpy model (largest logit difference 2.3e-5; `native/test_shop_s4.py`). Without the weights,
