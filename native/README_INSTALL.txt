@@ -43,7 +43,8 @@ CPU types
           400 pairs) and rerolls a level-up offer when the expected gain is worth the gold (+0.57 waves on
           800 pairs).
   RL      movement from a model trained with reinforcement learning; shop, level-ups and crates from a learned
-          shop model (S4d since v1.2.6). In the test series the u440 movement beat Helper in teams of 2 and was level with
+          shop model (S4d since v1.2.6); since v1.2.8 it spends Primal Dread meca parts with the Helper rule
+          (more wins in co-op test series: 42 against 17 differing pairs). In the test series the u440 movement beat Helper in teams of 2 and was level with
           it in teams of 4; the RL CPU of release v1.2 was level with Helper in teams of 3 (see docs/RESULTS.md
           on GitHub). Without move_rl.mlk2 it moves like Helper; without shop_rl.npz it buys, levels up
           and opens crates like Helper.
