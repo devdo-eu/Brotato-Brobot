@@ -5929,8 +5929,11 @@ func _cpu_native_start(next_port: bool) -> bool:
 	port = p
 	# handshake token: heur2.exe sends it back in its reply to hello (without the game RNG)
 	var tok := "%d_%d_%d" % [OS.get_unix_time(), OS.get_ticks_usec() % 1000000007, dev]
-	heur2_pid = OS.execute(exe, PoolStringArray(["--policy", variant, "--port", str(port), "--hello-token", tok,
-		"--game-pid", str(OS.get_process_id())]), false)
+	var h2args := ["--policy", variant, "--port", str(port), "--hello-token", tok, "--game-pid", str(OS.get_process_id())]
+	# --bridge-cpu-log=1 (launcher -Log): every co-op CPU writes its run log, as in _cpu_connect_start
+	if _arg("cpu-log", "0") == "1":
+		h2args.append("--log")
+	heur2_pid = OS.execute(exe, PoolStringArray(h2args), false)
 	print("BRIDGE heur2 pid=", heur2_pid, " dev=", dev, " policy=", variant, " port=", port)
 	heur2_t0 = OS.get_ticks_msec()
 	cpu_retry_at = 0

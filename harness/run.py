@@ -908,11 +908,11 @@ def main():
         summary["watch_paused_s"] = round(feed.paused_s, 1)  # spectator mode only; wall_s without pauses
     if a.external_game:
         summary["policy_errors"] = perr  # native game: fallback answers after a policy exception (native_call)
+    if (meta or {}).get("test"):
+        summary["test"] = True  # native test run (bridge --bridge-cpu-test, meta "test"); only in a test
     if not a.no_files:
         with open(os.path.join(a.out, "summary.json"), "w") as f:
             json.dump(summary, f, indent=1)
-    if (meta or {}).get("test"):
-        summary["test"] = True  # native test run (bridge --bridge-cpu-test, meta "test"); only in a test
     print(json.dumps({k: summary[k] for k in ("seed", "move_policy", "shop_policy", "end_reason", "waves_survived",
                                                "won", "materials_total", "damage_total", "wall_s")}))
     if coop_pols:
