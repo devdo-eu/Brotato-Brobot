@@ -5,9 +5,9 @@ such as 1.1.13.2; on Steam update the game and leave any beta (Properties > Beta
 game files.
 
 Contents
-  heur2.exe                     the CPU player process (one per CPU, started by the game)
-  move_rl.mlk2                  movement weights of the RL CPU (must stay next to heur2.exe)
-  shop_rl.npz                   shop weights of the RL CPU (must stay next to heur2.exe)
+  BotPlayer.exe                 the CPU player process (one per CPU, started by the game; heur2.exe up to v1.2.7)
+  move_rl.mlk2                  movement weights of the RL CPU (must stay next to BotPlayer.exe)
+  shop_rl.npz                   shop weights of the RL CPU (must stay next to BotPlayer.exe)
   Start Brotato BotPlayer.bat   double-click to start (runs start_botplayer.ps1)
   start_botplayer.ps1           the launcher
   godot\bridge.gd               the bridge (loaded by the game started from the launcher)
@@ -56,14 +56,14 @@ directory. The game plays on your normal profile: nothing is unlocked, save file
 CPU teammates count toward your progress.
 
 Logs
-  heur2.exe writes no files by default. For a bug report start the launcher with -Log; each CPU then writes its log
+  BotPlayer.exe writes no files by default. For a bug report start the launcher with -Log; each CPU then writes its log
   to %LOCALAPPDATA%\BrotatoBotPlayer\runs (the oldest directories beyond 100 are removed,
-  except those younger than 24 hours). heur2.exe is a PyInstaller
+  except those younger than 24 hours). BotPlayer.exe is a PyInstaller
   onefile program: while it runs, Windows holds its unpacked copy in %TEMP%\_MEI*, and it is removed when the CPU
   process exits.
 
 Mod
-  mod\Brotato-BotPlayer.zip goes to <game directory>\mods\ for games started through Godot Mod Loader; heur2.exe,
+  mod\Brotato-BotPlayer.zip goes to <game directory>\mods\ for games started through Godot Mod Loader; BotPlayer.exe,
   move_rl.mlk2 and shop_rl.npz go next to Brotato.exe. The launcher above does not need it.
 
 Source, results and issues: https://github.com/devdo-eu/Brotato-BotPlayer

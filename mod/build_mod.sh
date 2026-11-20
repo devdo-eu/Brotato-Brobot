@@ -1,7 +1,7 @@
 #!/bin/bash
 # Mod zip for Godot Mod Loader: mods-unpacked/Brotato-BotPlayer/{manifest.json, mod_main.gd, bridge.gd}.
 # Usage (from the repo directory): bash mod/build_mod.sh [output file, default dist/Brotato-BotPlayer.zip]
-# The zip goes to <game directory>/mods/, heur2.exe next to Brotato.exe or into the same mods/ directory.
+# The zip goes to <game directory>/mods/, BotPlayer.exe next to Brotato.exe or into the same mods/ directory.
 set -eu
 R=$(cd "$(dirname "$0")/.." && pwd)
 OUT=${1:-$R/dist/Brotato-BotPlayer.zip}

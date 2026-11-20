@@ -64,7 +64,7 @@ Full tables, tests and weight checksums: [docs/RESULTS.md](docs/RESULTS.md).
 ## More
 
 - [docs/PLAYING.md](docs/PLAYING.md): launcher options, the mod zip, logs for bug reports
-- [docs/BUILDING.md](docs/BUILDING.md): building `heur2.exe` and the release zip from source (needs Docker),
+- [docs/BUILDING.md](docs/BUILDING.md): building `BotPlayer.exe` (`heur2.exe` up to v1.2.7) and the release zip from source (needs Docker),
   repository layout, tests
 - [docs/HARNESS.md](docs/HARNESS.md): headless games in Docker, policies, training
 - [docs/COOP_SCALING.md](docs/COOP_SCALING.md): how the game scales with 1–4 players
