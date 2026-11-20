@@ -79,6 +79,11 @@ Nothing is downloaded or installed. With no answer, a network error or a private
 
 ## Troubleshooting
 
+**"The package is incomplete or mixed with another version" (from v1.2.8).** Before the start the launcher checks the
+package files against `MANIFEST.sha256` and the version stamp in `godotridge.gd`. The message lists the files that
+differ; usually a new zip was unpacked over an older folder and the unpack stopped halfway. Unpack the zip again into an
+empty folder. The check also stops a package whose files you edited by hand, including `start_botplayer.ps1`.
+
 **The game hangs in wave 1 and a CPU keeps reconnecting (v1.2.1 and earlier).** Each CPU talks to its own
 `heur2.exe` over a local TCP port: `-Port` (7777 by default) for the first CPU, 7778, 7779 and 7780 for the next ones,
 plus 7799 for the warm-up at start. When another program already listens on one of these ports, `heur2.exe` cannot
