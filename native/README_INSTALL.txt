@@ -38,11 +38,14 @@ CPU types
   Helper  heuristic movement and shop; since v1.2.1 the shop also prices the Primal Dread items. Since v1.2.5
           from wave 5 it sticks to the weapon family it holds most of (+0.81 waves in co-op test series of
           400 pairs) and rerolls a level-up offer when the expected gain is worth the gold (+0.57 waves on
-          800 pairs). Level-ups of the RL CPU work the same way.
-  RL      movement from a model trained with reinforcement learning, shop from a learned shop model (level-ups and
-          crates as Helper). In the test series the u440 movement beat Helper in teams of 2 and was level with
+          800 pairs).
+  RL      movement from a model trained with reinforcement learning; shop, level-ups and crates from a learned
+          shop model (S4d since v1.2.6). In the test series the u440 movement beat Helper in teams of 2 and was level with
           it in teams of 4; the RL CPU of release v1.2 was level with Helper in teams of 3 (see docs/RESULTS.md
-          on GitHub). Without move_rl.mlk2 it moves like Helper; without shop_rl.npz it buys like Helper.
+          on GitHub). Without move_rl.mlk2 it moves like Helper; without shop_rl.npz it buys, levels up
+          and opens crates like Helper.
+          Known issue: in a big crowd an RL CPU can get stuck for a few seconds in a map corner, pushing
+          into the wall (movement model, unchanged since v1.2).
 
 The launcher copies the game executable, its .pck, the .dll files and steam_data.json (when present) into this
 folder and writes override.cfg and, unless -NoSteam, steam_appid.txt here. Nothing is written to the game

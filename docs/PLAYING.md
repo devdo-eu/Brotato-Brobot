@@ -2,8 +2,8 @@
 
 ## Install
 
-1. Download `Brotato-BotPlayer-1.2.5.zip` from
-   [release v1.2.5](https://github.com/devdo-eu/Brotato-BotPlayer/releases/tag/v1.2.5) and unpack it into a folder for
+1. Download `Brotato-BotPlayer-1.2.6.zip` from
+   [release v1.2.6](https://github.com/devdo-eu/Brotato-BotPlayer/releases/tag/v1.2.6) and unpack it into a folder for
    the modded game (for example `C:\Games\BrotatoBotPlayer`). It has `heur2.exe`, the RL weights `move_rl.mlk2` and
    `shop_rl.npz` (next to `heur2.exe`), `godot/bridge.gd`, `start_botplayer.ps1` with its shortcut
    `Start Brotato BotPlayer.bat`, the mod zip and `README_INSTALL.txt`. The release asset `SHA256SUMS.txt` has the sha256 of the zip, `heur2.exe` and the weight
@@ -50,11 +50,12 @@ stores (GOG, Epic) should work, since the bridge does not depend on the platform
   at most 4 players;
 - Helper: heuristic movement and shop (since v1.2.5 from wave 5 it sticks to the weapon family it holds most of and
   rerolls a level-up offer when the expected gain is worth the gold);
-  RL: movement from the u440 model and the S3 shop model, level-ups and crates as Helper; an RL CPU plays the model
+  RL: movement from the u440 model; shop, level-ups (including the level-up reroll) and crates from the S4d shop
+  model (since v1.2.6; before that the S3 shop model with level-ups and crates as Helper); an RL CPU plays the model
   with any number of players;
 - without `move_rl.mlk2` next to `heur2.exe`, or with a broken file or an exe built without `ML=...`, an RL CPU
-  moves like Helper for the whole run; without `shop_rl.npz` (or with a broken file, or without `ML=...`) it buys
-  like Helper for the whole run;
+  moves like Helper for the whole run; without `shop_rl.npz` (or with a broken file, or without `ML=...`) it buys,
+  levels up and opens crates like Helper for the whole run;
 - a CPU wears a small animated terminal over its eyes, so you can tell it from human players in the wave, the shop
   and the character screen;
 - remove: L3 removes the last added CPU; the "Remove (L3)" button in the CPU panel removes the selected one;

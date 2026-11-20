@@ -3156,7 +3156,8 @@ class MLShop(HeurShop2):
     """Model shop (--shop-policy ml --model weights .npz from mlshop.py;.
 
     Decision in the shop loop: argmax of 16 logits (buy/lock 0–3, reroll, go, discard 0–5) after the mask of legal actions
-    from shopenc. Upgrade, crate and starting weapon stay with HeurShop2. The loop always ends: reroll at most
+    from shopenc. Upgrade and crate from the model with weights enc >= 4 (S4), with older weights from HeurShop2; starting
+    weapon from HeurShop2. The loop always ends: reroll at most
     MAX_REROLLS per shop, lock at most ML_LOCKS, discard at most ML_DISC, after ML_STEPS decisions in the shop go.
     numpy is imported only here (image brotato-botplayer/ml)."""
 
@@ -3211,6 +3212,38 @@ class MLShop(HeurShop2):
             return {"action": "discard", "weapon": a - shopenc.ACT_DISC}
         return {"action": "go"}
 
+    def _ml_pick(self, enc):
+        cat, ids, X, tm, legal = enc
+        logits, _v = self.mlshop.forward(self.W, cat, ids, X, tm)
+        return max((k for k in range(len(legal)) if legal[k]), key=lambda k: (float(logits[k]), -k)), logits
+
+    def upgrade(self, m):
+        """enc >= 4 (S4): upgrade choice and reroll from the model (at most one per upgrade, key wave and level as in
+        UP_RR); with a reroll the fallback pick is the model's best option. Older weights: HeurShop2."""
+        import shopenc
+        if self.W.get("enc", 1) < 4:
+            return super().upgrade(m)
+        inv = m["inv"]
+        key = (inv["wave"], m.get("level", inv.get("level")))
+        if key != getattr(self, "_mlup_key", None):
+            self._mlup_key, self._mlup_rr = key, 0
+        enc = shopenc.encode_up(m, max(getattr(self, "team_n", 0), 1), self.W["vocab"], self._mlup_rr)
+        a, logits = self._ml_pick(enc)
+        best = max(range(min(len(m["options"]), shopenc.N_O)), key=lambda s: (float(logits[shopenc.ACT_BUY + s]), -s))
+        if a == shopenc.ACT_REROLL:
+            self._mlup_rr += 1
+            return {"action": "reroll", "pick": best}
+        return {"pick": a - shopenc.ACT_BUY}
+
+    def item_box(self, m):
+        """enc >= 4 (S4): take or recycle from the model; older weights: HeurShop2."""
+        import shopenc
+        if self.W.get("enc", 1) < 4:
+            return super().item_box(m)
+        self._seen([m["item"]])
+        a, _ = self._ml_pick(shopenc.encode_box(m, max(getattr(self, "team_n", 0), 1), self.W["vocab"]))
+        return {"take": a == shopenc.ACT_BUY}
+
 
 class MLCShop(MLShop):
     """MLShop through the C kernel (mlshopc, mlk2.dll) without numpy; --shop-policy mlc --model weights .npz."""
@@ -3221,7 +3254,7 @@ class MLCShop(MLShop):
 class RLShop(MLShop):
     """Shop of the RL CPU type in heur2.exe: the S3 shop model through the C kernel with the weights shop_rl.npz next to
     the exe (mlshopc.shop_weights). Without the weights or mlk2.dll it uses the heur2 shop (HeurShop2) for the whole run,
-    with one log line and no exception. Upgrade, crate and starting weapon as in MLShop, from HeurShop2."""
+    with one log line and no exception; then upgrade and crate come from HeurShop2 too."""
 
     BACKEND = "mlshopc"
 
@@ -3237,6 +3270,12 @@ class RLShop(MLShop):
 
     def shop(self, m):
         return super().shop(m) if self.use == "ml" else HeurShop2.shop(self, m)
+
+    def upgrade(self, m):
+        return super().upgrade(m) if self.use == "ml" else HeurShop2.upgrade(self, m)
+
+    def item_box(self, m):
+        return super().item_box(m) if self.use == "ml" else HeurShop2.item_box(self, m)
 
 
 SHOP = {"random": RandomShop, "heur": HeurShop, "heur2": HeurShop2, "human": HumanShop, "ml": MLShop, "mlc": MLCShop,

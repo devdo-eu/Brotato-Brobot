@@ -178,3 +178,46 @@ def label(reply):
 
 def kind(lab):
     return "buy" if lab < 4 else "lock" if lab < 8 else "reroll" if lab == 8 else "go" if lab == 9 else "discard"
+
+
+# enc 4 (S4: upgrade and crate from the model in the RL CPU). Same network, tokens and 16 actions as the shop. Player
+# token: field 7 = 1 upgrade, field 8 = 1 crate, field 9 = 1 after a reroll of this upgrade, field 10 = slog(recycle) / 5.
+# Upgrade: options in the offer slots (price 0), buy 0–3 = pick, reroll = reroll (the bridge sends reroll_price),
+# the rest forbidden. Crate: the item in slot 0, buy 0 = take, go = recycle. The shop in enc 4 as in enc 3.
+P_UP, P_BOX, P_RR, P_REC = 7, 8, 9, 10
+
+
+def _as_shop(msg, items):
+    return {"inv": msg["inv"], "items": [dict(o, active=True, price=0, can_buy=True) for o in items[:N_O]],
+            "reroll_price": msg.get("reroll_price") or 0}
+
+
+def encode_up(msg, team_n, vocab, rr_used=0):
+    """Upgrade state -> (cat, ids, X, tm, legal); legal: buy 0..len(options)-1, reroll with reroll_price and gold >= price
+    if this upgrade was not rerolled yet."""
+    cat, ids, X, tm, _ = encode(_as_shop(msg, msg["options"]), 0, team_n, vocab, 3, 0)
+    X[0][P_UP], X[0][P_RR] = 1.0, 1.0 if rr_used else 0.0
+    legal = [0] * A
+    for s in range(min(len(msg["options"]), N_O)):
+        legal[ACT_BUY + s] = 1
+    rp = msg.get("reroll_price")
+    if rp is not None and not rr_used and msg["inv"].get("gold", 0) >= rp:
+        legal[ACT_REROLL] = 1
+    return cat, ids, X, tm, legal
+
+
+def encode_box(msg, team_n, vocab):
+    """Crate state -> (cat, ids, X, tm, legal); legal: buy 0 (take) and go (recycle)."""
+    cat, ids, X, tm, _ = encode(_as_shop(msg, [msg["item"]]), 0, team_n, vocab, 3, 0)
+    X[0][P_BOX], X[0][P_REC] = 1.0, slog(msg.get("recycle", 0) or 0) / 5
+    legal = [0] * A
+    legal[ACT_BUY] = legal[ACT_GO] = 1
+    return cat, ids, X, tm, legal
+
+
+def label_up(reply):
+    return ACT_REROLL if reply.get("action") == "reroll" else ACT_BUY + int(reply.get("pick", 0))
+
+
+def label_box(reply):
+    return ACT_BUY if reply.get("take") else ACT_GO

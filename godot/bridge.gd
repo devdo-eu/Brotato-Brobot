@@ -789,6 +789,7 @@ func _cpu_slot_ui(cs) -> void:
 		var pb = _cpu_box(cs, panels[i], i, false)
 		var k := _bot_of_dev(CoopService.connected_players[i][0]) if i < n else -1
 		pb.visible = k >= 0
+		_cpu_panel_fit(panels[i], k >= 0)
 		if k >= 0:
 			var b: Dictionary = bots[k]
 			var st := "connecting"
@@ -828,16 +829,24 @@ func _cpu_box(cs, panel, i: int, join: bool):
 	if join:
 		# "+ CPU Helper" and "+ CPU RL" buttons (CPU_PUBLIC); the heur2 and heur3 variants only with --bridge-cpu-variants=1
 		var vs: Array = CPU_VARIANTS if _arg("cpu-variants", "0") == "1" else CPU_PUBLIC
+		# the box must not be wider than the game's panel (370 px): PanelContainer grows to its widest child, so the hint
+		# in the base font (about 490 px) widened the join panel and pushed "Run Options" past the right edge of the
+		# screen (user report); buttons with clip_text, the hint in a small font with wrapping
 		for v in vs:
 			var btn = Button.new()
 			btn.name = "Add_" + v
 			btn.text = "+ CPU " + _cpu_label(v)
+			btn.clip_text = true
 			btn.focus_mode = Control.FOCUS_ALL
 			var _e = btn.connect("pressed", self, "_on_cpu_add_pressed", [v])
 			box.add_child(btn)
 		var hint = Label.new()
 		hint.name = "Hint"
 		hint.align = Label.ALIGN_CENTER
+		hint.autowrap = true
+		var th = load("res://resources/themes/small_label_theme.tres")
+		if th != null:
+			hint.theme = th
 		hint.text = _tr("F9 / View: dodaj CPU %s\nL3: usuń CPU", "F9 / View: add CPU %s\nL3: remove CPU") % _cpu_label(_cpu_policy())
 		box.add_child(hint)
 	else:
@@ -850,11 +859,47 @@ func _cpu_box(cs, panel, i: int, join: bool):
 		var btn = Button.new()
 		btn.name = "Remove"
 		btn.text = _tr("Usuń (L3)", "Remove (L3)")
+		btn.clip_text = true
 		btn.focus_mode = Control.FOCUS_ALL
 		var _e = btn.connect("pressed", self, "_on_cpu_remove_pressed", [i])
 		box.add_child(btn)
 	_focus_base_add(cs, panel)
 	return box
+
+
+# CPU character panel with 4 players (CharacterPanelUI, about 360 px): the character name in font size 60 ("Well-Rounded"
+# about 400 px) is cut by ScrollContainer_name, which a player scrolls with the right stick and a CPU cannot; a smaller
+# copy of the font fits the name. The big ready checkmark (Checkmark, 256 px in the middle) covered the stats, and a CPU
+# is ready at once, so for a CPU it is transparent (self_modulate, the game controls visible); the "CPU n" label shows
+# that the CPU is ready. A slot that is freed or taken by a human gets the game's font and checkmark back.
+func _cpu_panel_fit(panel, cpu: bool) -> void:
+	var cm = panel.get_node_or_null("Checkmark")
+	if cm != null:
+		cm.self_modulate.a = 0.0 if cpu else 1.0
+	var lb = panel.get_node_or_null("vboxContainer/ScrollContainer_name/CharacterName")
+	if lb == null:
+		return
+	if not lb.has_meta("b6_font"):
+		if not cpu:
+			return
+		lb.set_meta("b6_font", lb.get_font("font"))
+	var orig = lb.get_meta("b6_font")
+	var f = orig
+	if cpu and orig is DynamicFont:
+		var avail: float = lb.get_parent().rect_size.x - 8
+		# Label shows tr(text): text is the translation key (CHARACTER_WELL_ROUNDED)
+		var w: float = orig.get_string_size(tr(lb.text)).x
+		if avail > 0 and w > avail:
+			var s := int(floor(orig.size * avail / w))
+			var key := "b6_font_%d" % s
+			if not lb.has_meta(key):
+				var nf: DynamicFont = orig.duplicate()
+				nf.size = s
+				nf.outline_size = int(max(1, round(orig.outline_size * float(s) / orig.size))) if orig.outline_size > 0 else 0
+				lb.set_meta(key, nf)
+			f = lb.get_meta(key)
+	if lb.get_font("font") != f:
+		lb.add_font_override("font", f)
 
 
 # Text in the game's language (TranslationServer locale): Polish for pl, otherwise English.
@@ -1733,6 +1778,10 @@ func _exit_tree() -> void:
 func _enter_tree() -> void:
 	if hui_on and not get_tree().is_connected("node_added", self, "_hui_added"):
 		var _e = get_tree().connect("node_added", self, "_hui_added")
+	# guard of the native focus in the CPU columns of the co-op shop (_on_gui_focus_changed); the viewport exists only in the tree
+	if coop and not series and _arg("cpu-focus-guard", "1") != "0" \
+			and not get_viewport().is_connected("gui_focus_changed", self, "_on_gui_focus_changed"):
+		var _e = get_viewport().connect("gui_focus_changed", self, "_on_gui_focus_changed")
 	_guard_axolotl()
 	wave_seed = _arg("wave-seed", "0") == "1"
 	var al := _arg("audio-lock", "")
@@ -1990,7 +2039,7 @@ func _start_run() -> void:
 	var start_wave := int(_arg("start-wave", "1"))
 	if start_wave > 1:
 		RunData.current_wave = start_wave
-	RunData.current_run_accessibility_settings = ProgressData.settings.enemy_scaling.duplicate()
+	_apply_enemy_scaling()
 	var resume := _arg("resume", "")
 	if resume != "" and not _resume(resume):
 		get_tree().quit(5)
@@ -2208,7 +2257,7 @@ func _start_coop_run() -> void:
 	RunData.init_bosses_spawn()
 	if _arg("boss", "") != "":
 		RunData.bosses_spawn = [_arg("boss", "")]
-	RunData.current_run_accessibility_settings = ProgressData.settings.enemy_scaling.duplicate()
+	_apply_enemy_scaling()
 	ProgressData.load_status = LoadStatus.SAVE_OK
 	_mute()
 	if MusicManager.player.is_connected("finished", MusicManager, "on_track_finished"):
@@ -4449,21 +4498,9 @@ func _in_shop(cs) -> void:
 		# DLC2Data.change_effect_option_to_modular_effect (static) through an instance: without the class name from 1.2.0.1
 		var up = ItemService.get_dlc_data_by_id("primal_dread").change_effect_option_to_modular_effect(pv, int(clamp(int(rm.get("effect", 0)), 0, 1)))
 		var mp0: int = RunData.get_player_meca_parts(B)
-		# With the mouse hidden (pad, keyboard) base_shop._on_item_meca_upgrade_selected calls focus_element on the new
-		# weapon, i.e. a native grab_focus (call_deferred) in the CPU column next to the co-op players' focus emulators: the
-		# game reports "Focus emulator signal not triggered" and the native focus in the CPU column catches the human's UI
-		# input. During the call the mouse is visible (no frame in between, so nothing changes on screen), then the humans'
-		# focus emulators are restored as before the upgrade. --bridge-meca-focus-fix=0: game behaviour (comparison test).
 		var fix := _arg("meca-focus-fix", "1") != "0"
 		var mm := Input.get_mouse_mode()
-		var hf := _human_focus()
-		if fix and mm == Input.MOUSE_MODE_HIDDEN:
-			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
-		cs._on_item_meca_upgrade_selected(w0, up, B)
-		if fix and mm == Input.MOUSE_MODE_HIDDEN:
-			Input.set_mouse_mode(mm)
-		if fix:
-			_human_focus_restore(hf)
+		var hf := _cpu_shop_call(cs, "_on_item_meca_upgrade_selected", [w0, up, B], "meca")
 		print("BRIDGE meca weapon=", w0.my_id, " rank=", up.meca_rank, " parts ", mp0, "->", RunData.get_player_meca_parts(B))
 		if cpu_test and _arg("cpu-test-meca-focus", "0") == "1":
 			call_deferred("_meca_focus_check", hf, mm, fix)
@@ -4503,7 +4540,7 @@ func _in_shop(cs) -> void:
 		var k := int(r.get("weapon", -1))
 		if k >= 0 and k < ws.size() and RunData.can_combine(ws[k], B) \
 				and not RunData.get_player_effect_bool(Keys.lock_current_weapons_hash, B):
-			cs._combine_weapon(ws[k], B, false)
+			var _hf := _cpu_shop_call(cs, "_combine_weapon", [ws[k], B, false], "combine")
 		else:
 			print("BRIDGE combine odrzucone weapon=", k)
 	elif act == "meca":
@@ -5093,7 +5130,7 @@ func _cpu_side_panels(cs, fn: String) -> void:
 
 
 # Smoke test screenshots (c7, only in cpu-test mode): --bridge-cpu-test-shots=DIRECTORY (absolute path).
-# Points (with the prefix r<run>_, e.g. r1_1_char): 1_char (frame 70, after setting the humans' character at frame 60 of character selection), 2_weapon (frame 18 of weapon selection), 3_wave1 (8 s after entering the run's first wave, with --bridge-cpu-test-wave=N wave N, with crops of the
+# Points (with the prefix r<run>_, e.g. r1_1_char): 1_char (frame 62, after setting the humans' character at frame 60 of character selection; at frame 70 the game was sometimes already in weapon selection when the CPUs connected within 1 s), 2_weapon (frame 18 of weapon selection), 3_wave1 (8 s after entering the run's first wave, with --bridge-cpu-test-wave=N wave N, with crops of the
 # players <point>_p<i>.png ×4), 4_shop_w<wave> (the first shop frame with visible offers; shop closed earlier: log "… skip"), 5_upgrade_w<wave> (frame 8 of visible upgrades).
 # Each point: <point>.png (screen) and <point>.json: {point, wave, players: [{slot, dev, cpu, char, weapons, panel_item,
 # mark, label, appearance, sprites}]}; log "BRIDGE cpu test shot <point> err=<code>" (0 = saved).
@@ -5160,7 +5197,7 @@ func _cpu_test_shots(cs, fn: String) -> void:
 	if fn.ends_with("character_selection.tscn") and cpu_frames == 0:
 		shot_run += 1
 	var key := ""
-	if fn.ends_with("character_selection.tscn") and cpu_frames == 70:
+	if fn.ends_with("character_selection.tscn") and cpu_frames == 62:
 		key = "1_char"
 	elif fn.ends_with("weapon_selection.tscn") and cpu_frames == 18:
 		key = "2_weapon"
@@ -5258,9 +5295,49 @@ func _cpu_test_shots(cs, fn: String) -> void:
 				var _e2 = sub.save_png(dir + "/" + key + "_p%d.png" % i)
 	var f := File.new()
 	if f.open(dir + "/" + key + ".json", File.WRITE) == OK:
-		f.store_string(to_json({"point": key, "wave": RunData.current_wave, "players": pls}))
+		var jd := {"point": key, "wave": RunData.current_wave, "players": pls}
+		if key.ends_with("_1_char"):
+			jd["layout"] = _shot_layout(cs)
+		f.store_string(to_json(jd))
 		f.close()
 	printerr("BRIDGE cpu test shot ", key, " err=", e)
+
+
+# Character selection layout in the 1_char screenshot (user report): window and game view size, right edge of
+# RunOptionsPanel, widths of the join and character panels (visible ones), in CPU panels the name width in the current
+# font against the room in ScrollContainer_name, the font size and whether the ready checkmark is shown.
+func _shot_layout(cs) -> Dictionary:
+	var vr: Rect2 = get_viewport().get_visible_rect()
+	var lay := {"window": [OS.window_size.x, OS.window_size.y], "view": [vr.size.x, vr.size.y], "run_options_right": -1.0,
+		"joins": [], "panels": []}
+	var ro = cs.get_node_or_null("MarginContainer/VBoxContainer/DescriptionContainer/RunOptionsPanel")
+	if ro != null and ro.is_visible_in_tree():
+		lay["run_options_right"] = ro.get_global_rect().end.x
+	if cs.has_method("_get_coop_join_panels"):
+		for jp in cs._get_coop_join_panels():
+			if jp.is_visible_in_tree():
+				lay["joins"].append(jp.rect_size.x)
+	if cs.has_method("_get_panels"):
+		var ps: Array = cs._get_panels()
+		for i in ps.size():
+			var p = ps[i]
+			if not p.is_visible_in_tree():
+				continue
+			var e := {"slot": i, "w": p.rect_size.x, "right": p.get_global_rect().end.x, "cpu": false}
+			if i < CoopService.connected_players.size() and _bot_of_dev(CoopService.connected_players[i][0]) >= 0:
+				e["cpu"] = true
+			var lb = p.get_node_or_null("vboxContainer/ScrollContainer_name/CharacterName")
+			if lb != null:
+				var fo = lb.get_font("font")
+				e["name"] = tr(lb.text)
+				e["name_w"] = fo.get_string_size(tr(lb.text)).x
+				e["name_avail"] = lb.get_parent().rect_size.x
+				e["font"] = fo.size if fo is DynamicFont else -1
+			var cm = p.get_node_or_null("Checkmark")
+			if cm != null:
+				e["check_shown"] = cm.visible and cm.self_modulate.a > 0.01
+			lay["panels"].append(e)
+	return lay
 
 
 func _shot_player(cs, fn: String, i: int) -> Dictionary:
@@ -5442,6 +5519,75 @@ func _first_label(n):
 		if r != null:
 			return r
 	return null
+
+
+# Meca upgrade and weapon combine of a CPU in the shop (base_shop._on_item_meca_upgrade_selected, _combine_weapon): with
+# the mouse hidden (pad, keyboard) the game calls focus_element on the new weapon, i.e. a native grab_focus
+# (call_deferred) in the CPU column next to the co-op players' focus emulators: the game reports "Focus emulator signal
+# not triggered" and the native focus in the CPU column catches the human's UI input. During the call the mouse is
+# visible (no frame in between, so nothing changes on screen), then the humans' focus emulators are restored as before
+# the call. --bridge-meca-focus-fix=0: game behaviour (comparison test). In a Wine test the native focus still landed in
+# the CPU column after almost every upgrade, and the error stayed in a user's game despite this patch;
+# _on_gui_focus_changed catches it. Returns the humans' focus from before the call.
+func _cpu_shop_call(cs: Node, method: String, args: Array, _tag: String) -> Dictionary:
+	var fix := _arg("meca-focus-fix", "1") != "0"
+	var mm := Input.get_mouse_mode()
+	var hf := _human_focus()
+	if fix and mm == Input.MOUSE_MODE_HIDDEN:
+		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	cs.callv(method, args)
+	if fix and mm == Input.MOUSE_MODE_HIDDEN:
+		Input.set_mouse_mode(mm)
+	if fix:
+		_human_focus_restore(hf)
+	return hf
+
+
+# Native focus in a CPU column of the co-op shop (e.g. grab_focus from popup_manager._on_element_hovered or focus_element
+# after a meca upgrade): shop controls ask FocusEmulatorSignal for the player, and with a focus from outside the
+# emulators the game reports "Focus emulator signal not triggered" and takes player 0 (the CPU element's popup at human
+# 0). The viewport sends gui_focus_changed before focus_entered, so the bridge gives the CPU player here
+# (set_expected_control), and right after focus_entered (one-shot connection, after the game's handlers) it releases the
+# native focus with the same player for focus_exited. The native focus does not stay in the CPU column until the shop
+# closes or the element is removed (a second upgrade of that weapon), and does not catch the humans' UI input. The line
+# "BRIDGE cpu native focus" is a diagnostic in the user's log. --bridge-cpu-focus-guard=0: game behaviour.
+func _on_gui_focus_changed(control: Control) -> void:
+	var pi := _cpu_column_player(control)
+	if cpu_test and _arg("cpu-test-focus-log", "0") == "1":
+		printerr("BRIDGE cpu test gui focus ", control.get_path(), " cpu=", pi, " frame=", cpu_frames)
+	if pi < 0:
+		return
+	var fes = get_node_or_null("/root/FocusEmulatorSignal")
+	if fes == null:
+		return
+	fes.set_expected_control(control, pi)
+	print("BRIDGE cpu native focus player=", pi, " ", control.name, " wave=", RunData.current_wave)
+	if not control.is_connected("focus_entered", self, "_cpu_native_focus_release"):
+		var _e = control.connect("focus_entered", self, "_cpu_native_focus_release", [control, pi], CONNECT_ONESHOT)
+
+
+func _cpu_native_focus_release(control: Control, pi: int) -> void:
+	if not is_instance_valid(control) or not control.has_focus():
+		return
+	var fes = get_node_or_null("/root/FocusEmulatorSignal")
+	if fes != null:
+		fes.set_expected_control(control, pi)
+	control.release_focus()
+
+
+# The CPU player whose co-op shop column holds the control, or -1.
+func _cpu_column_player(control: Control) -> int:
+	var cs = get_tree().current_scene
+	if control == null or cs == null or not cs.has_method("_get_coop_player_container"):
+		return -1
+	for b in bots:
+		var pi: int = b["B"]
+		if pi < 0 or pi >= RunData.get_player_count():
+			continue
+		var pc = cs._get_coop_player_container(pi)
+		if pc != null and pc.is_a_parent_of(control):
+			return pi
+	return -1
 
 
 # Focus emulators of the humans in co-op ({player: control}); Utils.get_focus_emulator as in the game code.
@@ -5796,3 +5942,17 @@ func _recv_native(msg: Dictionary) -> Dictionary:
 		test_kill_resumed = true
 		printerr("BRIDGE cpu test h2kill resumed dev=", dev, " type=", msg.get("type", ""), " ms=", OS.get_ticks_msec() - test_lost_ms)
 	return p if p is Dictionary else {}
+
+
+# --bridge-enemy-scaling=H,D,S (evaluating variants at a higher difficulty): the "Enemy scaling" sliders from the game
+# options (ProgressData.settings.enemy_scaling: health, damage, speed; in the menu 0.25–2.0 / 0.25–2.0 / 0.25–1.5), which
+# RunData.reset copies to current_run_accessibility_settings (run_data.gd:779). Speed also scales charges and
+# projectiles. Without the argument the game's settings stay (1.0 in a container); the native game from the menu does
+# not use this path.
+func _apply_enemy_scaling() -> void:
+	var es := _arg("enemy-scaling", "")
+	if es != "":
+		var v := es.split(",")
+		ProgressData.settings.enemy_scaling = {"health": float(v[0]), "damage": float(v[1]), "speed": float(v[2])}
+		printerr("BRIDGE enemy_scaling=", ProgressData.settings.enemy_scaling)
+	RunData.current_run_accessibility_settings = ProgressData.settings.enemy_scaling.duplicate()

@@ -265,6 +265,9 @@ def main():
     ap.add_argument("--start-wave", type=int, default=1,
                     help="control games for bridge fields only: start from this wave (result scripts skip start_wave != 1)")
     ap.add_argument("--danger", type=int, default=0, help="danger level 0-6, 6 is Nightmare (bridge --bridge-danger)")
+    ap.add_argument("--enemy-scaling", default="",
+                    help="H,D,S: enemy scaling from the game options (health, damage, speed; bridge --bridge-enemy-scaling), "
+                         "empty = the game's settings (1,1,1); summary: enemy_scaling")
     ap.add_argument("--boss", default="", help="control games only: wave 20 boss, boss_crab (Predator) or boss_wizard (Invoker)")
     ap.add_argument("--endless", action="store_true",
                     help="endless mode: endless button in the shop after wave 19, waves without the cap of 20 (bridge --bridge-endless)")
@@ -413,6 +416,8 @@ def main():
         cmd.append(f"--bridge-zone={a.zone}")
     if a.danger:
         cmd.append(f"--bridge-danger={a.danger}")
+    if a.enemy_scaling:
+        cmd.append(f"--bridge-enemy-scaling={a.enemy_scaling}")
     if a.endless:
         cmd.append("--bridge-endless=1")
     if a.structures:
@@ -497,8 +502,9 @@ def main():
     conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
 
     move = policies.MOVE[a.move_policy](a.seed, model=a.model, endpoint=a.endpoint, question=a.question)
-    # human stand-in (human movement) gets the heur2 shop with random purchases (HumanShop)
-    shop_name = "human" if a.move_policy == "human" and a.shop_policy == "heur2" else a.shop_policy
+    # human stand-in (human movement) gets the heur2 shop with random purchases (HumanShop); also with --shop-policy rl:
+    # in CPU RL series all players get --shop-policy rl, and the human does not buy with the CPU RL model
+    shop_name = "human" if a.move_policy == "human" and a.shop_policy in ("heur2", "rl") else a.shop_policy
     shop = policies.SHOP[shop_name](a.seed, danger=a.danger, model=a.model, endpoint=a.endpoint)
     move_set = {}
     for kv in a.move_set:
@@ -808,7 +814,7 @@ def main():
         else (start_rec or {}).get("choice") or a.weapon or None,
         "start_chooser": (start_rec or {}).get("chooser") or ("arg" if a.weapon else "default"),
         "start_choice": start_rec, "weapon": meta.get("weapon") if meta else None, "danger": meta.get("danger") if meta else None,
-        "dlc": bool(meta.get("dlcs")) if meta else False, "dlcs": meta.get("dlcs") if meta else None, "zone": meta.get("zone") if meta else None, "step_frames": a.step,
+        "dlc": bool(meta.get("dlcs")) if meta else False, "enemy_scaling": a.enemy_scaling or None, "dlcs": meta.get("dlcs") if meta else None, "zone": meta.get("zone") if meta else None, "step_frames": a.step,
         "harness_commit": a.commit, "end_reason": end_reason if end is None else ("won" if won else "dead" if end.get("dead")
                                                                                else "aborted" if end.get("aborted") else "ended"),
         "waves_survived": survived, "won": won, "last_wave": end.get("wave") if end else seen_wave,

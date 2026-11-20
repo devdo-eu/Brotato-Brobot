@@ -106,7 +106,31 @@ With u260 movement the S3 shop gave no measurable difference from the `heur2` sh
 
 The weights (`shop_s3_int8.npz`, 152 366 bytes, sha256
 `94f35dda82e5ee52ad2c7001f5827400df1c4d8efa9c6f75ddae132c5dc9f24f`, int8 matrices with per-row scales) are not in the
-repository; they are attached to the GitHub release (`ml/shop_s3.txt`), and the release zip carries them as
+repository; they are attached to the GitHub release (`ml/shop_s3.txt`); up to v1.2.5 the release zip carried them as
+`shop_rl.npz`.
+
+## Shop model S4d
+
+Since v1.2.6 the RL CPU in `heur2.exe` uses the shop model S4d (`shop_rl.npz`) for the shop loop, level-ups
+(the pick and whether to reroll the offer, at most once per level-up) and crates (take or recycle). The network,
+tokens and 16 actions are those of S3; encoder version 4 (`harness/shopenc.py`: `encode_up`, `encode_box`) marks a
+level-up or crate state in the player token and puts the options in the offer slots. `MLShop` and `RLShop` use the
+model for level-ups and crates only with weights of encoder version 4 or later; with S3 weights they keep `heur2`
+there. The Helper CPU keeps `heur2` everywhere.
+
+S4 was trained from S3 by behaviour cloning on `heur2` shop, level-up and crate decisions, with a higher weight on
+level-ups whose offer could be rerolled. S4d continued S4 with a DAgger step on the RL CPU's own games (437 player
+recordings, 50 206 shop and 10 057 level-up states, 4 epochs). On held-out level-ups S4d matched the teacher's pick in
+85.7% (S4 82.0%) and its rerolls in 61% (S4 41%); shop decisions did not change. In paired co-op series S4d did not
+do worse than S4 (discordant wins 94 / 86, p 0.60).
+
+On the shop, level-up and crate states of 10 recorded games (1488 shops, 251 level-ups, 94 crates) the C kernel gave
+the same answers as the numpy model (largest logit difference 2.3e-5; `native/test_shop_s4.py`). Without the weights,
+or with a broken file, the RL CPU shops, levels up and opens crates like `heur2`.
+
+The weights (`shop_s4d_int8.npz`, 157 334 bytes, sha256
+`1742fcc6d86e1fd2e9b64e8e2c5272f7b9e7765c732f4701705b3720e9594443`, int8 matrices with per-row scales) are not in the
+repository; they are attached to the GitHub release (`ml/shop_s4d.txt`), and the release zip carries them as
 `shop_rl.npz` (pinned in `native/move_rl.txt`).
 
 ## Primal Dread item pricing in the `heur2` shop (PD_VAL)
@@ -117,7 +141,7 @@ cybernetic_arm, bleeding_turret, dino_egg, eldritch_figurine, jamming_backpack, 
 mud_lover, pocket_watch, failsafe_core, pyromaniac). `PD_VAL` in `HeurShop2` (`harness/policies.py`) prices them
 from the game code; the sources and the guessed shares are in the comment above `_pd_val`. It is on by default;
 `--move-set PD_VAL=0` turns it off, and then the shop makes the same decisions as before. It changes the item
-prices of the `heur2` shop and crates, so it also changes the crate choices of the RL CPU (its shop loop is S3).
+prices of the `heur2` shop and crates, so up to v1.2.5 it also changed the crate choices of the RL CPU (S3 left crates to `heur2`).
 
 Teams of the `human` stand-in and `helper` (2 players: one of each; 4 players: two of each), all with the `heur2`
 shop, with `PD_VAL` against without it, paired:

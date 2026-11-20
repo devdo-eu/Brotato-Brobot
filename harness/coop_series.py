@@ -173,7 +173,7 @@ def team_summary(team_out, pols, t0):
         "seed": p0.get("seed"), "coop": True, "coop_players": len(pols), "coop_policies": pols,
         "move_policy": "coop:" + ",".join(pols), "shop_policy": p0.get("shop_policy"),
         "game_build": p0.get("game_build"), "game_version": p0.get("game_version"), "char": p0.get("char"),
-        "danger": p0.get("danger"), "dlc": p0.get("dlc"), "dlcs": p0.get("dlcs"), "zone": p0.get("zone"),
+        "danger": p0.get("danger"), "enemy_scaling": p0.get("enemy_scaling"), "dlc": p0.get("dlc"), "dlcs": p0.get("dlcs"), "zone": p0.get("zone"),
         "pool": p0.get("pool"), "endless": p0.get("endless"), "fog_honest": p0.get("fog_honest"),
         "view_honest": p0.get("view_honest"), "threat_r": p0.get("threat_r"), "fast_base": p0.get("fast_base"),
         "harness_commit": p0.get("harness_commit"),
