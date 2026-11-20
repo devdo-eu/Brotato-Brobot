@@ -11,6 +11,10 @@ extends Node
 # only wave N;
 # resuming from such a file: --bridge-resume=FILE (partial tests, outside comparison series)
 
+# Package version, stamped by native/package_release.sh ("dev" in the repository). The launcher compares it with the
+# VERSION file to catch a package unpacked over an older one and interrupted halfway (files of two versions).
+const PACKAGE_VERSION := "dev"
+
 const DIRS := {
 	0: [], 1: ["button_move_up"], 2: ["button_move_up", "button_move_right"], 3: ["button_move_right"],
 	4: ["button_move_down", "button_move_right"], 5: ["button_move_down"], 6: ["button_move_down", "button_move_left"],

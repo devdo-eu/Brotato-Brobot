@@ -42,6 +42,41 @@ function Fail([string]$msg) {
 # Paths of the package and the game may contain [ ] (e.g. "Brotato [CPU]"): Test-Path, Get-ChildItem -Path and
 # Start-Process treat them as wildcards in Windows PowerShell 5.1, so files are looked up with -LiteralPath and
 # processes started through ProcessStartInfo.
+# Mixed package check before the start: the VERSION file, the PACKAGE_VERSION stamp in godot\bridge.gd and the sha256
+# list in MANIFEST.sha256 (all three written by native/package_release.sh). A package unpacked over an older one and
+# interrupted leaves files of two versions next to each other; the start then stops and asks to unpack the package
+# again. Without VERSION (a repository checkout, not a package) there is no check.
+function Test-Package {
+    $vf = Join-Path $Dir "VERSION"
+    if (-not (Test-Path -LiteralPath $vf)) { return }
+    $v = (Get-Content -LiteralPath $vf -TotalCount 1).Trim()
+    $bad = @()
+    $stamp = $null
+    $bridge = Join-Path $Dir "godot\bridge.gd"
+    if (Test-Path -LiteralPath $bridge) {
+        $m = Select-String -LiteralPath $bridge -Pattern '^const PACKAGE_VERSION := "([^"]*)"' -List
+        if ($m) { $stamp = $m.Matches[0].Groups[1].Value }
+    }
+    if ($stamp -ne $v) { $bad += "godot/bridge.gd" }
+    $mf = Join-Path $Dir "MANIFEST.sha256"
+    if (Test-Path -LiteralPath $mf) {
+        foreach ($line in Get-Content -LiteralPath $mf) {
+            if ($line -notmatch '^([0-9a-f]{64}) \*(.+)$') { continue }
+            $want, $rel = $Matches[1], $Matches[2]
+            $p = Join-Path $Dir ($rel -replace '/', '\')
+            if (-not (Test-Path -LiteralPath $p)) { $bad += $rel; continue }
+            if ((Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLower() -ne $want) { $bad += $rel }
+        }
+    } else {
+        $bad += "MANIFEST.sha256"
+    }
+    $bad = @($bad | Select-Object -Unique)
+    if ($bad.Count -gt 0) {
+        $list = ($bad | Select-Object -First 6) -join ", "
+        if ($bad.Count -gt 6) { $list += ", ..." }
+        Fail (T "Paczka Brotato-BotPlayer $v jest niekompletna albo pomieszana z inną wersją (pliki: $list). Rozpakuj Brotato-BotPlayer-$v.zip od nowa do pustego folderu." "The Brotato-BotPlayer $v package is incomplete or mixed with another version (files: $list). Unpack Brotato-BotPlayer-$v.zip again into an empty folder.")
+    }
+}
 function Get-Pck([string]$dir) {
     Get-ChildItem -LiteralPath $dir -Filter *.pck -ErrorAction SilentlyContinue | Select-Object -First 1
 }
@@ -149,6 +184,7 @@ function Get-GameVersion([string]$path) {
     return $best
 }
 try {
+    Test-Package
     $vf = Join-Path $Dir "VERSION"
     if (-not $NoUpdateCheck -and (Test-Path -LiteralPath $vf)) {
         $mine = (Get-Content -LiteralPath $vf -TotalCount 1).Trim()

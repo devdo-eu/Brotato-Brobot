@@ -13,6 +13,9 @@ Contents
   godot\bridge.gd               the bridge (loaded by the game started from the launcher)
   mod\Brotato-BotPlayer.zip     the same bridge as a Godot Mod Loader mod (see "Mod" below)
   VERSION                       the package version (for the update check of the launcher)
+  MANIFEST.sha256               sha256 of every file; the launcher checks them before the start and asks you to unpack
+                                the package again when files of two versions are mixed (e.g. an interrupted unpack
+                                over an older version)
   LICENSE                       MIT
 
 Install
