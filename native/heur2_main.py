@@ -157,6 +157,9 @@ def main():
     # comes later and wins
     if policy == "helper":
         argv = ["--move-set", "MECA_FRUIT=1"] + argv
+    # the RL CPU goes for meca fruit through the shadow helper (policies.RLMove.RL_FRUIT)
+    if policy == "rl":
+        argv = ["--move-set", "RL_FRUIT=1"] + argv
     # code commit from build_heur2.sh (file in the PyInstaller bundle), into summary.json harness_commit
     cf = os.path.join(getattr(sys, "_MEIPASS", ""), "heur2_commit.txt")
     if "--commit" not in argv and os.path.exists(cf):
