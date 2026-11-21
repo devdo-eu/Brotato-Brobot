@@ -55,6 +55,11 @@ DEFAULTS = ["--external-game", "--move-policy", "heur2br", "--shop-policy", "heu
 # built with ML=... (build_heur2.sh) or --model and MLK2_LIB
 # rl: movement of the RL model u440 through mlk2 (policies.RLMove, weights move_rl.mlk2 next to the exe) and the S3
 # shop (policies.RLShop, shop_rl.npz next to the exe); in the bridge menu as "+ CPU RL"
+# NATIVE_SET: movement policy attributes set by the exe (in test series through --move-set); in the game through
+# --move-set, in --replay through setattr (the exe check compares the same settings). Helper goes for meca fruit
+# (policies.HelperMove.MECA_FRUIT, since v1.2.9).
+# the RL CPU goes for meca fruit through the shadow helper (policies.RLMove.RL_FRUIT, since v1.2.9)
+NATIVE_SET = {"helper": {"MECA_FRUIT": 1}, "rl": {"RL_FRUIT": 1}}
 POLICIES = {"heur2": "heur2br", "heur3": "heur3", "helper": "helper", "ml": "mlc", "rl": "rl"}
 
 
@@ -68,6 +73,8 @@ def replay(out, games, view=True, fog=True, policy="heur2br"):
                     row = json.loads(line)
                     if move is None:
                         move = policies.MOVE[policy](row["seed"])
+                        for k, v in NATIVE_SET.get(policy, {}).items():
+                            setattr(move, k, v)
                     s = row["state"]
                     v = kinematics.threat_view(kinematics.honest_view(s, view, fog), kinematics.THREAT_R)
                     f.write(json.dumps({"g": os.path.basename(os.path.normpath(g)), "f": s["f"],
@@ -153,13 +160,9 @@ def main():
     # the RL CPU buys with the S3 shop model (policies.RLShop, weights shop_rl.npz next to the exe, without them heur2)
     if policy == "rl":
         argv = ["--shop-policy", "rl"] + argv
-    # Helper goes for meca fruit (since v1.2.9; policies.HelperMove.MECA_FRUIT); a --move-set on the command line
-    # comes later and wins
-    if policy == "helper":
-        argv = ["--move-set", "MECA_FRUIT=1"] + argv
-    # the RL CPU goes for meca fruit through the shadow helper (policies.RLMove.RL_FRUIT)
-    if policy == "rl":
-        argv = ["--move-set", "RL_FRUIT=1"] + argv
+    # policy settings of the exe only (NATIVE_SET); a --move-set on the command line comes later and wins
+    for k, v in NATIVE_SET.get(policy, {}).items():
+        argv = ["--move-set", f"{k}={v}"] + argv
     # code commit from build_heur2.sh (file in the PyInstaller bundle), into summary.json harness_commit
     cf = os.path.join(getattr(sys, "_MEIPASS", ""), "heur2_commit.txt")
     if "--commit" not in argv and os.path.exists(cf):
