@@ -1117,6 +1117,18 @@ class HelperMove(HeurMove2Br):
         if evo.get("side") == "dual":
             return v != 0
         return bool(evo.get("meca_only")) or (not evo.get("mutant_only") and v > 0)
+    # MECA_FRUIT: about 60% of RL players never collected meca parts, because evo <= 0 and the sign of evo comes from
+    # accidental fruit touches under EVO_AVOID/EVO_GEOM. A meca fruit is a movement target like a material when the game
+    # lets the player eat it (no mutant_only, v >= -EVO_LOCK; the dual side unchanged) and v <= MF_HI; the target is
+    # the fruit point + (0, 24), because the touch uses ItemPickupArea centred at pos + (0, -24). The mutant fruit veto
+    # stays. 0 = unchanged (BotPlayer.exe sets 1 for Helper since v1.2.9).
+    MECA_FRUIT, MF_HI = 0, 2
+
+    def _meca_fruit_ok(self, evo):
+        if not self.MECA_FRUIT or not evo or evo.get("side") == "dual" or evo.get("mutant_only"):
+            return False
+        v = evo.get("v") or 0
+        return -self.EVO_LOCK <= v <= self.MF_HI
     NOHEAL = EVO_FRUITS + ("mutation_consumable_fruit", "meca_parts_consumable")
     # EVO_GEOM:
     # the game collects evo fruits only by touch of ItemPickupArea (player.tscn: circle r 32 centred at pos + (0, −24))
@@ -1455,6 +1467,13 @@ class HelperMove(HeurMove2Br):
             mp = [c_["pos"] for c_ in s["consumables"] if c_.get("type") == "meca_parts_consumable"]
             if mp:
                 s = dict(s, materials=list(s["materials"]) + [list(q) for q in mp])
+        if self._meca_fruit_ok(s["player"].get("evo")):
+            mf = [c_["pos"] for c_ in s["consumables"] if c_.get("type") == "meca_consumable_fruit"]
+            if mf:
+                # veto on mutant fruit only; the meca fruit is a target
+                evo = [c_["pos"] for c_ in s["consumables"]
+                       if c_.get("type") == "mutant_consumable_fruit"] if self.EVO_AVOID else []
+                s = dict(s, materials=list(s["materials"]) + [[q[0], q[1] + 24.0] for q in mf])
         if self.EVO_AVOID and any(c_.get("type") in self.NOHEAL for c_ in s["consumables"]):
             s = dict(s)
             s["consumables"] = [c_ for c_ in s["consumables"] if c_.get("type") not in self.NOHEAL]
@@ -1773,6 +1792,24 @@ class MLCMove:
         return {"dir": d}
 
 
+class RLFruitHelper(HelperMove):
+    """Helper in the shadow of RLMove. force_goal (x, y) is set by RLMove.RL_FRUIT for one decision: the movement target is
+    that point (a meca fruit), the helper vetoes and direction choice stay unchanged. Without force_goal it is HelperMove."""
+
+    force_goal = None
+
+    def _target(self, s):
+        if self.force_goal is not None:
+            self._hold = None
+            return ("mf",), "meca_fruit", self.force_goal[0], self.force_goal[1], 1.0, 0.0
+        return super()._target(s)
+
+    def _point(self, s, c):
+        if c[1] == "meca_fruit":
+            return c[2], c[3]
+        return super()._point(s, c)
+
+
 class RLMove:
     """BotPlayer.exe policy rl: MLCMove movement with the RL model u440 (mlkc.rl_weights, move_rl.mlk2 next to the exe), heur2
     shop as in the series. It plays the model with any number of players. Without the weights or mlk2 (OSError,
@@ -1781,10 +1818,16 @@ class RLMove:
     """
 
     NOTE = "RL"
+    # RL_FRUIT: a meca fruit closer than RF_R px, at an evo value at which Helper with MECA_FRUIT would eat it
+    # (-EVO_LOCK <= v <= MF_HI, no mutant_only, not the dual side), is the movement target of the shadow helper with its
+    # vetoes (threats, acid, mutant fruit, edge); when the helper does not go to the fruit (veto, low HP, defence), the
+    # model decides. The executed direction goes to the model's prev_dir. 0 = decisions unchanged bit for bit
+    # (BotPlayer.exe sets 1 since v1.2.9).
+    RL_FRUIT, RF_R = 0, 300.0
 
     def __init__(self, seed, model=None, **_):
         import mlkc
-        self.helper = HelperMove(seed)
+        self.helper = RLFruitHelper(seed)
         self.shadow = self.helper
         # missing or broken weights or mlk2.dll (antivirus, BotPlayer.exe copied alone): helper movement for the whole run
         # instead of an exception, after which the exe exits with code 1 and the bridge restarts it without end
@@ -1809,9 +1852,38 @@ class RLMove:
         if hasattr(self.helper, "coop_index"):
             self.helper.coop_index(k)
 
+    def _fruit_goal(self, s):
+        p = s["player"]
+        evo = p.get("evo")
+        if not evo or evo.get("side") == "dual" or evo.get("mutant_only"):
+            return None
+        v = evo.get("v") or 0
+        h = self.helper
+        if not -h.EVO_LOCK <= v <= h.MF_HI:
+            return None
+        px, py = p["pos"]
+        # touch point as in Helper MECA_FRUIT: fruit + (0, 24), because ItemPickupArea is centred at pos + (0, -24)
+        mf = [(c_["pos"][0], c_["pos"][1] + 24.0) for c_ in s["consumables"] if c_.get("type") == "meca_consumable_fruit"]
+        mf = [q for q in mf if math.hypot(q[0] - px, q[1] - py) <= self.RF_R]
+        return min(mf, key=lambda q: math.hypot(q[0] - px, q[1] - py)) if mf else None
+
     def decide(self, s):
-        pol = self.helper if self.use == "helper" else self.ml
         t0 = time.perf_counter()
+        if self.RL_FRUIT and self.ml is not None:
+            g = self._fruit_goal(s)
+            if g is not None:
+                h = self.helper
+                h.MECA_FRUIT, h.force_goal = 1, g  # MECA_FRUIT: veto on mutant fruit only, the meca fruit without a veto
+                try:
+                    out = h.decide(s)
+                finally:
+                    h.force_goal = None
+                if h.last_tgt == "meca_fruit":
+                    self.latencies.append(time.perf_counter() - t0)
+                    self.prev_dir = self.ml.prev_dir = int(out.get("dir", 0))
+                    self.last_note = "rl: meca fruit"
+                    return out
+        pol = self.helper if self.use == "helper" else self.ml
         out = pol.decide(s)
         self.latencies.append(time.perf_counter() - t0)
         self.prev_dir, self.last_note = getattr(pol, "prev_dir", 0), getattr(pol, "last_note", None)
