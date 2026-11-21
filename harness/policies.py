@@ -1117,6 +1117,18 @@ class HelperMove(HeurMove2Br):
         if evo.get("side") == "dual":
             return v != 0
         return bool(evo.get("meca_only")) or (not evo.get("mutant_only") and v > 0)
+    # MECA_FRUIT: about 60% of RL players never collected meca parts, because evo <= 0 and the sign of evo comes from
+    # accidental fruit touches under EVO_AVOID/EVO_GEOM. A meca fruit is a movement target like a material when the game
+    # lets the player eat it (no mutant_only, v >= -EVO_LOCK; the dual side unchanged) and v <= MF_HI; the target is
+    # the fruit point + (0, 24), because the touch uses ItemPickupArea centred at pos + (0, -24). The mutant fruit veto
+    # stays. 0 = unchanged (BotPlayer.exe sets 1 for Helper since v1.2.9).
+    MECA_FRUIT, MF_HI = 0, 2
+
+    def _meca_fruit_ok(self, evo):
+        if not self.MECA_FRUIT or not evo or evo.get("side") == "dual" or evo.get("mutant_only"):
+            return False
+        v = evo.get("v") or 0
+        return -self.EVO_LOCK <= v <= self.MF_HI
     NOHEAL = EVO_FRUITS + ("mutation_consumable_fruit", "meca_parts_consumable")
     # EVO_GEOM:
     # the game collects evo fruits only by touch of ItemPickupArea (player.tscn: circle r 32 centred at pos + (0, −24))
@@ -1455,6 +1467,13 @@ class HelperMove(HeurMove2Br):
             mp = [c_["pos"] for c_ in s["consumables"] if c_.get("type") == "meca_parts_consumable"]
             if mp:
                 s = dict(s, materials=list(s["materials"]) + [list(q) for q in mp])
+        if self._meca_fruit_ok(s["player"].get("evo")):
+            mf = [c_["pos"] for c_ in s["consumables"] if c_.get("type") == "meca_consumable_fruit"]
+            if mf:
+                # veto on mutant fruit only; the meca fruit is a target
+                evo = [c_["pos"] for c_ in s["consumables"]
+                       if c_.get("type") == "mutant_consumable_fruit"] if self.EVO_AVOID else []
+                s = dict(s, materials=list(s["materials"]) + [[q[0], q[1] + 24.0] for q in mf])
         if self.EVO_AVOID and any(c_.get("type") in self.NOHEAL for c_ in s["consumables"]):
             s = dict(s)
             s["consumables"] = [c_ for c_ in s["consumables"] if c_.get("type") not in self.NOHEAL]

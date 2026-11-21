@@ -3065,16 +3065,16 @@ func _trace(cs, player) -> void:
 	for e in cs._entity_spawner.enemies:
 		if is_instance_valid(e):
 			en.append([e.global_position.x, e.global_position.y, e.current_stats.health])
-	en.sort()
+	en.sort_custom(self, "_lex_lt")
 	var mats := []
 	for m in cs._materials_container.get_children():
 		mats.append([m.global_position.x, m.global_position.y, 1 if m.visible else 0])
-	mats.sort()
+	mats.sort_custom(self, "_lex_lt")
 	var pr := []
 	for n in cs._player_projectiles.get_children():
 		if n.visible:
 			pr.append([n.global_position.x, n.global_position.y])
-	pr.sort()
+	pr.sort_custom(self, "_lex_lt")
 	var trc := {"f": frame, "p": [player.global_position.x, player.global_position.y],
 		"hp": player.current_stats.health, "gold": RunData.get_player_gold(B), "urng": Utils._rng.state,
 		"en": en, "mat": mats, "pp": pr, "keys": pressed}
@@ -3083,6 +3083,15 @@ func _trace(cs, player) -> void:
 		trc["dev"] = dev
 		trc["pi"] = B
 	trace.store_line(to_json(trc))
+
+
+# Trace order: Array.sort() on arrays of arrays crashed Godot 3 with SIGSEGV about 15 s into a co-op game
+# (Array < Array is not an ordering, the sort runs out of range); lexicographic by fields.
+func _lex_lt(a: Array, b: Array) -> bool:
+	for k in range(min(a.size(), b.size())):
+		if a[k] != b[k]:
+			return a[k] < b[k]
+	return a.size() < b.size()
 
 
 func _track(cs, player) -> void:

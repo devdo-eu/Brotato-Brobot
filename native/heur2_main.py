@@ -153,6 +153,10 @@ def main():
     # the RL CPU buys with the S3 shop model (policies.RLShop, weights shop_rl.npz next to the exe, without them heur2)
     if policy == "rl":
         argv = ["--shop-policy", "rl"] + argv
+    # Helper goes for meca fruit (since v1.2.9; policies.HelperMove.MECA_FRUIT); a --move-set on the command line
+    # comes later and wins
+    if policy == "helper":
+        argv = ["--move-set", "MECA_FRUIT=1"] + argv
     # code commit from build_heur2.sh (file in the PyInstaller bundle), into summary.json harness_commit
     cf = os.path.join(getattr(sys, "_MEIPASS", ""), "heur2_commit.txt")
     if "--commit" not in argv and os.path.exists(cf):
