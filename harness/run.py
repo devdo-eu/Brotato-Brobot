@@ -867,6 +867,8 @@ def main():
         "shop_swaps": getattr(shop, "swaps", None),
         "shop_meca": getattr(shop, "meca_log", None),
         "shop_meca_buy": getattr(shop, "meca_buys", None),
+        # shop allies: CPU waits in the shop for the humans before a RISKY purchase (wave, s, ready/timeout/ban)
+        "shop_waits": getattr(shop, "wait_log", None),
         "invalid_choices": getattr(move, "invalid", None), "decision_time_s": {k: round(v, 3) for k, v in dec_time.items()},
         # sha256 of the RL CPU shop weights (shop_rl.npz): the review replays the shop on these weights (the pin in
         # move_rl.txt at the exe's source commit could be older than the weights in the release package)
