@@ -625,6 +625,8 @@ def main():
                 msgs.write(json.dumps(msg) + "\n")
             if typ == "meta":
                 meta = msg
+                if hasattr(shop, "events"):
+                    shop.events = msg.get("events")  # NW_EL: elite or horde in the next wave
                 try:
                     if not a.no_files:
                         with open(os.path.join(a.out, "meta.json"), "w") as f:  # incl. starting_weapons with weapon data

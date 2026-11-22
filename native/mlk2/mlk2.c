@@ -9,6 +9,9 @@
  *    integer result is the same on every path, so are the logits (apart from float summation order outside products);
  *  - 4 tokens per weight row (a weight row is loaded once per 4 tokens);
  *  - float math outside products in an AVX2+FMA copy (CPU with AVX2) and a base copy;
+ * Faster version (bit for bit with the previous one on a dump of 17 014 decisions, VNNI, AVX2 and scalar paths): VNNI
+ * products with 15-bit activations and 8 outputs in lanes (mm_vnni16x, no horizontal sums) and q.k for 8 keys in lanes
+ * (qk8) in the AVX2+FMA copy; forward 3.5 -> about 2.6-2.8 ms on 1 core.
  *  - in the last layer attention, o and MLP only for token 0 (the player), since the output takes x[0]; k and v from
  *    all tokens.
  * Measurement (u106 d256 L4, i9-13900K, 1 core, 2479 states): numpy fp32 median 6.45 ms, p99 16.8;
@@ -38,12 +41,13 @@ typedef struct {
     const float *ws[MAXL][4];          /* output scales */
     int32_t *wsum[MAXL][4];            /* row sum of WT[j] (VNNI path correction) */
     int16_t *w16[MAXL][4];             /* WT widened to int16 (AVX2 path, built on first use) */
+    int8_t *wi[MAXL][4];               /* WT interleaved [N/8][K/4][8][4] (VNNI path, 8 outputs in lanes) */
     const float *g1[MAXL], *b1[MAXL], *g2[MAXL], *b2[MAXL], *gf, *bf;
     const float *v;                    /* value head [d] (version 2 .mlk2 file), NULL without it */
 } Model;
 
 static Model M;
-static float *bx, *bh, *bh2, *ba;
+static float *bx, *bh, *bh2, *ba, *bkt; /* bkt: attention keys transposed [d][n rounded up to 8] */
 static int8_t *bq;   /* int8 activations (abits 8); with abits 15 the high byte (a + 16384) >> 8 for VNNI */
 static uint8_t *blo; /* with abits 15 the low byte (a + 16384) & 255 for VNNI */
 static int16_t *bq16;
@@ -94,6 +98,8 @@ API void mlk_set_layer(int l, const int8_t *qkv, const float *sqkv, const int8_t
     for (int m = 0; m < 4; m++) {
         free(M.w16[l][m]);
         M.w16[l][m] = NULL;
+        free(M.wi[l][m]);
+        M.wi[l][m] = NULL;
         free(M.wsum[l][m]);
         M.wsum[l][m] = malloc(sizeof(int32_t) * Ns[m]);
         for (int j = 0; j < Ns[m]; j++) {
@@ -145,7 +151,7 @@ API int mlk_load_mem(const void *buf, size_t size) {
     if (!w) return -4;
     uint8_t *a = (uint8_t *)(((uintptr_t)w + 63) & ~(uintptr_t)63); /* file offsets aligned to 64, here too */
     memcpy(a, b, size);
-    for (int l = 0; l < MAXL; l++) for (int m = 0; m < 4; m++) { free(M.w16[l][m]); M.w16[l][m] = NULL; }
+    for (int l = 0; l < MAXL; l++) for (int m = 0; m < 4; m++) { free(M.w16[l][m]); M.w16[l][m] = NULL; free(M.wi[l][m]); M.wi[l][m] = NULL; }
     free(wbuf);
     wbuf = w;
     int i = 0;
@@ -169,7 +175,7 @@ API void mlk_dims(int32_t *out) {
 static void ensure(int n) {
     if (n <= cap_n) return;
     int d = M.d;
-    free(bx); free(bh); free(bh2); free(ba); free(bq); free(blo); free(bq16);
+    free(bx); free(bh); free(bh2); free(ba); free(bq); free(blo); free(bq16); free(bkt);
     bx = malloc(sizeof(float) * n * d);
     bh = malloc(sizeof(float) * n * 4 * d);
     bh2 = malloc(sizeof(float) * n * 4 * d);
@@ -177,6 +183,7 @@ static void ensure(int n) {
     bq = malloc((size_t)n * 4 * d);
     blo = malloc((size_t)n * 4 * d);
     bq16 = malloc(sizeof(int16_t) * (size_t)n * 4 * d);
+    bkt = malloc(sizeof(float) * (size_t)d * ((n + 7) & ~7));
     cap_n = n;
 }
 
@@ -358,6 +365,77 @@ __attribute__((target("avx2,avxvnni"))) static void mm_vnni16(int n, int K, cons
     }
 }
 
+static const int8_t *wil(int l, int m, int N, int K) {
+    if (!M.wi[l][m]) {
+        int8_t *w = malloc((size_t)N * K);
+        const int8_t *s = M.wq[l][m];
+        for (int jb = 0; jb < N / 8; jb++)
+            for (int kb = 0; kb < K / 4; kb++)
+                for (int c = 0; c < 8; c++)
+                    memcpy(w + (((size_t)jb * (K / 4) + kb) * 8 + c) * 4, s + (size_t)(jb * 8 + c) * K + kb * 4, 4);
+        M.wi[l][m] = w;
+    }
+    return M.wi[l][m];
+}
+
+/* VNNI with 15-bit activations, 8 outputs j in 8 lanes: weights WI [N/8][K/4][8][4], activations hi and lo
+ * broadcast 4 bytes at a time; no horizontal sums. The integer sum is the same as in mm_vnni16 (exact in any order),
+ * computed modulo 2^32: dot(a, w) fits in int32 (|a| <= 16383 with K <= 1024, qmax in quant16 for larger K), so
+ * 256 * hi + lo - correction gives the same number as int64 in mm_vnni16. Conversion and scales as put. N and K
+ * multiples of 8 and 32 */
+__attribute__((target("avx2,avxvnni"))) static void mm_vnni16x(int n, int K, const int8_t *WI, const float *s,
+                                                                   const int32_t *ws, int N, float *out, int add) {
+    uint8_t *bh8 = (uint8_t *)bq;
+    for (size_t k = 0; k < (size_t)n * K; k++) {
+        int u = bq16[k] + 16384;
+        bh8[k] = (uint8_t)(u >> 8);
+        blo[k] = (uint8_t)(u & 255);
+    }
+    int K4 = K / 4;
+    for (int jb = 0; jb < N / 8; jb++) {
+        const int8_t *w = WI + (size_t)jb * K4 * 32;
+        __m256i corr = _mm256_slli_epi32(_mm256_loadu_si256((const __m256i *)(ws + jb * 8)), 14);
+        __m256 sj = _mm256_loadu_ps(s + jb * 8);
+        int i = 0;
+        for (; i + 4 <= n; i += 4) {
+            __m256i h0 = _mm256_setzero_si256(), h1 = h0, h2 = h0, h3 = h0, l0 = h0, l1 = h0, l2 = h0, l3 = h0;
+            const int32_t *p0 = (const int32_t *)(bh8 + (size_t)i * K), *p1 = p0 + K4, *p2 = p1 + K4, *p3 = p2 + K4;
+            const int32_t *r0 = (const int32_t *)(blo + (size_t)i * K), *r1 = r0 + K4, *r2 = r1 + K4, *r3 = r2 + K4;
+            for (int kb = 0; kb < K4; kb++) {
+                __m256i wv = _mm256_loadu_si256((const __m256i *)(w + (size_t)kb * 32));
+                h0 = _mm256_dpbusd_avx_epi32(h0, _mm256_set1_epi32(p0[kb]), wv);
+                l0 = _mm256_dpbusd_avx_epi32(l0, _mm256_set1_epi32(r0[kb]), wv);
+                h1 = _mm256_dpbusd_avx_epi32(h1, _mm256_set1_epi32(p1[kb]), wv);
+                l1 = _mm256_dpbusd_avx_epi32(l1, _mm256_set1_epi32(r1[kb]), wv);
+                h2 = _mm256_dpbusd_avx_epi32(h2, _mm256_set1_epi32(p2[kb]), wv);
+                l2 = _mm256_dpbusd_avx_epi32(l2, _mm256_set1_epi32(r2[kb]), wv);
+                h3 = _mm256_dpbusd_avx_epi32(h3, _mm256_set1_epi32(p3[kb]), wv);
+                l3 = _mm256_dpbusd_avx_epi32(l3, _mm256_set1_epi32(r3[kb]), wv);
+            }
+            __m256i hh[4] = {h0, h1, h2, h3}, ll[4] = {l0, l1, l2, l3};
+            for (int t = 0; t < 4; t++) {
+                __m256i a = _mm256_sub_epi32(_mm256_add_epi32(_mm256_slli_epi32(hh[t], 8), ll[t]), corr);
+                __m256 u = _mm256_mul_ps(_mm256_cvtepi32_ps(a), _mm256_set1_ps(bsa[i + t]));
+                float *o = out + (size_t)(i + t) * N + jb * 8;
+                { __m256 v = _mm256_mul_ps(u, sj); _mm256_storeu_ps(o, add ? _mm256_add_ps(_mm256_loadu_ps(o), v) : v); }
+            }
+        }
+        for (; i < n; i++) {
+            __m256i h0 = _mm256_setzero_si256(), l0 = h0;
+            const int32_t *p0 = (const int32_t *)(bh8 + (size_t)i * K), *r0 = (const int32_t *)(blo + (size_t)i * K);
+            for (int kb = 0; kb < K4; kb++) {
+                __m256i wv = _mm256_loadu_si256((const __m256i *)(w + (size_t)kb * 32));
+                h0 = _mm256_dpbusd_avx_epi32(h0, _mm256_set1_epi32(p0[kb]), wv);
+                l0 = _mm256_dpbusd_avx_epi32(l0, _mm256_set1_epi32(r0[kb]), wv);
+            }
+            __m256i a = _mm256_sub_epi32(_mm256_add_epi32(_mm256_slli_epi32(h0, 8), l0), corr);
+            __m256 u = _mm256_mul_ps(_mm256_cvtepi32_ps(a), _mm256_set1_ps(bsa[i]));
+            float *o = out + (size_t)i * N + jb * 8;
+            { __m256 v = _mm256_mul_ps(u, sj); _mm256_storeu_ps(o, add ? _mm256_add_ps(_mm256_loadu_ps(o), v) : v); }
+        }
+    }
+}
+
 static void mm_scalar16(int n, int K, const int8_t *WT, const float *s, int N, float *out, int add) {
     for (int j = 0; j < N; j++) {
         const int8_t *w = WT + (size_t)j * K;
@@ -387,7 +465,8 @@ static inline __attribute__((always_inline)) void mm(const float *x, int n, int 
     int p = mlk_path();
     if (abits == 15) {
         quant16(x, n, K);
-        if (p == 2 && K % 32 == 0) mm_vnni16(n, K, M.wq[l][m], M.ws[l][m], M.wsum[l][m], N, out, add);
+        if (p == 2 && K % 32 == 0 && N % 8 == 0) mm_vnni16x(n, K, wil(l, m, N, K), M.ws[l][m], M.wsum[l][m], N, out, add);
+        else if (p == 2 && K % 32 == 0) mm_vnni16(n, K, M.wq[l][m], M.ws[l][m], M.wsum[l][m], N, out, add);
         else if (p >= 1 && K % 16 == 0) mm_avx2(n, K, w16(l, m, N, K), M.ws[l][m], N, out, add);
         else mm_scalar16(n, K, M.wq[l][m], M.ws[l][m], N, out, add);
         return;
@@ -400,9 +479,20 @@ static inline __attribute__((always_inline)) void mm(const float *x, int n, int 
     } else mm_scalar(n, K, M.wq[l][m], M.ws[l][m], N, out, add);
 }
 
-/* shared body of mlk_forward (copies forward_v3 and forward_base at the end of the file) */
+/* q.k for 8 keys in 8 lanes (only the AVX2+FMA copy and dh divisible by 8): lane j computes s + q[e] * k_j[e]
+ * in order over e from s = 0, the product and the sum rounded separately. This is how the scalar loop s += q[e] * kk[e]
+ * in forward_v3 computes it: gcc vectorises the products (vmulps) and adds them in order (vaddss), FMA only in the
+ * remainder dh % 8. The function has no fma target, so gcc cannot fuse mul and add into FMA (-ffp-contract=fast) */
+__attribute__((target("avx2"))) static __attribute__((noinline)) void qk8(const float *q, const float *kt, int ld, int dh, float scale,
+                                                            float *out) {
+    __m256 s = _mm256_setzero_ps();
+    for (int e = 0; e < dh; e++) s = _mm256_add_ps(s, _mm256_mul_ps(_mm256_set1_ps(q[e]), _mm256_loadu_ps(kt + (size_t)e * ld)));
+    _mm256_storeu_ps(out, _mm256_mul_ps(s, _mm256_set1_ps(scale)));
+}
+
+/* shared body of mlk_forward (copies forward_v3 and forward_base at the end of the file); v3 = 1 in the AVX2+FMA copy */
 static inline __attribute__((always_inline)) int forward_impl(const float *feat, const int32_t *cat, const int32_t *typ, int n, float *logits,
-                                                         float *value) {
+                                                         float *value, int v3) {
     int d = M.d, H = M.H, dh = d / H;
     ensure(n);
     float *x = bx;
@@ -423,18 +513,24 @@ static inline __attribute__((always_inline)) int forward_impl(const float *feat,
         mm(bh, n, d, l, 0, 3 * d, bh2, 0); /* bh2 [n][3d] */
         int nq = (l == M.L - 1) ? 1 : n;   /* last layer: token 0 only */
         float *att = bh;                   /* [nq][d] head output */
+        int ld = (n + 7) & ~7, n8 = v3 && dh % 8 == 0 ? n & ~7 : 0;
+        if (n8)
+            for (int j = 0; j < n; j++)
+                for (int k = 0; k < d; k++) bkt[(size_t)k * ld + j] = bh2[j * 3 * d + d + k];
         for (int h = 0; h < H; h++) {
             for (int i = 0; i < nq; i++) {
                 const float *q = bh2 + i * 3 * d + h * dh;
                 float mx = -1e30f;
-                for (int j = 0; j < n; j++) {
+                for (int j = 0; j < n8; j += 8) qk8(q, bkt + (size_t)h * dh * ld + j, ld, dh, scale, ba + j);
+                for (int j = n8; j < n; j++) {
                     const float *kk = bh2 + j * 3 * d + d + h * dh;
                     float s = 0;
                     for (int e = 0; e < dh; e++) s += q[e] * kk[e];
                     s *= scale;
                     ba[j] = s;
-                    if (s > mx) mx = s;
                 }
+                for (int j = 0; j < n; j++)
+                    if (ba[j] > mx) mx = ba[j];
                 float z = 0;
                 for (int j = 0; j < n; j++) { ba[j] = expf(ba[j] - mx); z += ba[j]; }
                 float *o = att + i * d + h * dh;
@@ -471,12 +567,12 @@ static inline __attribute__((always_inline)) int forward_impl(const float *feat,
 /* rest of the math (embeddings, LayerNorm, attention) in two copies: AVX2+FMA and base x86-64; selected like the product path */
 __attribute__((target("avx2,fma"))) static int forward_v3(const float *feat, const int32_t *cat, const int32_t *typ,
                                                           int n, float *logits, float *value) {
-    return forward_impl(feat, cat, typ, n, logits, value);
+    return forward_impl(feat, cat, typ, n, logits, value, 1);
 }
 
 static int forward_base(const float *feat, const int32_t *cat, const int32_t *typ, int n, float *logits,
                         float *value) {
-    return forward_impl(feat, cat, typ, n, logits, value);
+    return forward_impl(feat, cat, typ, n, logits, value, 0);
 }
 
 /* feat [n][F], cat [n], typ [n] -> logits [9] and value (value V, 0 without the v head); returns 0, -1 for n outside 1..MAXN */
