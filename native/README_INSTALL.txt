@@ -43,6 +43,10 @@ CPU types
           400 pairs) and rerolls a level-up offer when the expected gain is worth the gold (+0.57 waves on
           800 pairs). Since v1.2.9 it goes for a Primal Dread meca fruit when it can eat it, to collect meca
           parts.
+          Since v1.2.10 (Helper and RL) in co-op the CPU sees its teammates in the shop: it does not buy
+          celery tea, scarf, peacock or bait when a teammate starts the next wave at 1 HP (Weird Ghost) or
+          loses HP every second (Blood Donation), and before such a purchase it waits up to 20 s for the
+          humans to press Go.
   RL     movement from a model trained with reinforcement learning; shop, level-ups and crates from a learned
           shop model (S4d since v1.2.6); since v1.2.8 it spends Primal Dread meca parts with the Helper rule
           (more wins in co-op test series: 42 against 17 differing pairs). Since v1.2.9 it walks to a meca
