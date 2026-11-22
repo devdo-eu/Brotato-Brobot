@@ -2404,7 +2404,73 @@ class HeurShop2(HeurShop):
     # of that option (previously always 0, and the pricing summed both).
     MECA_PICK = True
 
+    # Shop allies (bridge --bridge-shop-allies): a shop message with "allies" (the other co-op players). RISKY items
+    # strengthen the next wave for everybody (celery: enemy HP, scarf, peacock, bait: more enemies); with an ally starting
+    # the wave at 1 HP (Weird Ghost, hp_start_next_wave <= 0) or losing HP every second (Blood Donation, Bloody Hand) they
+    # are banned. Before the humans press Go their purchases are unknown: the policy buys the rest, and when its remaining
+    # purchase is RISKY it answers "wait" (the bridge asks again every 0.5 s), at most WAIT_MAX s from the first wait in
+    # the shop of the wave. Own ghost (hp_start_next_wave <= 0 for the CPU): no Bloody Hand or Blood Donation (heur2 does
+    # not buy them anyway, RLShop gets a mask). Without the "allies" field (series) the decisions are unchanged.
+    RISKY = frozenset({"item_celery_tea", "item_scarf", "item_peacock", "item_bait"})
+    OWN_GHOST_BAN = frozenset({"item_bloody_hand", "item_blood_donation"})
+    WAIT_MAX = 20.0
+    _hide = frozenset()
+
     def shop(self, m):
+        if m.get("allies") is None:
+            return self._shop_one(m)
+        return self._allies_shop(m)
+
+    def _sa_state(self):
+        # policy state before a "wait" answer (wait questions use no step, reroll or lock limits); model weights (W)
+        # and modules are not copied
+        import copy
+        return {k: (v if k == "W" or not isinstance(v, (dict, list, set, collections.Counter)) else copy.deepcopy(v))
+                for k, v in self.__dict__.items()}
+
+    def _sa_try(self, m, hide):
+        self._hide = frozenset(hide)
+        try:
+            return self._shop_one(m)
+        finally:
+            self._hide = frozenset()
+
+    def _allies_shop(self, m):
+        al, inv = m["allies"], m["inv"]
+        if getattr(self, "_sa_wave", None) != inv["wave"]:
+            self._sa_wave, self._sa_t0, self._sa_done = inv["wave"], None, False
+        ban = any(a.get("hp_start_next_wave", 100) <= 0 or a.get("lose_hp_per_second", 0) > 0 for a in al)
+        ready = all(a.get("ready") for a in al if not a.get("cpu"))
+        waited = 0.0 if self._sa_t0 is None else time.monotonic() - self._sa_t0
+        settled = ban or ready or waited >= self.WAIT_MAX
+        own = self.OWN_GHOST_BAN if inv.get("effects", {}).get("hp_start_next_wave", 100) <= 0 else frozenset()
+        if settled:
+            r = self._sa_try(m, own | self.RISKY if ban else own)
+        else:
+            st = self._sa_state()
+            r = self._sa_try(m, own | self.RISKY)
+            if r.get("action") in ("go", "reroll"):
+                st2 = self._sa_state()
+                r2 = self._sa_try(m, own)
+                sl = r2.get("slot")
+                if (r2.get("action") == "buy" and isinstance(sl, int) and 0 <= sl < len(m["items"])
+                        and m["items"][sl].get("id") in self.RISKY):
+                    self.__dict__.clear()
+                    self.__dict__.update(st)
+                    if self._sa_t0 is None:
+                        self._sa_t0 = time.monotonic()
+                    return {"action": "wait"}
+                self.__dict__.clear()
+                self.__dict__.update(st2)
+        if self._sa_t0 is not None and not self._sa_done:
+            self._sa_done = True
+            if not hasattr(self, "wait_log"):
+                self.wait_log = []
+            self.wait_log.append({"wave": inv["wave"], "s": round(waited, 1),
+                                  "end": "ban" if ban else "ready" if ready else "timeout"})
+        return r
+
+    def _shop_one(self, m):
         picks = None
         if self.MECA_PICK and any(it.get("options") for it in m["items"]):
             m, picks = self._meca_opts(m)
@@ -2930,6 +2996,8 @@ class HeurShop2(HeurShop):
             g = inv["gains"]
             E = [[k, v * g[k] if k in g and (not tk or tk in self.SAME_MEANING) else v, tk] for k, v, tk in E]
             it = dict(it, effects=E)
+        if self._hide and it.get("id") in self._hide:
+            return -1000.0
         for key, val, _ in E:
             if (key == "hp_start_next_wave" and val < 0) or (key == "lose_hp_per_second" and val > 0):
                 return -1000.0
@@ -3253,7 +3321,7 @@ class MLShop(HeurShop2):
         self.model_path = model  # run.py: sha256 of the RL CPU shop weights in the summary (rl_shop_sha256)
         self._mlw, self._mln = None, collections.Counter()
 
-    def shop(self, m):
+    def _shop_one(self, m):
         import shopenc
         self._seen(m["items"])
         inv = m["inv"]
@@ -3280,6 +3348,11 @@ class MLShop(HeurShop2):
         if self._mln["discard"] >= self.ML_DISC:
             for k in range(shopenc.N_W):
                 legal[shopenc.ACT_DISC + k] = 0
+        if self._hide:
+            # shop allies: RISKY purchases (and Blood items with own ghost) masked, the rest of the model unchanged
+            for s_, it in enumerate(m["items"][:shopenc.N_O]):
+                if it.get("id") in self._hide:
+                    legal[shopenc.ACT_BUY + s_] = 0
         logits, _v = self.mlshop.forward(self.W, cat, ids, X, tm)
         a = max((k for k in range(shopenc.A) if legal[k]), key=lambda k: (float(logits[k]), -k))
         kind = shopenc.kind(a)
@@ -3359,8 +3432,8 @@ class RLShop(MLShop):
             self.use = "heur2"
             print(f"RL: shop model unavailable ({ascii(e)}), shop heur2", flush=True)
 
-    def shop(self, m):
-        return super().shop(m) if self.use == "ml" else HeurShop2.shop(self, m)
+    def _shop_one(self, m):
+        return super()._shop_one(m) if self.use == "ml" else HeurShop2._shop_one(self, m)
 
     def upgrade(self, m):
         return super().upgrade(m) if self.use == "ml" else HeurShop2.upgrade(self, m)

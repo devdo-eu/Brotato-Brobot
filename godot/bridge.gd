@@ -2783,6 +2783,20 @@ func _test_humans(cs, fn: String, shop: bool) -> void:
 			if pc != null and pc._endless_button.visible:
 				pc._endless_button.pressed = true
 				printerr("BRIDGE cpu test endless on wave=", RunData.current_wave, " endless=", RunData.is_endless_run)
+		# --bridge-cpu-test-sa=ghost|late (shop allies test): every shop offers item_bait (RISKY, 55 gold at wave 8)
+		# to everybody; ghost: human 0 gets a Weird Ghost in every shop (its effect lasts one wave, then back to 100),
+		# so the CPU bans RISKY without waiting; humans press Go
+		# after --bridge-cpu-test-sa-go-ms (default 0), so the CPU waits for readiness or up to WAIT_MAX
+		var sa := _arg("cpu-test-sa", "")
+		if sa != "":
+			DebugService.force_item_in_shop = "item_bait"
+			if not cs.has_meta("sa_t0"):
+				cs.set_meta("sa_t0", OS.get_ticks_msec())
+				if sa == "ghost" and 0 in _humans():
+					RunData.add_item(ItemService.get_element(ItemService.get_items(), Keys.generate_hash("item_weird_ghost")), 0)
+					printerr("BRIDGE cpu test sa ghost hp_start_next_wave=", RunData.get_player_effects(0)[Keys.hp_start_next_wave_hash])
+			if OS.get_ticks_msec() - int(cs.get_meta("sa_t0")) < int(_arg("cpu-test-sa-go-ms", "0")):
+				return
 		for h in _humans():
 			if not cs._player_pressed_go_button[h]:
 				cs._on_GoButton_pressed(h)
@@ -4579,8 +4593,15 @@ func _in_shop(cs) -> void:
 		phase = "shop"
 		shop_wave = RunData.current_wave
 		shop_fail = 0
+		if _sa_on():
+			bots[cur]["sa_snap"] = _sa_snap()
+			bots[cur].erase("sa_w0")
+			bots[cur].erase("sa_next")
 	# co-op: CPU readiness reported, the shop waits for the human (a second Go would withdraw the readiness)
 	if coop and cs._player_pressed_go_button[B]:
+		return
+	# shop allies: after a "wait" reply the next shop question comes only after SA_WAIT_MS (the key exists only then)
+	if coop and bots[cur].get("sa_next", 0) > OS.get_ticks_msec():
 		return
 	var sic = cs._get_shop_items_container(B)
 	if sic._is_delay_active or get_tree().paused:
@@ -4645,8 +4666,19 @@ func _in_shop(cs) -> void:
 		# Demon: prices in max HP (price like the button label), currency = max HP (run_data.gd get_player_currency), reroll with gold
 		sm["hp_shop"] = true
 		sm["currency"] = RunData.get_player_currency(B)
+	if _sa_on():
+		sm["allies"] = _sa_allies(cs)
 	var r := _ask(sm)
 	var act: String = r.get("action", "go")
+	if act == "wait" and _sa_on():
+		# the CPU postpones a RISKY purchase until the humans are ready (the policy counts WAIT_MAX); Go stays unpressed
+		var now := OS.get_ticks_msec()
+		bots[cur]["sa_next"] = now + SA_WAIT_MS
+		if not bots[cur].has("sa_w0"):
+			bots[cur]["sa_w0"] = now
+		return
+	if coop and bots[cur].has("sa_w0"):
+		_sa_wait_end(cs)
 	var slot := int(r.get("slot", -1))
 	if shop_fail >= SHOP_FAIL_MAX and act == "buy":
 		# the game rejects this purchase (a condition outside the shop state) and the harness picks it again: still no purchase
@@ -4713,6 +4745,69 @@ func _in_shop(cs) -> void:
 	else:
 		phase = "leaving_shop"
 		cs._on_GoButton_pressed(B)
+
+
+# --bridge-shop-allies=1|0 (co-op in the shop): the CPU shop message gets "allies" (the other players: readiness, HP
+# at the start of the next wave, Weird Ghost and Blood Donation effects, purchases in this shop), and the policy may
+# answer "wait". On by default in the native game (the CPU player started by the bridge, without
+# --bridge-coop-series), off in series: message and run unchanged.
+const SA_WAIT_MS := 500
+
+
+func _sa_on() -> bool:
+	return coop and _arg("shop-allies", "1" if h2_native and not series else "0") == "1"
+
+
+# Item and weapon ids of every player (snapshot when the CPU enters the shop; the difference gives "bought").
+func _sa_snap() -> Dictionary:
+	var s := {}
+	for i in RunData.get_player_count():
+		var ids := []
+		for it in RunData.get_player_items(i):
+			ids.append(it.my_id)
+		for w in RunData.get_player_weapons(i):
+			ids.append(w.my_id)
+		s[i] = ids
+	return s
+
+
+# hp: the player's HP at the start of the next wave (main.gd: hp_start_next_wave % of max HP, ≤ 0 gives 1 HP); max_hp
+# from the stat (the shop has no player node). ready: the player pressed Go. bought: ids bought (or taken from crates)
+# since entering the shop.
+func _sa_allies(cs) -> Array:
+	var snap: Dictionary = bots[cur].get("sa_snap", {})
+	var now := _sa_snap()
+	var out := []
+	for i in RunData.get_player_count():
+		if i == B:
+			continue
+		var fx = RunData.get_player_effects(i)
+		var mx := int(max(1, Utils.get_stat(Keys.generate_hash("stat_max_hp"), i)))
+		var hs = fx[Keys.hp_start_next_wave_hash]
+		var left: Array = snap.get(i, []).duplicate()
+		var bought := []
+		for x in now[i]:
+			var j := left.find(x)
+			if j >= 0:
+				left.remove(j)
+			else:
+				bought.append(x)
+		out.append({"index": i, "cpu": not i in _humans(), "ready": bool(cs._player_pressed_go_button[i]),
+			"hp": 1 if hs <= 0 else int(max(1, mx * hs / 100)), "max_hp": mx, "hp_start_next_wave": hs,
+			"lose_hp_per_second": fx[Keys.lose_hp_per_second_hash], "bought": bought})
+	return out
+
+
+# End of the CPU wait (first action other than wait): the time goes to the log.
+func _sa_wait_end(cs) -> void:
+	var sec := (OS.get_ticks_msec() - int(bots[cur]["sa_w0"])) / 1000.0
+	bots[cur].erase("sa_w0")
+	var ready := true
+	for i in _humans():
+		if i != B and not cs._player_pressed_go_button[i]:
+			ready = false
+	var end := "ready" if ready else "timeout"
+	print("BRIDGE shop wait dev=", dev, " wave=", RunData.current_wave, " s=", sec, " end=", end)
 
 
 # aborted (co-op): the run interrupted by exiting to the menu, restarting from pause or closing the game; the wave in progress goes to

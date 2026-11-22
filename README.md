@@ -10,8 +10,8 @@ with them. A CPU wears a small animated terminal over its eyes.
 Requires Brotato 1.2.x (tested with 1.2.0.1). The bridge does not load in older versions such as 1.1.13.2;
 the launcher stops with a message then. On Steam update the game and leave any beta (Properties > Betas: None).
 
-1. Download `Brotato-BotPlayer-1.2.9.zip` from
-   [release v1.2.9](https://github.com/devdo-eu/Brotato-BotPlayer/releases/tag/v1.2.9) and unpack it into a folder of
+1. Download `Brotato-BotPlayer-1.2.10.zip` from
+   [release v1.2.10](https://github.com/devdo-eu/Brotato-BotPlayer/releases/tag/v1.2.10) and unpack it into a folder of
    your choice. No Docker or Python is needed.
 2. Double-click `Start Brotato BotPlayer.bat` in that folder (you must own the game; Steam recommended (uses your
    Steam profile and its saves); the mod also starts without Steam). Windows may ask once before it runs a file from
