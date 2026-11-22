@@ -59,7 +59,11 @@ DEFAULTS = ["--external-game", "--move-policy", "heur2br", "--shop-policy", "heu
 # --move-set, in --replay through setattr (the exe check compares the same settings). Helper goes for meca fruit
 # (policies.HelperMove.MECA_FRUIT, since v1.2.9).
 # the RL CPU goes for meca fruit through the shadow helper (policies.RLMove.RL_FRUIT, since v1.2.9)
-NATIVE_SET = {"helper": {"MECA_FRUIT": 1}, "rl": {"RL_FRUIT": 1}}
+# v1.2.11: the RL CPU shop masks celery_tea, peacock and scarf (policies.MLShop.RL_BAN_NW); --move-set sets an
+# attribute of the shop policy, --shop-replay too
+# v1.2.11: the Helper shop prices next-wave enemy buffs (policies.HeurShop2)
+NATIVE_SET = {"helper": {"MECA_FRUIT": 1, "EP_CELERY_BAN": 2, "NW_PEACOCK": 1, "NW_EL": 3, "NW_EARLY": 9},
+              "rl": {"RL_FRUIT": 1, "RL_BAN_NW": 1}}
 POLICIES = {"heur2": "heur2br", "heur3": "heur3", "helper": "helper", "ml": "mlc", "rl": "rl"}
 
 
@@ -81,7 +85,7 @@ def replay(out, games, view=True, fog=True, policy="heur2br"):
                                         "dir": move.decide(v).get("dir", 0)}) + "\n")
 
 
-def shop_replay(out, shop_name, games):
+def shop_replay(out, shop_name, games, policy=None):
     model = os.environ.get("SHOP_MODEL")
     with open(out, "w", encoding="utf-8") as f:
         for g in games:
@@ -97,6 +101,13 @@ def shop_replay(out, shop_name, games):
                 shop.team_n = int(meta["players"])
             if hasattr(shop, "coop_index"):
                 shop.coop_index(meta.get("cpu_index"))
+            if hasattr(shop, "events"):
+                shop.events = meta.get("events")  # NW_EL like run.py on the meta message
+            # release settings as in the game (--move-set goes to the shop when it has the attribute)
+            # policy: the variant from --policy (e.g. helper with the heur2 shop), without it the shop key (rl)
+            for k, v in NATIVE_SET.get(policy or POLICIES.get(shop_name, shop_name), {}).items():
+                if hasattr(shop, k):
+                    setattr(shop, k, v)
             for i, m in enumerate(ms):
                 t = m.get("type")
                 if t not in ("shop", "upgrade", "item_box"):
@@ -150,7 +161,7 @@ def main():
             raise SystemExit(f"--policy: one of {', '.join(POLICIES)}")
         policy, argv = POLICIES[argv[1]], argv[2:]
     if argv[:1] == ["--shop-replay"]:
-        shop_replay(argv[1], argv[2], argv[3:])
+        shop_replay(argv[1], argv[2], argv[3:], policy=policy if sys.argv[1:2] == ["--policy"] else None)
         return
     if argv[:1] == ["--replay"]:
         replay(argv[1], argv[2:], policy=policy)

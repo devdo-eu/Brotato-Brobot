@@ -16,6 +16,7 @@ import os
 import struct
 import sys
 from array import array
+from itertools import chain
 
 PATHS = {2: "avxvnni", 1: "avx2", 0: "scalar"}
 LOAD_ERR = {-1: "bad header", -2: "bad version or dimensions", -3: "bad file size", -4: "out of memory"}
@@ -149,9 +150,7 @@ class Mlkc:
         n = len(feat)
         if n == 0 or len(feat[0]) != self.F:
             raise ValueError(f"mlkc: {n} tokens with {len(feat[0]) if n else 0} features, model has F={self.F}")
-        f = array("f")
-        for row in feat:
-            f.extend(row)
+        f = array("f", chain.from_iterable(feat))  # the same float32 as extend row by row
         c, t = array("i", cat), array("i", typ)
         fp = (C.c_float * len(f)).from_buffer(f)
         cp = (C.c_int32 * n).from_buffer(c)

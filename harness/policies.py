@@ -2230,15 +2230,35 @@ class HeurShop2(HeurShop):
     LOCK_PRICE, LK_TIER, LK_END, LK_K = True, 2, 20, 2.0
     DMG_CO = (0.0, 0.7, 0.3, 0.3, 0.7, 0.8, 1.9, 2.8, 8.4, 10.5, 9.5, 14.6, 6.4, 6.7, 5.7, 35.3, 21.1, 63.7, 50.8, 38.4)
 
+    # "nw" variant (helper celery: 20 of 66 buyers died in the next wave against 1.2% in the control). NW_PEACOCK:
+    # enemy_damage in the next wave (peacock) is priced like celery, penalty x number of players (_ep_n), instead of
+    # textkey.tk_next_wave for one player. NW_EL > 0: next-wave penalties (celery, scarf, peacock with NW_PEACOCK) x NW_EL
+    # when the next wave has an elite or a horde (events from meta, run.py sets self.events). Used together with
+    # EP_CELERY_BAN=2. Default 0 (bit for bit).
+    NW_PEACOCK, NW_EL = 0, 0.0
+    # NW_EARLY (bait or scarf bought before waves 3-9: 15 helper deaths on 87 purchases, 17% against 2-4% at base; bait
+    # has no penalty): ban bait, scarf and celery in the shops before wave NW_EARLY inclusive (inv wave + 1 <= NW_EARLY).
+    # 0 = unchanged.
+    NW_EARLY, NW_EARLY_IDS = 0, ("item_bait", "item_scarf", "item_celery_tea")
+    events = None
+
+    def _nw_el(self, inv):
+        if not self.NW_EL:
+            return 1.0
+        nw = max(1, inv.get("wave", 1)) + 1
+        return self.NW_EL if any(e[0] == nw for e in (self.events or {}).get("elites") or []) else 1.0
+
     def _enemy_pen(self, key, val, tk, inv):
         """Penalty (positive; negative = benefit) for an effect on enemies, or None when the effect goes through ordinary pricing."""
         nxt = min(max(inv.get("wave", 1), 0), 19)
         perm = self._ep_n() * sum(self.DMG_CO[nxt:]) * val / 100.0
         if tk == "effect_stat_next_wave":
             if key == "enemy_health" and (self.EP_CELERY or self.ENEMY_PRICE):
-                return self._ep_n() * self.DMG_CO[nxt] * val / 100.0
+                return self._ep_n() * self.DMG_CO[nxt] * val / 100.0 * self._nw_el(inv)
             if key == "enemy_speed" and val > 0 and self.ENEMY_PRICE:
-                return self._ep_n() * self.DMG_CO[nxt] * val / 100.0
+                return self._ep_n() * self.DMG_CO[nxt] * val / 100.0 * self._nw_el(inv)
+            if key == "enemy_damage" and self.NW_PEACOCK:
+                return self._ep_n() * textkey.DMG[nxt] * val / 100.0 * self._nw_el(inv)
         elif not tk:
             if key in ("enemy_health", "enemy_damage") and self.ENEMY_PRICE:
                 return perm * self.EP_PERM_K
@@ -2998,6 +3018,8 @@ class HeurShop2(HeurShop):
             it = dict(it, effects=E)
         if self._hide and it.get("id") in self._hide:
             return -1000.0
+        if self.NW_EARLY and it.get("id") in self.NW_EARLY_IDS and inv.get("wave", 1) + 1 <= self.NW_EARLY:
+            return -1000.0
         for key, val, _ in E:
             if (key == "hp_start_next_wave" and val < 0) or (key == "lose_hp_per_second" and val > 0):
                 return -1000.0
@@ -3265,6 +3287,11 @@ class HumanShop(HeurShop2):
     _STANDIN = True
     # helper switches (--move-set) do not apply to the human stand-in
     UP_RR = property(lambda self: False, lambda self, v: None)
+    # nw variant: humans do buy celery and peacock, so the human stand-in stays bit for bit
+    EP_CELERY_BAN = property(lambda self: 0.0, lambda self, v: None)
+    NW_PEACOCK = property(lambda self: 0, lambda self, v: None)
+    NW_EL = property(lambda self: 0.0, lambda self, v: None)
+    NW_EARLY = property(lambda self: 0, lambda self, v: None)
 
     def __init__(self, seed, **kw):
         super().__init__(seed, **kw)
@@ -3308,6 +3335,16 @@ class MLShop(HeurShop2):
     # come from the heur2 rules (_meca, _meca_opts); the model makes the other decisions. Off by default (series pass
     # --move-set ML_MECA=1).
     ML_MECA = 0
+    # RL_BAN_NW (a celery_tea buyer dies in the next wave in 25 of 77 cases, Helper 20 of 66; replaying the shop on
+    # recorded co-op games changes only purchases of the masked items, 2/1741 and 9/3152 decisions): with 1 the model
+    # does not buy effect_stat_next_wave items that buff enemies (enemy_health, enemy_damage, enemy_speed > 0: celery_tea,
+    # peacock, scarf). bait is not masked. Default 0 (--move-set RL_BAN_NW=1)
+    RL_BAN_NW = 0
+    NW_KEYS = ("enemy_health", "enemy_damage", "enemy_speed")
+
+    def _ban_nw(self, o):
+        return any(len(e) >= 3 and e[2] == "effect_stat_next_wave" and e[0] in self.NW_KEYS and (e[1] or 0) > 0
+                   for e in o.get("effects") or [])
 
     BACKEND = "mlshop"  # module with load and forward: mlshop (numpy) or mlshopc (C kernel in mlk2.dll, BotPlayer.exe)
 
@@ -3353,6 +3390,10 @@ class MLShop(HeurShop2):
             for s_, it in enumerate(m["items"][:shopenc.N_O]):
                 if it.get("id") in self._hide:
                     legal[shopenc.ACT_BUY + s_] = 0
+        if self.RL_BAN_NW:
+            for s, o in enumerate(m["items"][:shopenc.N_O]):
+                if self._ban_nw(o):
+                    legal[shopenc.ACT_BUY + s] = 0
         logits, _v = self.mlshop.forward(self.W, cat, ids, X, tm)
         a = max((k for k in range(shopenc.A) if legal[k]), key=lambda k: (float(logits[k]), -k))
         kind = shopenc.kind(a)

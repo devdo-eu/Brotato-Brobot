@@ -27,8 +27,14 @@ SCALE = 500.0
 MAT_CELL = 150.0
 
 
+_TID = {}
+
+
 def type_id(name):
-    return 1 + zlib.crc32(name.encode("utf-8")) % (N_TYPES - 1) if name else 0
+    t = _TID.get(name)
+    if t is None:
+        t = _TID[name] = 1 + zlib.crc32(name.encode("utf-8")) % (N_TYPES - 1) if name else 0
+    return t
 
 
 def _rel(o, px, py):
@@ -40,13 +46,16 @@ def _sorted(objs, px, py, cap):
     return sorted(objs, key=lambda o: (o["pos"][0] - px) ** 2 + (o["pos"][1] - py) ** 2)[:cap]
 
 
+_ZERO = [0.0] * F
+
+
 def _row(dx, dy, vx=0.0, vy=0.0, r=0.0, extra=()):
-    row = [0.0] * F
-    row[0], row[1], row[2], row[3] = dx, dy, vx, vy
-    row[4] = r / 50.0
-    row[5] = math.hypot(dx, dy)
-    for i, v in enumerate(extra):
-        row[6 + i] = float(v)
+    # the same values as the loop over extra (speed-up, bit for bit); more than F - 6 features is an error as before
+    if len(extra) > F - 6:
+        raise IndexError("list assignment index out of range")
+    row = [dx, dy, vx, vy, r / 50.0, math.hypot(dx, dy)]
+    row.extend(map(float, extra))
+    row.extend(_ZERO[len(row):])
     return row
 
 

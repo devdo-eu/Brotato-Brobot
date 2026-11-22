@@ -47,11 +47,15 @@ CPU types
           celery tea, scarf, peacock or bait when a teammate starts the next wave at 1 HP (Weird Ghost) or
           loses HP every second (Blood Donation), and before such a purchase it waits up to 20 s for the
           humans to press Go.
+          Since v1.2.11 Helper prices items that strengthen the next wave higher (peacock per player, three
+          times before an elite or horde wave), no longer buys celery tea and buys no bait or scarf before
+          waves 1-9.
   RL     movement from a model trained with reinforcement learning; shop, level-ups and crates from a learned
           shop model (S4d since v1.2.6); since v1.2.8 it spends Primal Dread meca parts with the Helper rule
           (more wins in co-op test series: 42 against 17 differing pairs). Since v1.2.9 it walks to a meca
           fruit within 300 px when it can eat it (with the Helper vetoes on threats); otherwise the model
-          moves. In the test series the u440 movement beat Helper in teams of 2 and was level with
+          moves. Since v1.2.11 its shop does not buy celery tea, peacock or scarf (items that strengthen
+          enemies in the next wave). In the test series the u440 movement beat Helper in teams of 2 and was level with
           it in teams of 4; the RL CPU of release v1.2 was level with Helper in teams of 3 (see docs/RESULTS.md
           on GitHub). Without move_rl.mlk2 it moves like Helper; without shop_rl.npz it buys, levels up
           and opens crates like Helper.
