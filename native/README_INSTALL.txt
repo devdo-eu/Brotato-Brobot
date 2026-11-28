@@ -29,7 +29,8 @@ Install
      For a copy from another store:
        powershell -ExecutionPolicy Bypass -File start_botplayer.ps1 -GameDir "<directory with Brotato.exe and Brotato.pck>" -NoSteam
   3. On the co-op character selection screen add a CPU with the "+ CPU Helper" or "+ CPU RL" button, or with F9 or
-     View on a gamepad (these add Helper; start the launcher with -CpuPolicy rl to make them add RL).
+     View on a gamepad (these add Helper; start the launcher with -CpuPolicy rl to make them add RL). R3 or
+     Shift+F9 add the other variant (since v1.2.12).
      L3 removes the last added CPU. A team has at most 4 players.
 
 Update check
@@ -46,7 +47,7 @@ CPU types
           Since v1.2.10 (Helper and RL) in co-op the CPU sees its teammates in the shop: it does not buy
           celery tea, scarf, peacock or bait when a teammate starts the next wave at 1 HP (Weird Ghost) or
           loses HP every second (Blood Donation), and before such a purchase it waits up to 20 s for the
-          humans to press Go.
+          humans to press Go. Since v1.2.12 it waits up to 60 s and after that skips such items in that shop.
           Since v1.2.11 Helper prices items that strengthen the next wave higher (peacock per player, three
           times before an elite or horde wave), no longer buys celery tea and buys no bait or scarf before
           waves 1-9.
