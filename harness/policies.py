@@ -2429,11 +2429,13 @@ class HeurShop2(HeurShop):
     # the wave at 1 HP (Weird Ghost, hp_start_next_wave <= 0) or losing HP every second (Blood Donation, Bloody Hand) they
     # are banned. Before the humans press Go their purchases are unknown: the policy buys the rest, and when its remaining
     # purchase is RISKY it answers "wait" (the bridge asks again every 0.5 s), at most WAIT_MAX s from the first wait in
-    # the shop of the wave. Own ghost (hp_start_next_wave <= 0 for the CPU): no Bloody Hand or Blood Donation (heur2 does
+    # the shop of the wave. After the limit (60 s) the CPU gives up the RISKY items in this shop and buys the rest or
+    # nothing; up to v1.2.11 it bought them after 20 s without knowing what the humans bought. Own ghost
+    # (hp_start_next_wave <= 0 for the CPU): no Bloody Hand or Blood Donation (heur2 does
     # not buy them anyway, RLShop gets a mask). Without the "allies" field (series) the decisions are unchanged.
     RISKY = frozenset({"item_celery_tea", "item_scarf", "item_peacock", "item_bait"})
     OWN_GHOST_BAN = frozenset({"item_bloody_hand", "item_blood_donation"})
-    WAIT_MAX = 20.0
+    WAIT_MAX = 60.0
     _hide = frozenset()
 
     def shop(self, m):
@@ -2462,10 +2464,11 @@ class HeurShop2(HeurShop):
         ban = any(a.get("hp_start_next_wave", 100) <= 0 or a.get("lose_hp_per_second", 0) > 0 for a in al)
         ready = all(a.get("ready") for a in al if not a.get("cpu"))
         waited = 0.0 if self._sa_t0 is None else time.monotonic() - self._sa_t0
-        settled = ban or ready or waited >= self.WAIT_MAX
+        timeout = not ban and not ready and waited >= self.WAIT_MAX
+        settled = ban or ready or timeout
         own = self.OWN_GHOST_BAN if inv.get("effects", {}).get("hp_start_next_wave", 100) <= 0 else frozenset()
         if settled:
-            r = self._sa_try(m, own | self.RISKY if ban else own)
+            r = self._sa_try(m, own | self.RISKY if ban or timeout else own)
         else:
             st = self._sa_state()
             r = self._sa_try(m, own | self.RISKY)

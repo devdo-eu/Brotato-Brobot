@@ -858,7 +858,7 @@ func _cpu_box(cs, panel, i: int, join: bool):
 		var th = load("res://resources/themes/small_label_theme.tres")
 		if th != null:
 			hint.theme = th
-		hint.text = _tr("F9 / View: dodaj CPU %s\nL3: usuń CPU", "F9 / View: add CPU %s\nL3: remove CPU") % _cpu_label(_cpu_policy())
+		hint.text = _cpu_keys_hint()
 		box.add_child(hint)
 	else:
 		var lb = Label.new()
@@ -941,6 +941,16 @@ func _cpu_policy() -> String:
 	return v if v in CPU_VARIANTS else "helper"
 
 
+# Second CPU variant (R3 on the pad, Shift+F9 on the keyboard): the one that View / F9 does not add
+func _cpu_alt() -> String:
+	return "helper" if _cpu_policy() == "rl" else "rl"
+
+
+func _cpu_keys_hint() -> String:
+	return _tr("View / F9: + CPU %s\nR3 / Shift+F9: + CPU %s\nL3: usuń CPU", "View / F9: + CPU %s\nR3 / Shift+F9: + CPU %s\nL3: remove CPU") \
+		% [_cpu_label(_cpu_policy()), _cpu_label(_cpu_alt())]
+
+
 func _on_cpu_add_pressed(v: String) -> void:
 	_cpu_join(v)
 
@@ -1021,8 +1031,10 @@ func _cpu_resume_screen(cs) -> void:
 	if cpu_frames == 0:
 		cpu_resume_map = _cpu_slots_load()
 		print("BRIDGE cpu resume screen players=", RunData.get_player_count(), " map=", cpu_resume_map)
-		cpu_notes[-1] = {"pl": "Wznowienie: F9 / View dodaje CPU w slocie, na który czeka gra",
-			"en": "Resume: F9 / View adds a CPU to the slot the game is waiting for", "until": OS.get_ticks_msec() + 20000}
+		var vv := [_cpu_label(_cpu_policy()), _cpu_label(_cpu_alt())]
+		var pl := "Wznowienie: View / F9 dodaje CPU %s, R3 / Shift+F9 CPU %s w slocie, na który czeka gra" % vv
+		var en := "Resume: View / F9 adds CPU %s, R3 / Shift+F9 CPU %s to the slot the game is waiting for" % vv
+		cpu_notes[-1] = {"pl": pl, "en": en, "until": OS.get_ticks_msec() + 20000}
 	var n: int = CoopService.connected_players.size()
 	if n == 0 or n >= RunData.get_player_count() or cpu_frames < 10:
 		return
@@ -1086,6 +1098,7 @@ func _in_char_selection() -> bool:
 # action) removes the most recently added CPU. The slot buttons (mouse and player 0's focus) stay.
 const CPU_PAD_ADD := 10
 const CPU_PAD_REMOVE := 8
+const CPU_PAD_ADD_ALT := 9  # R3: the second variant (_cpu_alt); like 8 and 10 it has no action in the game input map
 
 
 func _input(event: InputEvent) -> void:
@@ -1105,11 +1118,14 @@ func _input(event: InputEvent) -> void:
 		var d: int = CoopService.GAMEPAD_REMAPPED_DEVICE_ID if event.device == 0 else event.device
 		if not CoopService.is_device_assigned(d):
 			return
-	if (event is InputEventKey and (event.scancode == KEY_F9 or event.physical_scancode == KEY_F9)) or (pad and event.button_index == CPU_PAD_ADD):
+	var f9: bool = event is InputEventKey and (event.scancode == KEY_F9 or event.physical_scancode == KEY_F9)
+	var alt: bool = (f9 and event.shift) or (pad and event.button_index == CPU_PAD_ADD_ALT)
+	if alt or f9 or (pad and event.button_index == CPU_PAD_ADD):
+		var v: String = _cpu_alt() if alt else _cpu_policy()
 		if _in_coop_resume():
-			_cpu_resume_join(_cpu_policy(), "F9/View")
+			_cpu_resume_join(v, "Shift+F9/R3" if alt else "F9/View")
 		else:
-			_cpu_join(_cpu_policy())
+			_cpu_join(v)
 		get_tree().set_input_as_handled()
 	elif _in_coop_resume():
 		return
@@ -5941,9 +5957,11 @@ func _focus_log(n: Control, s: String) -> void:
 
 
 # --bridge-cpu-test-pad=1: pad events through Input.parse_input_event as from a
-# real device, every 4 frames from 20. View (CPU_PAD_ADD) from human pad 0 adds n CPUs (helper variant), L3
-# (CPU_PAD_REMOVE) removes the last one, View from pad 3 (no player in the team) changes nothing, View from pad 0 adds it
-# back. After each step the CPU count against the expected one, at the end "BRIDGE cpu test pad ok=…" (smoke test).
+# real device, every 4 frames from 20. Human pad 0 adds n CPUs from --bridge-cpu-test-cpus: View (CPU_PAD_ADD) adds the
+# _cpu_policy variant, R3 (CPU_PAD_ADD_ALT) the _cpu_alt variant; L3 (CPU_PAD_REMOVE) removes the last one, View from
+# pad 3 (no player in the team) changes nothing, Shift+F9 adds _cpu_alt, L3 removes it, and the last step adds the
+# removed CPU back. After each step the CPU count and the variant of the last CPU against the expected ones, at the end
+# "BRIDGE cpu test pad ok=…" (smoke test).
 func _test_pad_press(device: int, button: int) -> void:
 	for pressed in [true, false]:
 		var e := InputEventJoypadButton.new()
@@ -5953,17 +5971,32 @@ func _test_pad_press(device: int, button: int) -> void:
 		Input.parse_input_event(e)
 
 
+func _test_pad_key_shift_f9() -> void:
+	for pressed in [true, false]:
+		var e := InputEventKey.new()
+		e.scancode = KEY_F9
+		e.physical_scancode = KEY_F9
+		e.shift = true
+		e.pressed = pressed
+		Input.parse_input_event(e)
+
+
 func _test_pad_steps(n: int) -> void:
+	var vs: Array = Array(_arg("cpu-test-cpus", "helper").split(","))
 	var steps := []
-	for _k in n:
-		steps.append(["view", 0, CPU_PAD_ADD])
-	steps.append(["l3", 0, CPU_PAD_REMOVE])
-	steps.append(["view_unjoined", 3, CPU_PAD_ADD])
-	steps.append(["view", 0, CPU_PAD_ADD])
+	for k in n:
+		var v: String = vs[k] if k < vs.size() else _cpu_policy()
+		steps.append(["r3" if v == _cpu_alt() else "view", 0, CPU_PAD_ADD_ALT if v == _cpu_alt() else CPU_PAD_ADD, v])
+	var last: Array = steps[steps.size() - 1] if n > 0 else ["view", 0, CPU_PAD_ADD, _cpu_policy()]
+	steps.append(["l3", 0, CPU_PAD_REMOVE, ""])
+	steps.append(["view_unjoined", 3, CPU_PAD_ADD, ""])
+	steps.append(["shift_f9", -1, -1, _cpu_alt()])
+	steps.append(["l3", 0, CPU_PAD_REMOVE, ""])
+	steps.append([last[0], 0, last[2], last[3]])
 	var want := [0]
 	for s in steps:
 		var w: int = want[want.size() - 1]
-		if s[0] == "view":
+		if s[0] in ["view", "r3", "shift_f9"]:
 			w += 1
 		elif s[0] == "l3":
 			w -= 1
@@ -5972,12 +6005,20 @@ func _test_pad_steps(n: int) -> void:
 	if cpu_frames < 20 or (cpu_frames - 20) % 4 != 0 or k > steps.size():
 		return
 	if k > 0:
+		var st: Array = steps[k - 1]
 		var ok: bool = bots.size() == want[k]
+		var got := ""
+		if ok and st[3] != "" and not bots.empty():
+			got = bots[bots.size() - 1]["variant"]
+			ok = got == st[3]
 		test_pad_ok = test_pad_ok and ok
-		printerr("BRIDGE cpu test pad step=", k, " ", steps[k - 1][0], " dev=", steps[k - 1][1], " bots=", bots.size(),
-			" want=", want[k], " ok=", ok)
+		printerr("BRIDGE cpu test pad step=", k, " ", st[0], " dev=", st[1], " bots=", bots.size(),
+			" want=", want[k], " variant=", got, " want_variant=", st[3], " ok=", ok)
 	if k < steps.size():
-		_test_pad_press(steps[k][1], steps[k][2])
+		if steps[k][0] == "shift_f9":
+			_test_pad_key_shift_f9()
+		else:
+			_test_pad_press(steps[k][1], steps[k][2])
 	else:
 		printerr("BRIDGE cpu test pad ok=", test_pad_ok, " players=", CoopService.connected_players)
 

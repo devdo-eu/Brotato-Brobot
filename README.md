@@ -26,7 +26,7 @@ exists (one anonymous request, nothing downloaded; `-NoUpdateCheck` turns it off
 
 ## CPU players in the game
 
-- **Add**: "+ CPU Helper" or "+ CPU RL" on the co-op character screen, or F9 / View on the gamepad (adds Helper).
+- **Add**: "+ CPU Helper" or "+ CPU RL" on the co-op character screen, or View / F9 (adds Helper) and R3 / Shift+F9 (adds RL).
   A team has at most 4 players.
 - **Remove**: L3 removes the last added CPU; "Remove (L3)" in the CPU panel removes the selected one.
 - **Helper** plays hand-written heuristics; **RL** moves with a model trained with PPO (u440) and buys with a
