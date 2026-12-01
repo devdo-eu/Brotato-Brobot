@@ -1756,6 +1756,10 @@ class MLCMove:
     """
 
     SAMPLE, TEMP = 0, 1.0
+    # FAR_HONEST=1: enemy_far only from the player's view (screen frame and fog, enemies_seen); FAR_K > 0: limit of
+    # enemy_far tokens (encode). Weights trained with these settings need the same ones in the game (the farh u40
+    # weights since v1.2.13: --move-set FAR_HONEST=1 FAR_K=48, set by BotPlayer.exe for rl)
+    FAR_HONEST, FAR_K = 0, 0
 
     def __init__(self, seed, model=None, **_):
         import encode
@@ -1772,7 +1776,14 @@ class MLCMove:
 
     def decide(self, s):
         import encode
-        lg, v = self.k.forward_v(*encode.encode(s, self.prev_dir))
+        if self.FAR_HONEST or self.FAR_K:
+            if not getattr(self, "_far_logged", False):
+                self._far_logged = True
+                print(f"MLCMove: far_honest={int(self.FAR_HONEST)} far_k={int(self.FAR_K)}", flush=True)
+            x = encode.encode(s, self.prev_dir, far_honest=bool(self.FAR_HONEST), far_k=int(self.FAR_K))
+        else:
+            x = encode.encode(s, self.prev_dir)
+        lg, v = self.k.forward_v(*x)
         if self.SAMPLE:
             import os
             import numpy as np
@@ -1844,6 +1855,25 @@ class RLMove:
     @property
     def SHOT_PRED(self):
         return self.helper.SHOT_PRED
+
+    # the model's enemy_far view: --move-set FAR_HONEST / FAR_K goes to MLCMove, not to the shadow helper
+    @property
+    def FAR_HONEST(self):
+        return self.ml.FAR_HONEST if self.ml is not None else MLCMove.FAR_HONEST
+
+    @FAR_HONEST.setter
+    def FAR_HONEST(self, v):
+        if self.ml is not None:
+            self.ml.FAR_HONEST = v
+
+    @property
+    def FAR_K(self):
+        return self.ml.FAR_K if self.ml is not None else MLCMove.FAR_K
+
+    @FAR_K.setter
+    def FAR_K(self, v):
+        if self.ml is not None:
+            self.ml.FAR_K = v
 
     def set_zone(self, z):
         self.helper.set_zone(z)
@@ -2211,11 +2241,12 @@ class HeurShop2(HeurShop):
     # not priced in _score). Games with it bought by wave 15 (301 of 1186) lose on 16-19 more often by +0.19 in the strata of
     # spending and weapon tiers. Penalty = K_DPS · 100 · drop in team DPS (_team) with a floor of 45 frames after
     # attack speed over the whole attack cycle, from every wave.
-    # A floor already owned (item in the inventory) counts in the base. Disabled by default. cf shop() on ref states
+    # A floor already owned (item in the inventory) counts in the base. On by default since v1.2.13 (HumanShop keeps it
+    # off). cf shop() on ref states
     # (no propagation): changes 0.16–0.38% of decisions from wave 6, choice of ball_and_chain in cf _score 717 → 81.
     # MCD_AS: the item stays until the end of the game and attack speed grows (ref: end of game p25 81, median 117), so the DPS
     # drop is computed at attack speed of at least MCD_AS; other stats unchanged.
-    MIN_CD, MCD_AS = False, 60.0
+    MIN_CD, MCD_AS = True, 60.0
     # LOCK_PRICE: item_knot has lock_current_weapons (shop_items_container.gd:103,
     # base_shop.gd:71/712), after the purchase weapons neither merge nor get sold; a new weapon only goes into a free slot.
     # _score saw only +15% damage and +15 HP. In the user's game p2 bought the knot on wave 8 and stayed with knife_1 until 29.
@@ -3295,6 +3326,8 @@ class HumanShop(HeurShop2):
     NW_PEACOCK = property(lambda self: 0, lambda self, v: None)
     NW_EL = property(lambda self: 0.0, lambda self, v: None)
     NW_EARLY = property(lambda self: 0, lambda self, v: None)
+    # MIN_CD prices the Helper's shop; the human stand-in stays bit for bit
+    MIN_CD = property(lambda self: False, lambda self, v: None)
 
     def __init__(self, seed, **kw):
         super().__init__(seed, **kw)
@@ -3349,6 +3382,15 @@ class MLShop(HeurShop2):
         return any(len(e) >= 3 and e[2] == "effect_stat_next_wave" and e[0] in self.NW_KEYS and (e[1] or 0) > 0
                    for e in o.get("effects") or [])
 
+    # RL_MINCD (the RL counterpart of the Helper's MIN_CD): ball_and_chain has minimum_weapon_cooldowns 45, which cuts
+    # fast weapons (knife: DPS x0.88 on wave 12, x0.77 on 17). With 1 the model does not buy or take from a crate an
+    # item with this effect when the heur2 _min_cd_pen (team DPS drop at attack speed >= MCD_AS) is > 0.
+    # On by default since v1.2.13; --move-set RL_MINCD=0 restores the old shop.
+    RL_MINCD = 1
+
+    def _ban_mincd(self, o, inv):
+        return self._min_cd_pen(o.get("effects") or [], inv) > 0
+
     BACKEND = "mlshop"  # module with load and forward: mlshop (numpy) or mlshopc (C kernel in mlk2.dll, BotPlayer.exe)
 
     def __init__(self, seed, model=None, **kw):
@@ -3396,6 +3438,10 @@ class MLShop(HeurShop2):
         if self.RL_BAN_NW:
             for s, o in enumerate(m["items"][:shopenc.N_O]):
                 if self._ban_nw(o):
+                    legal[shopenc.ACT_BUY + s] = 0
+        if self.RL_MINCD:
+            for s, o in enumerate(m["items"][:shopenc.N_O]):
+                if self._ban_mincd(o, inv):
                     legal[shopenc.ACT_BUY + s] = 0
         logits, _v = self.mlshop.forward(self.W, cat, ids, X, tm)
         a = max((k for k in range(shopenc.A) if legal[k]), key=lambda k: (float(logits[k]), -k))
@@ -3446,6 +3492,8 @@ class MLShop(HeurShop2):
         if self.W.get("enc", 1) < 4:
             return super().item_box(m)
         self._seen([m["item"]])
+        if self.RL_MINCD and self._ban_mincd(m["item"], m["inv"]):
+            return {"take": False}
         a, _ = self._ml_pick(shopenc.encode_box(m, max(getattr(self, "team_n", 0), 1), self.W["vocab"]))
         return {"take": a == shopenc.ACT_BUY}
 

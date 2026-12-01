@@ -20,6 +20,30 @@ and no loss in the other team sizes.
 | 3 CPU | 1101–1200 | 100 | 26.04 | 94/100 |
 | 4 CPU | 1101–1200 | 100 | 25.29 | 90/100 |
 
+## RL movement model farh u40
+
+Shipped since v1.2.13. farh u40 is u440 fine-tuned with PPO for 40 updates (rewards as for u440) with an honest far
+view: the `enemy_far` tokens come only from the enemies the player sees (screen frame and fog, `enemies_seen`), at most
+48 of them (`encode.encode(far_honest=True, far_k=48)`, `--move-set FAR_HONEST=1 FAR_K=48`; u440 took them from the
+whole map). These weights need those settings; `BotPlayer.exe --policy rl` sets them.
+
+farh u40 against u440, both as the RL CPU of v1.2.12 (S4d shop, meca fruit, next-wave ban, ball_and_chain ban), in
+teams of the `human` stand-in and the RL CPU (2 players: one of each; 4 players: two of each), seeds 101–300, paired:
+
+| Team | Pairs | Last wave capped at 20, Δ | Last wave uncapped, Δ | Wins farh u40 / u440 |
+| --- | --- | --- | --- | --- |
+| 2 players | 200 | +0.17 | +0.60 | 147 / 140 (p 0.51) |
+| 4 players | 200 | +0.07 | −0.34 | 127 / 134 (p 0.52) |
+
+Over all 400 pairs the capped difference is +0.12 ± 0.25. The criterion for replacing the RL model was "not worse":
+capped Δ ≥ −0.1 and no significant drop in wins (p ≥ 0.1) in both team sizes. farh u40 meets it; it shows no
+significant gain.
+
+The farh u40 weights (`move_rl.npz`, 12 737 312 bytes, sha256
+`cd314f74f54e650f5a47de5a210cea9abc570cfa41ea2853e4a1635fd0cc8d9b`) are attached to the GitHub release;
+`move_rl.mlk2` (4 302 912 bytes, sha256 `211960e9ab016676052f1bef40e0116ea35b819a57b217dbec2fe7c2c4d37974`) is in the
+release zip.
+
 ## RL movement model u440
 
 u440 (`ml`) against `helper`, both with the `heur2` shop, paired:

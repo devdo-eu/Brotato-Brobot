@@ -24,6 +24,7 @@ import run  # noqa: E402
 
 class A:
     external_game = True
+    series_child = False
 
 
 def boom():

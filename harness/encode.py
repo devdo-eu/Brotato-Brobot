@@ -84,10 +84,16 @@ def _enemy_row(e, px, py, me):
                  (mt[0] - px) / SCALE if mt else 0.0, (mt[1] - py) / SCALE if mt else 0.0))
 
 
-def encode(s, prev_dir=0, n_tok=N_TOK):
+def encode(s, prev_dir=0, n_tok=N_TOK, far_honest=False, far_k=0):
     """Returns (feat [n][F], cat [n], type [n]) for n <= n_tok tokens; padding is done by the trainer or the runtime. With n_tok
-    smaller than N_TOK the category limits are scaled proportionally (at least 1)."""
+    smaller than N_TOK the category limits are scaled proportionally (at least 1).
+    far_honest=True: enemy_far only from the player's view (enemies_seen from threat_view, i.e. the screen frame and fog
+    of honest_view), without the enemies of the whole map. far_k > 0: limit of enemy_far instead of CAP (e.g. 48, up to
+    N_TOK - 24 + far_k tokens in all). The weights need no change: the network has no position embeddings, so any number
+    of tokens works. With the defaults the encoder is bit for bit as before."""
     cap = {k: max(1, v * n_tok // N_TOK) for k, v in CAP.items()}
+    if far_k:
+        cap["enemy_far"] = max(1, far_k * n_tok // N_TOK)
     p = s["player"]
     px, py = p["pos"]
     x0, y0, x1, y1 = s.get("map") or (0, 0, 2048, 1536)
@@ -114,7 +120,8 @@ def encode(s, prev_dir=0, n_tok=N_TOK):
         cat.append(1)
         typ.append(type_id(e.get("type")))
     ids = {e.get("id") for e in near}
-    far = [e for e in (s.get("enemies_all") or s.get("enemies_seen") or []) if e.get("id") not in ids]
+    src = (s.get("enemies_seen") if "enemies_seen" in s else near) if far_honest else (s.get("enemies_all") or s.get("enemies_seen"))
+    far = [e for e in (src or []) if e.get("id") not in ids]
     for e in _sorted(far, px, py, cap["enemy_far"]):
         feat.append(_enemy_row(e, px, py, me))
         cat.append(9)

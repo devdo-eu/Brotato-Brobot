@@ -536,7 +536,10 @@ def main():
     # human stand-in (human movement) gets the heur2 shop with random purchases (HumanShop); also with --shop-policy rl:
     # in CPU RL series all players get --shop-policy rl, and the human does not buy with the CPU RL model
     shop_name = "human" if a.move_policy == "human" and a.shop_policy in ("heur2", "rl") else a.shop_policy
-    shop = policies.SHOP[shop_name](a.seed, danger=a.danger, model=a.model, endpoint=a.endpoint)
+    # --model is the movement weights (RL actors: --move-policy mlc --model move_rl.npz); the rl shop reads its weights from
+    # MLSHOP_RL_WEIGHTS or next to the exe, so --model does not apply to it (a movement .npz in RLShop: KeyError vocab)
+    shop = policies.SHOP[shop_name](a.seed, danger=a.danger, model=None if shop_name == "rl" else a.model,
+                                    endpoint=a.endpoint)
     move_set = {}
     for kv in a.move_set:
         k, v = kv.split("=", 1)

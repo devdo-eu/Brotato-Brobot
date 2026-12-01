@@ -51,14 +51,14 @@ stores (GOG, Epic) should work, since the bridge does not depend on the platform
   Shift+F9 (since v1.2.12) add the other variant; a team has at most 4 players;
 - Helper: heuristic movement and shop (since v1.2.5 from wave 5 it sticks to the weapon family it holds most of and
   rerolls a level-up offer when the expected gain is worth the gold);
-  RL: movement from the u440 model; shop, level-ups (including the level-up reroll) and crates from the S4d shop
+  RL: movement from the farh u40 model (u440 up to v1.2.12); shop, level-ups (including the level-up reroll) and crates from the S4d shop
   model (since v1.2.6; before that the S3 shop model with level-ups and crates as Helper); an RL CPU plays the model
   with any number of players;
 - without `move_rl.mlk2` next to `BotPlayer.exe`, or with a broken file or an exe built without `ML=...`, an RL CPU
   moves like Helper for the whole run; without `shop_rl.npz` (or with a broken file, or without `ML=...`) it buys,
   levels up and opens crates like Helper for the whole run;
-- a CPU wears a small animated terminal over its eyes, so you can tell it from human players in the wave, the shop
-  and the character screen;
+- a Helper CPU wears a small animated terminal over its eyes, an RL CPU (since v1.2.13) a chrome robot skull with
+  red glowing eyes, so you can tell a CPU from human players in the wave, the shop and the character screen;
 - remove: L3 removes the last added CPU; the "Remove (L3)" button in the CPU panel removes the selected one;
 - a CPU always plays Well-Rounded and picks its own starting weapon; after "New run" it rejoins by itself;
 - if `BotPlayer.exe` stops, the CPU stands still with a message on screen and the bridge restarts the process;

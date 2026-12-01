@@ -32,8 +32,8 @@ that has all content unlocked; series played with it are comparable only with ea
   teammates and the version shipped in `BotPlayer.exe`.
 - `ml` (movement): a small transformer trained by behaviour cloning on `helper` and then PPO; inference is
   numpy only, weights are a `.npz` file passed with `--model`. `mlc` is the same model through the `mlk2` kernel.
-- `rl` (movement): `mlc` with the u440 weights (`move_rl.mlk2` next to `BotPlayer.exe`); the "RL" CPU type of the
-  bridge.
+- `rl` (movement): `mlc` with the farh u40 weights since v1.2.13 (u440 before; `move_rl.mlk2` next to `BotPlayer.exe`,
+  with `--move-set FAR_HONEST=1 FAR_K=48` set by `BotPlayer.exe`); the "RL" CPU type of the bridge.
 - `ml` (shop): the S3 shop model, see [RESULTS.md](RESULTS.md#shop-model-s3); `mlc` is the same model through the
   `mlk2` kernel, and `rl` is `mlc` with `shop_rl.npz` next to `BotPlayer.exe` (the shop of the "RL" CPU type, chosen by
   `BotPlayer.exe --policy rl`). `heur2` stays the default shop everywhere else. `heur2` prices the Primal Dread items
