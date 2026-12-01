@@ -4,7 +4,7 @@ CPU teammates for Brotato co-op on Windows: add up to three bot players on the c
 with them. A Helper CPU wears a small animated terminal over its eyes, an RL CPU a chrome robot skull with red
 glowing eyes.
 
-![Co-op wave with two CPU teammates](docs/screenshot.png)
+![Co-op wave with two CPU teammates: Helper with the terminal (left), RL with the chrome skull (right)](docs/screenshot.png)
 
 ## Download and run
 
@@ -62,8 +62,8 @@ S4d; see [docs/RESULTS.md](docs/RESULTS.md#shop-model-s4d).
 
 Since v1.2.13 RL moves with farh u40: u440 fine-tuned with PPO for 40 updates with far enemies taken only from the
 player's view (screen frame and fog), up to 48 of them. Against the previous RL CPU (u440) in teams of a human
-stand-in and the RL CPU, 200 pairs each: 2 players wins 147 / 140 and last wave capped at 20 +0.17; 4 players wins
-127 / 134 (p 0.52) and +0.07; over 400 pairs +0.12 ± 0.25. It met the "not worse" criterion; there is no
+stand-in and the RL CPU, 400 pairs each: 2 players wins 286 / 284 and last wave capped at 20 +0.05; 4 players wins
+257 / 257 and −0.07. It met the "not worse" criterion; there is no
 significant gain. See [docs/RESULTS.md](docs/RESULTS.md#rl-movement-model-farh-u40).
 
 Full tables, tests and weight checksums: [docs/RESULTS.md](docs/RESULTS.md).

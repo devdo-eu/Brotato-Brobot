@@ -60,7 +60,7 @@ CPU types
           moves. Since v1.2.11 its shop does not buy celery tea, peacock or scarf (items that strengthen
           enemies in the next wave). Since v1.2.13 it does not buy or take from a crate ball_and_chain when
           its cooldown floor lowers the team DPS, and it moves with the farh u40 model, which sees only the
-          enemies on screen and outside the fog (level with u440 in test series of 400 pairs). It wears a
+          enemies on screen and outside the fog (level with u440 in test series of 800 pairs). It wears a
           chrome robot skull with red glowing eyes. In the test series the u440 movement beat Helper in teams of
           2 and was level with it in teams of 4; the RL CPU of release v1.2 was level with Helper in teams of 3
           (see docs/RESULTS.md on GitHub). Without move_rl.mlk2 it moves like Helper; without shop_rl.npz it buys, levels up
