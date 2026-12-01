@@ -14,7 +14,7 @@ python3 harness/mlkc.py export move_rl.npz dist/move_rl.mlk2  # needs numpy (Doc
 cp shop_s4d_int8.npz dist/shop_rl.npz                          # the S4d shop weights, used as they are
 ```
 
-`move_rl.npz` (u440) and `shop_s4d_int8.npz` are assets of the GitHub release (see [RESULTS.md](RESULTS.md));
+`move_rl.npz` (farh u40 since v1.2.13) and `shop_s4d_int8.npz` are assets of the GitHub release (see [RESULTS.md](RESULTS.md));
 `native/move_rl.txt` has the sha256 of all three weight files. Without `ML=...` the exe has only the Helper CPU.
 The exe gets the icon `native/botplayer.ico` (drawn by `native/botplayer_icon.py`) and Windows version info from
 `BP_VERSION` (four numbers, default `0.0.0.0`; a release passes its own, e.g. `BP_VERSION=1.2.8.0`) and `BP_PRODUCT`.
@@ -43,7 +43,7 @@ training weights `.npz` stay a separate asset. It refuses weights whose sha256 d
 | `harness/` | policies (`policies.py`: `helper` movement, `heur2` shop and others), state encoders, `run.py` for games in Docker |
 | `harness/mlmodel.py`, `harness/encode.py` | numpy inference for the learned movement policy (`--move-policy ml`) |
 | `harness/mlkc.py`, `native/mlk2/` | the same movement model through the C kernel `mlk2` (int8, AVX2 and AVX-VNNI paths), used by `BotPlayer.exe --policy rl`; `build_mlk2.sh` builds `mlk2.dll` and `mlk2.so` in Docker |
-| `native/move_rl.txt` | sha256 of the RL CPU weights (u440 `.npz`, the exported `move_rl.mlk2` and the shop weights `shop_rl.npz`) |
+| `native/move_rl.txt` | sha256 of the RL CPU weights (farh u40 `.npz`, the exported `move_rl.mlk2` and the shop weights `shop_rl.npz`) |
 | `harness/mlshop.py`, `harness/shopenc.py` | learned shop model S3/S4d (`--shop-policy ml`, numpy; S4d also level-ups and crates) |
 | `harness/mlshopc.py`, `native/mlk2/mlshop.c` | the same shop model through the C kernel in `mlk2` without numpy, used by the RL CPU in `BotPlayer.exe` |
 | `ml/` | training: behaviour cloning and DAgger (`train_bc.py`), PPO (`train_rl.py`), shop model (`shop_prep.py`, `shop_train.py`, `shop_dag.py`) |

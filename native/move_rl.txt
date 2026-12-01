@@ -1,7 +1,8 @@
-# Weights of the BotPlayer.exe rl policy: movement model u440, the file move_rl.mlk2 next to BotPlayer.exe.
+# Weights of the BotPlayer.exe rl policy: movement model farh u40 since v1.2.13 (u440 up to v1.2.12), the file move_rl.mlk2
+# next to BotPlayer.exe. farh u40 needs FAR_HONEST=1 FAR_K=48 (NATIVE_SET in heur2_main.py).
 # Export: python3 harness/mlkc.py export move_rl.npz move_rl.mlk2 (int8, mlk2 kernel). package_release.sh checks the mlk2 line.
-npz 76e76de61e25c8fcf7beefb2d193377009f4e90936b7c7e483581e5c5d3bfc35
-mlk2 229a262be7319b3078db14cf3f6ef25b59fd333ead903d5691ed0b7441141ac0
+npz cd314f74f54e650f5a47de5a210cea9abc570cfa41ea2853e4a1635fd0cc8d9b
+mlk2 211960e9ab016676052f1bef40e0116ea35b819a57b217dbec2fe7c2c4d37974
 # Shop of the RL CPU since v1.2.6: the S4d shop model (shop, level-ups, crates; ml/shop_s4d.txt, shop_s4d_int8.npz)
 # as shop_rl.npz next to BotPlayer.exe. package_release.sh checks the shop line.
 shop 1742fcc6d86e1fd2e9b64e8e2c5272f7b9e7765c732f4701705b3720e9594443

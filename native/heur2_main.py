@@ -53,7 +53,7 @@ DEFAULTS = ["--external-game", "--move-policy", "heur2br", "--shop-policy", "heu
 # --policy: name in the co-op menu -> policies.MOVE key
 # ml: movement model through the mlk2 kernel (policies.MLCMove), command line only (not in the bridge menu); needs an exe
 # built with ML=... (build_heur2.sh) or --model and MLK2_LIB
-# rl: movement of the RL model u440 through mlk2 (policies.RLMove, weights move_rl.mlk2 next to the exe) and the S3
+# rl: movement of the RL model (farh u40 since v1.2.13) through mlk2 (policies.RLMove, weights move_rl.mlk2 next to the exe) and the S3
 # shop (policies.RLShop, shop_rl.npz next to the exe); in the bridge menu as "+ CPU RL"
 # NATIVE_SET: movement policy attributes set by the exe (in test series through --move-set); in the game through
 # --move-set, in --replay through setattr (the exe check compares the same settings). Helper goes for meca fruit
@@ -62,8 +62,13 @@ DEFAULTS = ["--external-game", "--move-policy", "heur2br", "--shop-policy", "heu
 # v1.2.11: the RL CPU shop masks celery_tea, peacock and scarf (policies.MLShop.RL_BAN_NW); --move-set sets an
 # attribute of the shop policy, --shop-replay too
 # v1.2.11: the Helper shop prices next-wave enemy buffs (policies.HeurShop2)
+# v1.2.13: the RL movement model farh u40 was trained with enemy_far only from the player's view and a limit of 48 far
+# tokens (policies.MLCMove.FAR_HONEST/FAR_K); these weights need those settings. The old weights (u440, up to v1.2.12)
+# play with FAR_HONEST=0 FAR_K=0. --move-set on the command line wins over NATIVE_SET.
+# v1.2.13: ball_and_chain pricing in the Helper shop (policies.HeurShop2.MIN_CD) and its ban in the RL shop
+# (policies.MLShop.RL_MINCD) are on by default in policies.py
 NATIVE_SET = {"helper": {"MECA_FRUIT": 1, "EP_CELERY_BAN": 2, "NW_PEACOCK": 1, "NW_EL": 3, "NW_EARLY": 9},
-              "rl": {"RL_FRUIT": 1, "RL_BAN_NW": 1}}
+              "rl": {"RL_FRUIT": 1, "RL_BAN_NW": 1, "FAR_HONEST": 1, "FAR_K": 48}}
 POLICIES = {"heur2": "heur2br", "heur3": "heur3", "helper": "helper", "ml": "mlc", "rl": "rl"}
 
 

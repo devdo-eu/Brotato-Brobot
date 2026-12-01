@@ -1,17 +1,18 @@
 # Brotato-BotPlayer
 
 CPU teammates for Brotato co-op on Windows: add up to three bot players on the co-op character screen and play
-with them. A CPU wears a small animated terminal over its eyes.
+with them. A Helper CPU wears a small animated terminal over its eyes, an RL CPU a chrome robot skull with red
+glowing eyes.
 
-![Co-op wave with two CPU teammates](docs/screenshot.png)
+![Co-op wave with two CPU teammates: Helper with the terminal (left), RL with the chrome skull (right)](docs/screenshot.png)
 
 ## Download and run
 
 Requires Brotato 1.2.x (tested with 1.2.0.1). The bridge does not load in older versions such as 1.1.13.2;
 the launcher stops with a message then. On Steam update the game and leave any beta (Properties > Betas: None).
 
-1. Download `Brotato-BotPlayer-1.2.12.zip` from
-   [release v1.2.12](https://github.com/devdo-eu/Brotato-BotPlayer/releases/tag/v1.2.12) and unpack it into a folder of
+1. Download `Brotato-BotPlayer-1.2.13.zip` from
+   [release v1.2.13](https://github.com/devdo-eu/Brotato-BotPlayer/releases/tag/v1.2.13) and unpack it into a folder of
    your choice. No Docker or Python is needed.
 2. Double-click `Start Brotato BotPlayer.bat` in that folder (you must own the game; Steam recommended (uses your
    Steam profile and its saves); the mod also starts without Steam). Windows may ask once before it runs a file from
@@ -29,8 +30,8 @@ exists (one anonymous request, nothing downloaded; `-NoUpdateCheck` turns it off
 - **Add**: "+ CPU Helper" or "+ CPU RL" on the co-op character screen, or View / F9 (adds Helper) and R3 / Shift+F9 (adds RL).
   A team has at most 4 players.
 - **Remove**: L3 removes the last added CPU; "Remove (L3)" in the CPU panel removes the selected one.
-- **Helper** plays hand-written heuristics; **RL** moves with a model trained with PPO (u440) and buys with a
-  learned shop model.
+- **Helper** plays hand-written heuristics; **RL** moves with a model trained with PPO (farh u40 since v1.2.13, u440 before) and buys
+  with a learned shop model.
 - A CPU picks its own weapon, shops and levels up by itself, and rejoins after "New run".
 
 ## Results
@@ -58,6 +59,12 @@ CPU used the same code):
 
 Since v1.2.6 the RL CPU picks shop offers, level-ups (including the level-up reroll) and crates with the shop model
 S4d; see [docs/RESULTS.md](docs/RESULTS.md#shop-model-s4d).
+
+Since v1.2.13 RL moves with farh u40: u440 fine-tuned with PPO for 40 updates with far enemies taken only from the
+player's view (screen frame and fog), up to 48 of them. Against the previous RL CPU (u440) in teams of a human
+stand-in and the RL CPU, 400 pairs each: 2 players wins 286 / 284 and last wave capped at 20 +0.05; 4 players wins
+257 / 257 and −0.07. It met the "not worse" criterion; there is no
+significant gain. See [docs/RESULTS.md](docs/RESULTS.md#rl-movement-model-farh-u40).
 
 Full tables, tests and weight checksums: [docs/RESULTS.md](docs/RESULTS.md).
 

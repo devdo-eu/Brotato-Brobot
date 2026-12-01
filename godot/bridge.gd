@@ -4970,6 +4970,16 @@ class CpuMark extends Node2D:
 	var fx_last := 1.0
 	var unit = null  # player in a wave: after death (player.gd die frees the overlays, the body stays) the sign disappears
 	var bs := 1.0  # sign scale relative to the body sprite (with body: scale = bs × sprite scale)
+	# RL look: look "term" = the Helper's terminal; to choose from "eyes" (two red glowing eyes with a glow, lighting up at
+	# the wave start and pulsing), "cyborg" (eyes as in eyes, a metal plate around one eye and an antenna), "skull"
+	# (chrome robot skull on the face with eyes as in eyes) and "skull_lo" (skull with a trimmed glow, the default for RL).
+	# head_dy: top of the head rectangle relative to the eye center (wave-sprite pixels, negative).
+	var look := "term"
+	var head_dy := -34.0
+	var blobs := []  # the character's eye blobs (Rect2 in wave-sprite pixels relative to the sign center, without the flip)
+	var axis_dx := 0.0  # the body's symmetry axis (center of the potato.png outline) relative to the sign center, without the flip
+	var body_hw := 0.0  # half the width of the visible body (potato.png outline without the 8 px outline and shadow); 0: no limit
+	var fit := "cover"  # skull width: cover (covers the character's eyes) or body (inside the body outline)
 
 	func _process(d: float) -> void:
 		t += d
@@ -4996,12 +5006,224 @@ class CpuMark extends Node2D:
 		else:
 			position = base + Vector2(c.x * fx, c.y) * scale.y
 		var b := fmod(t, 1.0) < 0.6
-		if b != blink or fx != fx_last:
+		if b != blink or fx != fx_last or look in ["eyes", "cyborg", "skull", "skull_lo"]:
 			blink = b
 			fx_last = fx
 			update()
 
 	func _draw() -> void:
+		if look == "eyes":
+			_draw_eyes()
+		elif look == "cyborg":
+			_draw_cyborg()
+		elif look == "skull" or look == "skull_lo":
+			_draw_skull(0.4 if look == "skull_lo" else 1.0)
+		else:
+			_draw_term()
+		if dbg_head != null:
+			var c := eye.position + eye.size / 2.0
+			var hl := Vector2((dbg_head.x - c.x) * fx_last, dbg_head.y - c.y)
+			draw_rect(Rect2(hl - Vector2(8, 0.5), Vector2(16, 1)), Color(1, 0.1, 0.1))
+			draw_rect(Rect2(hl - Vector2(0.5, 8), Vector2(1, 16)), Color(1, 0.1, 0.1))
+			draw_rect(Rect2(Vector2(-6, -0.5), Vector2(12, 1)), Color(1, 0.3, 1))
+			draw_rect(Rect2(Vector2(-0.5, -6), Vector2(1, 12)), Color(1, 0.3, 1))
+
+	# disc of p pixels (the game's style): the p-grid squares whose center lies within r of c; top: upper half only
+	func _pdisc(c: Vector2, r: float, p: float, color: Color, top := false) -> void:
+		var n := int(ceil(r / p))
+		for iy in range(-n, 1 if top else n):
+			for ix in range(-n, n):
+				var q := Vector2(ix + 0.5, iy + 0.5) * p
+				if q.length() <= r:
+					draw_rect(Rect2(c + Vector2(ix, iy) * p, Vector2(p, p)), color)
+
+	# RL eye brightness: lights up at the wave start (the node is created with the wave; 0.35–1.2 s flicker and brighten),
+	# then pulses 0.75–1.0 (about 0.8 Hz), a short scan flash every 5 s (glow 1.6x)
+	func _eye_k() -> Array:
+		if t < 0.35:
+			return [0.0, 1.0]
+		if t < 1.2:
+			var on: bool = (t < 0.5 or t > 0.62) and (t < 0.75 or t > 0.85)
+			return [(t - 0.35) / 0.85 if on else 0.08, 1.0]
+		return [0.75 + 0.25 * sin(t * 5.0), 1.6 if fmod(t, 5.0) < 0.3 else 1.0]
+
+	# eye of radius r (socket; pupil 0.65 r): two round glow layers (translucent red), dark socket, red pupil,
+	# hot highlight
+	func _draw_eye(ec: Vector2, r: float, p: float, k: float, g: float, gl := 1.0) -> void:
+		if gl >= 1.0:
+			_pdisc(ec, r + p * 3.5, p, Color(1.0, 0.05, 0.02, 0.18 * k * g))
+			_pdisc(ec, r + p * 1.5, p, Color(1.0, 0.08, 0.03, 0.35 * k * g))
+		else:
+			_pdisc(ec, r + p, p, Color(1.0, 0.08, 0.03, 0.35 * gl * k * g))
+		_pdisc(ec, r, p, Color(0.07, 0.06, 0.08))
+		_pdisc(ec, max(p * 1.5, r * 0.65), p, Color(0.3, 0.02, 0.02).linear_interpolate(Color(1.0, 0.12, 0.05), k))
+		if k > 0.7:
+			draw_rect(Rect2(ec - Vector2(p, p), Vector2(p, p)), Color(1.0, 0.75, 0.55))
+
+	# RL eyes: [center, radius] for every eye blob of the character (blobs: eye pixel rectangles relative to the sign
+	# center, without the flip; the character's eyes are fully covered, also when flipped), radius = half the longer
+	# side of the blob + 1 pixel; without blobs (character without an eyes overlay) two eyes at ±10 px
+	func _eye_list(p: float) -> Array:
+		var out := []
+		for b in blobs:
+			var bc: Vector2 = b.position + b.size / 2.0
+			var r: float = clamp(max(b.size.x, b.size.y) / 2.0 + p, p * 3, p * 7) * dk
+			out.append([Vector2(round(bc.x * fx_last * dk / p) * p, round(bc.y * dk / p) * p), r])
+		if out.empty():
+			for s in [-1.0, 1.0]:
+				out.append([Vector2(s * round(10.0 * dk / p) * p, 0), p * 3.2])
+		return out
+
+	# 1: red glowing eyes only, over the character's eyes
+	func _draw_eyes() -> void:
+		var p: float = 2.0 * dk
+		var kg := _eye_k()
+		for e in _eye_list(p):
+			_draw_eye(e[0], e[1], p, kg[0], kg[1])
+
+	# 2: eyes as in 1, a metal plate around the eye on the flip side (exposed frame: rivets, ragged inner edge), an
+	# antenna with a red ball pulsing with the eyes on the other side of the head
+	func _draw_cyborg() -> void:
+		var ink := Color(0.07, 0.06, 0.08)
+		var p: float = 2.0 * dk
+		var s: float = fx_last
+		var kg := _eye_k()
+		var el := _eye_list(p)
+		# plate eye: the one furthest towards the flip side
+		var pe = el[0]
+		for e in el:
+			if e[0].x * s > pe[0].x * s:
+				pe = e
+		var hr: float = pe[1] + p * 2
+		var x0: float = pe[0].x - hr if s > 0 else pe[0].x - hr - p * 2
+		var pr := Rect2(Vector2(x0, pe[0].y - hr), Vector2(hr * 2 + p * 2, hr * 2))
+		draw_rect(pr.grow(p), ink)
+		draw_rect(pr, Color(0.62, 0.64, 0.7))
+		draw_rect(Rect2(pr.position, Vector2(pr.size.x, p)), Color(0.84, 0.86, 0.9))
+		draw_rect(Rect2(Vector2(pr.position.x, pr.end.y - p), Vector2(pr.size.x, p)), Color(0.42, 0.44, 0.5))
+		var xin: float = pr.position.x if s > 0 else pr.end.x - p
+		var xout: float = pr.end.x - p * 2 if s > 0 else pr.position.x + p
+		for j in int(pr.size.y / (p * 2)):
+			draw_rect(Rect2(Vector2(xin + (p if j % 2 == 0 else 0.0) * s, pr.position.y + j * 2 * p), Vector2(p, p * 2)), ink)
+		for y in [pr.position.y + p * 1.5, pr.end.y - p * 2.5]:
+			draw_rect(Rect2(Vector2(xout, y), Vector2(p, p)), Color(0.3, 0.31, 0.35))
+		for e in el:
+			_draw_eye(e[0], e[1], p, kg[0], kg[1])
+		var ax: float = -round(10.0 * dk / p) * p * s
+		var top: float = head_dy + 4.0 * dk
+		var bc := Vector2(ax, top - 18.0 * dk)
+		draw_rect(Rect2(Vector2(ax - p * 1.5, bc.y), Vector2(p * 3, top - bc.y)), ink)
+		draw_rect(Rect2(Vector2(ax - p * 0.5, bc.y), Vector2(p, top - bc.y - p)), Color(0.6, 0.62, 0.66))
+		_pdisc(bc, p * 3.75, p, ink)
+		_pdisc(bc, p * 2.75, p, Color(0.3, 0.02, 0.02).linear_interpolate(Color(1.0, 0.12, 0.05), kg[0]))
+		if kg[0] > 0.7:
+			draw_rect(Rect2(bc - Vector2(p, p), Vector2(p, p)), Color(1.0, 0.75, 0.55))
+
+	# 3: chrome robot skull on the face (a mask from above the eyes to the jaw): chrome bands from light at the top to
+	# dark at the bottom, cheekbone shadows, nasal hole, a row of teeth; sockets and red eyes as in 1 over the
+	# character's eyes; a chrome glint sweeps across diagonally every 3 s
+	func _draw_skull(gl := 1.0) -> void:
+		var ink := Color(0.07, 0.06, 0.08)
+		var p: float = 2.0 * dk
+		var kg := _eye_k()
+		# skull center horizontally on the body's symmetry axis (axis_dx: center of the potato.png outline relative to the
+		# sign center; computed from the eye blobs it sat off to the side), flipped with the character; eyes symmetric at
+		# the mean distance of the eye blobs from the axis; width such that the character's eye blobs are covered
+		var s: float = fx_last
+		var cx: float = round(axis_dx * s * dk / p) * p
+		var ext := 18.0
+		var d := 10.0
+		var ey := 0.0
+		var yt := -8.0
+		var yb := 8.0
+		if not blobs.empty():
+			ext = 0.0
+			d = 0.0
+			ey = 0.0
+			yt = 1e9
+			yb = -1e9
+			for b in blobs:
+				d += abs(b.position.x + b.size.x / 2.0 - axis_dx)
+				ey += b.position.y + b.size.y / 2.0
+				ext = max(ext, max(abs(b.position.x - axis_dx), abs(b.end.x - axis_dx)))
+				yt = min(yt, b.position.y)
+				yb = max(yb, b.end.y)
+			d /= blobs.size()
+			ey /= blobs.size()
+		var dd: float = round(max(d, 9.0) * dk / p) * p
+		var eyc: float = round(ey * dk / p) * p
+		var hw: float = ceil(max(max(ext * dk + p * 2, 15.0 * dk), dd + p * 6) / p) * p
+		# fit body (the default): skull with its outline (1.5 pixels) inside the body outline, the character's eyes may stick out
+		if fit == "body" and body_hw > 0:
+			hw = min(hw, max(dd + p * 4, floor((body_hw * dk - p * 1.5 - 1.0) / p) * p))
+		# fit face: about 40 px with the outline in the middle of the face, eyes closer to the axis, smaller sockets and a
+		# lower jaw; the character's eyes then stick out at the sides
+		var ring: float = p * 4.2
+		var er: float = p * 3.0
+		var mo: float = 18.0
+		if fit == "face":
+			hw = 17.0 * dk
+			dd = min(dd, max(p * 3, floor((hw - p * 3.8) / p) * p))
+			ring = p * 3.6
+			er = p * 2.6
+			mo = 15.0
+		var el := [[Vector2(cx - dd, eyc), ring], [Vector2(cx + dd, eyc), ring]]
+		var top: float = round((min(yt * dk, eyc - p * 5) - p * 3) / p) * p
+		var y1: float = max(yb * dk, eyc + p * 5)
+		var bot: float = round((y1 + mo * dk) / p) * p
+		var rows := int((bot - top) / p)
+		# outline and chrome by rows: rounded corners (2 rows at the top, 3 narrower at the bottom), jaw narrower than the skull
+		for pass_i in 2:
+			for j in rows:
+				var inset := 0.0
+				if j == 0:
+					inset = p * 3
+				elif j == 1:
+					inset = p
+				elif j >= rows - 6:
+					inset = p * (2 + (j - (rows - 6)) / 2)
+				var y: float = top + j * p
+				var f: float = float(j) / max(rows - 1, 1)
+				var c := Color(0.9, 0.92, 0.96).linear_interpolate(Color(0.62, 0.66, 0.74), clamp(f * 1.6, 0.0, 1.0))
+				if f > 0.62:
+					c = Color(0.55, 0.58, 0.66).linear_interpolate(Color(0.4, 0.43, 0.5), (f - 0.62) / 0.38)
+				if pass_i == 0:
+					draw_rect(Rect2(Vector2(cx - hw + inset - p * 1.5, y - (p * 1.5 if j == 0 else 0.0)), Vector2((hw - inset) * 2 + p * 3, p * (2.5 if j == 0 or j == rows - 1 else 1))), ink)
+				else:
+					draw_rect(Rect2(Vector2(cx - hw + inset, y), Vector2((hw - inset) * 2, p)), c)
+		# cheekbones: a dark band under each eye
+		for e in el:
+			draw_rect(Rect2(Vector2(e[0].x - e[1], e[0].y + e[1] + p), Vector2(e[1] * 2, p)), Color(0.36, 0.38, 0.45))
+		# nasal hole (inverted triangle) between the eyes below the eye line
+		var ny: float = round((y1 + p * 2) / p) * p
+		for j in 3:
+			draw_rect(Rect2(Vector2(cx - p * (1.5 - j * 0.5), ny + j * p), Vector2(p * (3 - j), p)), ink)
+		# teeth: a dark slot with light teeth every 2 pixels
+		var ty: float = bot - p * 5
+		var tw: float = hw - p * 4
+		draw_rect(Rect2(Vector2(cx - tw - p, ty - p), Vector2(tw * 2 + p * 2, p * 4)), ink)
+		var xx: float = cx - tw
+		while xx < cx + tw - p * 0.5:
+			draw_rect(Rect2(Vector2(xx, ty), Vector2(p, p * 2)), Color(0.86, 0.88, 0.92))
+			xx += p * 2
+		# glint: a light diagonal stripe at the top left (fixed) and a sweep every 3 s
+		draw_rect(Rect2(Vector2(cx - hw + p * 3, top + p * 2), Vector2(p * 3, p)), Color(1, 1, 1))
+		draw_rect(Rect2(Vector2(cx - hw + p * 2, top + p * 3), Vector2(p * 2, p)), Color(1, 1, 1, 0.8))
+		var ph: float = fmod(t, 3.0)
+		if ph < 0.6:
+			var gx: float = cx - hw + (ph / 0.6) * (hw * 2 + p * 8) - p * 4
+			for j in rows - 6:
+				var x: float = round((gx - j * p * 0.5) / p) * p
+				if x > cx - hw + p and x < cx + hw - p * 2:
+					draw_rect(Rect2(Vector2(x, top + j * p), Vector2(p * 2, p)), Color(1, 1, 1, 0.55))
+		for e in el:
+			# eyes in the skull's sockets (the skull covers the character's eyes, the eyes are smaller): dark socket ring
+			# 4 pixels, eye 3 pixels
+			_pdisc(e[0], ring, p, Color(0.3, 0.32, 0.38))
+			_draw_eye(e[0], er, p, kg[0], kg[1], gl)
+
+
+	func _draw_term() -> void:
 		var w: float = clamp(round((eye.size.x + 12.0) / 4.0) * 4.0, 32.0, 44.0) * dk  # with the outline (3 px) at most about 50 = the visible head width (control screenshot 10.11: 53)
 		var px: float = max(2.0, round(w / 22.0))
 		var h: float = round(w * 0.6 / px) * px
@@ -5020,13 +5242,6 @@ class CpuMark extends Node2D:
 		if blink:
 			draw_rect(Rect2(o + Vector2(4, 4) * px, Vector2(3 * px, px)), g)
 		draw_rect(Rect2(Vector2(r.end.x - px * 3, r.end.y - px * 2), Vector2(px * 1.5, px)), col)
-		if dbg_head != null:
-			var c := eye.position + eye.size / 2.0
-			var hl := Vector2((dbg_head.x - c.x) * fx_last, dbg_head.y - c.y)
-			draw_rect(Rect2(hl - Vector2(8, 0.5), Vector2(16, 1)), Color(1, 0.1, 0.1))
-			draw_rect(Rect2(hl - Vector2(0.5, 8), Vector2(1, 16)), Color(1, 0.1, 0.1))
-			draw_rect(Rect2(Vector2(-6, -0.5), Vector2(12, 1)), Color(1, 0.3, 1))
-			draw_rect(Rect2(Vector2(-0.5, -6), Vector2(1, 12)), Color(1, 0.3, 1))
 
 
 # CPU player's Matrix animation (user's proposal 11.11, --bridge-cpu-matrix=1): at the start of wave 1 the silhouette emerges
@@ -5151,13 +5366,47 @@ func _term_w(eye: Rect2) -> float:
 	return clamp(round((eye.size.x + 12.0) / 4.0) * 4.0, 32.0, 44.0)
 
 
-# Character eyes in wave-sprite pixels (body center = 0,0) and the head rectangle (body + head overlays).
+# Eye blobs in the EYES overlay texture (pixels relative to the texture center): the rectangle of used pixels split at
+# half its width, in each half the rectangle of pixels with alpha > 0.4 (two eyes; one eye in the middle gives two
+# adjacent blobs that cover it together). Cached by resource path.
+func _tex_blobs(tex) -> Array:
+	if tex == null:
+		return []
+	var key = "b:" + (tex.resource_path if tex.resource_path != "" else str(tex.get_instance_id()))
+	if _used_cache.has(key):
+		return _used_cache[key]
+	var out := []
+	var img = tex.get_data()
+	if img != null:
+		if img.is_compressed():
+			img.decompress()
+		var ur: Rect2 = img.get_used_rect()
+		var mid := int(ur.position.x + ur.size.x / 2.0)
+		img.lock()
+		for half in [[int(ur.position.x), mid], [mid, int(ur.end.x)]]:
+			var mn := Vector2(1e9, 1e9)
+			var mx := Vector2(-1e9, -1e9)
+			for y in range(int(ur.position.y), int(ur.end.y)):
+				for x in range(half[0], half[1]):
+					if img.get_pixel(x, y).a > 0.4:
+						mn = Vector2(min(mn.x, x), min(mn.y, y))
+						mx = Vector2(max(mx.x, x + 1), max(mx.y, y + 1))
+			if mx.x > mn.x:
+				out.append(Rect2(mn - img.get_size() / 2.0, mx - mn))
+		img.unlock()
+	_used_cache[key] = out
+	return out
+
+
+# Character eyes in wave-sprite pixels (body center = 0,0), the head rectangle (body + head overlays) and the eye blobs
+# (_tex_blobs) relative to the eye center after holding it in the head (the CPU sign center), for the RL eyes.
 func _char_eyes(ch) -> Array:
 	if ch == null or not "item_appearances" in ch:
-		return [EYES_DEFAULT, Rect2()]
+		return [EYES_DEFAULT, Rect2(), [], 0.0, 0.0]
 	if _eye_cache.has(ch.my_id):
 		return _eye_cache[ch.my_id]
 	var eye := EYES_DEFAULT
+	var bl := []
 	var head := _tex_used(load("res://entities/units/player/potato.png"))
 	for ap in ch.item_appearances:
 		if ap == null or not (ap.position in HEAD_POS):
@@ -5167,6 +5416,7 @@ func _char_eyes(ch) -> Array:
 			continue
 		if ap.position == 6:
 			eye = u
+			bl = _tex_blobs(ap.get_sprite())
 		head = u if head.size.x <= 0 else head.merge(u)
 	# the terminal's horizontal center held within the head outline (potato.png): some characters' eyes parts sit a few px off the center
 	# (Well Rounded +7.5), so on a flip the terminal went outside the head; the width is at most the head width - 10 anyway
@@ -5175,13 +5425,16 @@ func _char_eyes(ch) -> Array:
 	var pcx: float = pu.position.x + pu.size.x / 2.0
 	var ecx: float = clamp(eye.position.x + eye.size.x / 2.0, pcx - lim, pcx + lim)
 	eye = Rect2(ecx - eye.size.x / 2.0, eye.position.y, eye.size.x, eye.size.y)
-	_eye_cache[ch.my_id] = [eye, head]
+	var rel := []
+	for b in bl:
+		rel.append(Rect2(b.position - (eye.position + eye.size / 2.0), b.size))
+	_eye_cache[ch.my_id] = [eye, head, rel, pcx - ecx, max(0.0, (pu.size.x - 8.0) / 2.0)]
 	return _eye_cache[ch.my_id]
 
 
 # CPU k sign on node par: o = reference point (body center), s = scale relative to the wave sprite, eye = eyes in wave
 # sprite pixels, body = body Sprite (flip) or null.
-func _cpu_mark_on(par, o: Vector2, s: float, k: int, eye: Rect2 = EYES_DEFAULT, body = null) -> void:
+func _cpu_mark_on(par, o: Vector2, s: float, k: int, eye: Rect2 = EYES_DEFAULT, body = null, head: Rect2 = Rect2(), bl: Array = [], ax: float = 0.0, bw: float = 0.0) -> void:
 	if par == null or not is_instance_valid(par):
 		return
 	var m = par.get_node_or_null("CpuMark")
@@ -5204,11 +5457,38 @@ func _cpu_mark_on(par, o: Vector2, s: float, k: int, eye: Rect2 = EYES_DEFAULT, 
 			printerr("BRIDGE cpu mark par=", par.name, " o=", o, " s=", s, " eye=", eye, " potato=", pu, " head_c=", pu.position + pu.size / 2.0,
 				" rect=", par.rect_size if par is Control else Vector2.ZERO,
 				" body_sx=", body.scale.x if body != null and is_instance_valid(body) else 0)
+	# RL look (since v1.2.13): chrome skull with a trimmed glow (skull_lo); other designs through --bridge-rl-look (term,
+	# eyes, cyborg, skull); the antenna and the skull are placed from the top of the head rectangle (head) and the eye blobs
+	var lk := _rl_look() if k >= 0 and k < bots.size() and bots[k]["variant"] == "rl" else "term"
+	var hd: float = head.position.y - (eye.position.y + eye.size.y / 2.0) if head.size.y > 0 else -34.0
+	var ft := _rl_skull_fit()
+	if m.look != lk or m.head_dy != hd or m.blobs != bl or m.axis_dx != ax or m.body_hw != bw or m.fit != ft:
+		m.body_hw = bw
+		m.fit = ft
+		m.axis_dx = ax
+		m.blobs = bl
+		m.look = lk
+		m.head_dy = hd
+		m.update()
+		if cpu_test:
+			printerr("BRIDGE cpu look k=", k, " variant=", bots[k]["variant"], " look=", lk, " head_dy=", hd, " blobs=", bl, " axis=", ax, " body_hw=", bw, " fit=", ft, " par=", par.name)
 	m.base = o
 	m.body = body
 	m.bs = s
 	m.scale = Vector2(s, s)
 	m._process(0.0)
+
+
+# RL skull width (--bridge-rl-skull-fit): cover = covers the character's eyes (widened symmetrically), body = inside the
+# body outline (the default), face = about 40 px in the middle of the face
+func _rl_skull_fit() -> String:
+	var v := _arg("rl-skull-fit", "body")
+	return v if v in ["cover", "body", "face"] else "body"
+
+
+func _rl_look() -> String:
+	var v := _arg("rl-look", "skull_lo")
+	return v if v in ["term", "eyes", "cyborg", "skull", "skull_lo"] else "skull_lo"
 
 
 # Character icon (InventoryElement %Icon, a 96×96 TextureRect stretched to rect_size): eyes moved from the body via
@@ -5242,7 +5522,15 @@ func _cpu_mark_icon(el, k: int) -> void:
 	# the character's center from the icon, vertically the eye line moved from the body
 	var e0: Rect2 = eh[0]
 	var hcx: float = head.position.x + head.size.x / 2.0
-	_cpu_mark_on(icon, o * fit, kk * fit.y, k, Rect2(hcx - e0.size.x / 2.0, e0.position.y, e0.size.x, e0.size.y))
+	# RL eye blobs on the icon: centered horizontally like the terminal (the icon face is drawn separately)
+	var ib := []
+	var mxs := 0.0
+	for b in eh[2]:
+		mxs += b.position.x + b.size.x / 2.0
+	mxs /= max(1, eh[2].size())
+	for b in eh[2]:
+		ib.append(Rect2(b.position - Vector2(mxs, 0), b.size))
+	_cpu_mark_on(icon, o * fit, kk * fit.y, k, Rect2(hcx - e0.size.x / 2.0, e0.position.y, e0.size.x, e0.size.y), null, head, ib)
 	# portrait: the terminal at most about 70% of the icon width (at full scale it stuck out of the frame for Demon, Droid, Brawler)
 	var mk = icon.get_node_or_null("CpuMark")
 	if mk != null:
@@ -5306,7 +5594,7 @@ func _cpu_marks(cs, fn: String) -> void:
 			if not series and "_players" in cs and i >= 0 and i < cs._players.size() and is_instance_valid(cs._players[i]):
 				var an = cs._players[i].get_node_or_null("Animation")
 				if an != null:
-					_cpu_mark_on(an, Vector2.ZERO, 1.0, k, _char_eyes(RunData.get_player_character(i))[0], an.get_node_or_null("Sprite"))
+					_cpu_mark_on(an, Vector2.ZERO, 1.0, k, _char_eyes(RunData.get_player_character(i))[0], an.get_node_or_null("Sprite"), _char_eyes(RunData.get_player_character(i))[1], _char_eyes(RunData.get_player_character(i))[2], _char_eyes(RunData.get_player_character(i))[3], _char_eyes(RunData.get_player_character(i))[4])
 					var mk = an.get_node_or_null("CpuMark")
 					if mk != null:
 						mk.unit = cs._players[i]
@@ -5317,7 +5605,7 @@ func _cpu_marks(cs, fn: String) -> void:
 			# slot panel (character_panel_ui.tscn): the character is drawn by Node2D %Character, sprites as in a wave (scale 1)
 			if j >= 0 and j < ps.size() and ps[j] != null and ps[j].visible:
 				var pch = cs._player_characters[j] if "_player_characters" in cs and j < cs._player_characters.size() else null
-				_cpu_mark_on(ps[j].get_node_or_null("%Character"), Vector2.ZERO, 1.0, k, _char_eyes(pch)[0])
+				_cpu_mark_on(ps[j].get_node_or_null("%Character"), Vector2.ZERO, 1.0, k, _char_eyes(pch)[0], null, _char_eyes(pch)[1], _char_eyes(pch)[2], _char_eyes(pch)[3], _char_eyes(pch)[4])
 		elif cs.has_method("_get_gear_container"):
 			var i: int = b["B"]
 			if i < 0:
