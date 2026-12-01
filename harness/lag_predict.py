@@ -1,7 +1,7 @@
 """State prediction under reaction delay (run.py --react-lag with --react-lag-pred).
 
 The policy gets the state from L s ago and the current character; predict advances the world by L s with the same movement model that
-heur2 uses for the future (kinematics): an enemy following the character (kinematics.pursues) approaches in DT steps the current
+solo uses for the future (kinematics): an enemy following the character (kinematics.pursues) approaches in DT steps the current
 hurtbox centre of the character at speed move_speed, an enemy in a charge or preparation goes along charge_plan, other enemies
 and projectiles in a straight line with vel, orbiting projectiles on a circle (kinematics.at), bullet hell group balls on the group orbit, wavy
 projectiles by the formula of projectile.gd (bridge: sin). A charge started in the window (charge_cd < L) and pursuit after a charge, shots fired

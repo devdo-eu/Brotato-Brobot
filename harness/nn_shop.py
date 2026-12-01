@@ -1,7 +1,7 @@
-"""S3 shop model through the C kernel (native/mlk2/mlshop.c in mlk2.dll) without numpy: for BotPlayer.exe, the RL CPU type.
-Same interface as mlshop.py: load(path) -> W, forward(W, cat, ids, X, tm) -> (16 logits, None).
+"""S3 shop model through the C kernel (native/nn/nn_shop.c in botplayer_nn.dll) without numpy: for BotPlayer.exe, the RL CPU type.
+Same interface as shop_model.py: load(path) -> W, forward(W, cat, ids, X, tm) -> (16 logits, None).
 
-The weights are the same .npz file as for mlshop.load (fp32, or int8 with a scale per output row), read with zipfile
+The weights are the same .npz file as for shop_model.load (fp32, or int8 with a scale per output row), read with zipfile
 without numpy; dequantizing q * s in double with a single rounding to float32 gives the same numbers as numpy (the
 product of an int8 and a float32 is exact in double). The weight buffer in order(L) goes to mls_forward on every call.
 """
@@ -14,8 +14,8 @@ import sys
 import zipfile
 from array import array
 
-import mlkc
-import shopenc as E
+import nn_move
+import shop_encode as E
 
 SHOP_FILE = "shop_rl.npz"
 LAYER = ("self_attn.in_proj_weight", "self_attn.in_proj_bias", "self_attn.out_proj.weight", "self_attn.out_proj.bias",
@@ -69,7 +69,7 @@ def _npy(raw):
 
 def load(path):
     """npz -> W: cfg (d, L, H), vocab, enc, F, n_emb, n_cat, blob (float32 array in order(L))."""
-    # a broken file raises ValueError (RLShop then uses the heur2 shop); a missing file FileNotFoundError from open
+    # a broken file raises ValueError (RLShop then uses helper_shop); a missing file FileNotFoundError from open
     try:
         with zipfile.ZipFile(path) as z:
             arr = {n[:-4]: _npy(z.read(n)) for n in z.namelist() if n.endswith(".npy")}
@@ -95,7 +95,7 @@ def load(path):
 
 class Kernel:
     def __init__(self, lib=None):
-        self.lib = C.CDLL(lib or mlkc.default_lib())
+        self.lib = C.CDLL(lib or nn_move.default_lib())
         self.lib.mls_forward.restype = C.c_int
         self.lib.mls_blob_len.restype = C.c_int
         self._lg = (C.c_float * E.A)()
@@ -105,7 +105,7 @@ _K = None
 
 
 def forward(W, cat, ids, X, tm):
-    """One state (lists from shopenc.encode) -> (16 logits, None); like mlshop.forward without the offer values."""
+    """One state (lists from shop_encode.encode) -> (16 logits, None); like shop_model.forward without the offer values."""
     global _K
     if _K is None:
         _K = Kernel()
@@ -113,7 +113,7 @@ def forward(W, cat, ids, X, tm):
     if "_wp" not in W:
         n = _K.lib.mls_blob_len(d, L, W["F"], W["n_emb"], W["n_cat"])
         if n != len(W["blob"]):
-            raise ValueError(f"mlshopc: weight buffer {len(W['blob'])} instead of {n}")
+            raise ValueError(f"nn_shop: weight buffer {len(W['blob'])} instead of {n}")
         W["_wp"] = (C.c_float * n).from_buffer(W["blob"])
     T = len(cat)
     f = array("f")

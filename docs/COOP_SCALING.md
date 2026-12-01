@@ -46,19 +46,17 @@ The columns are the factors from player count alone; danger, endless waves and i
 the extra and tougher enemies. Co-op shows up in `helper` (`HelperMove` in `harness/policies.py`) in these places,
 all driven by the `allies` list the bridge sends in co-op:
 
-- a cost for standing within 350 px of another living player (`ALLY_W`, `ALLY_D`, inherited from `HeurMove2Br`),
+- a cost for standing within 350 px of another living player (`ALLY_W`, `ALLY_D`, inherited from `SoloMoveCharge`),
   so the team spreads out, and a veto on directions that approach a player within `ALLY_V` (200 px);
 - a target is dropped when another living CPU stands closer to it than `RESV_K` (0.8) × its own distance, so two
   CPUs do not chase the same enemy or material cluster;
 - `YIELD_FRUIT`: a healing fruit next to a weaker human is left for that human.
 
-Since pickups are split evenly, `helper` does not need to share materials explicitly. The co-op variant `heur3`
-(`HeurMove3`) also gives each living player a vertical strip of the map for materials and exploration
-(`HeurMove3._strip`).
+Since pickups are split evenly, `helper` does not need to share materials explicitly.
 
-The `heur2` shop (`HeurShop2`) takes the team size from the movement message (1 + number of allies, `team_n`,
+The `helper_shop` (`HelperShop`) takes the team size from the movement message (1 + number of allies, `team_n`,
 switch `COOP_TEAM`). The game sums the "enemy" item effects over all players (enemy HP, damage and count) and
-averages curse, so with 2 or more players `heur2` prices such items by the team size; in co-op it also rerolls only
+averages curse, so with 2 or more players `helper_shop` prices such items by the team size; in co-op it also rerolls only
 when the cheapest item of the current offer stays affordable afterwards (`RR_KEEP`). Solo games are unchanged.
 
 The headless series behind the results in the README are teams of CPUs only (2, 3 or 4 players), so they play with

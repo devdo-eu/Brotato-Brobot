@@ -1,4 +1,0 @@
-# Weights of the shop model S3 (--shop-policy ml --model shop_s3_int8.npz), not in the repository; the RL CPU in
-# heur2.exe uses the same file as shop_rl.npz (native/move_rl.txt).
-# Format: mlshop.py .npz, weight matrices int8 with a per-row fp32 scale, biases and LayerNorm fp32; shopenc version 3.
-npz 94f35dda82e5ee52ad2c7001f5827400df1c4d8efa9c6f75ddae132c5dc9f24f

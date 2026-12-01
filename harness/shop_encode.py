@@ -70,7 +70,7 @@ def fam_set(ws):
 
 
 def margins(msg):
-    """Gold margin for a reroll in HeurShop2 rule units: m1 = gold − reroll price − max(30, cheapest offer)
+    """Gold margin for a reroll in HelperShop rule units: m1 = gold − reroll price − max(30, cheapest offer)
     (ordinary reroll), m2 = gold − reroll price − cheapest offer (extra LOCK2 reroll in co-op)."""
     gold, rp = msg["inv"].get("gold", 0), msg.get("reroll_price") or 0
     minp = min((it.get("price", 0) for it in msg.get("items") or []), default=0)

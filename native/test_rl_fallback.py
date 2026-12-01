@@ -1,10 +1,10 @@
 """Test of the RL fallback to helper: python3 native/test_rl_fallback.py GAME... in brotato-botplayer/harness.
 
-Without the weights file move_rl.mlk2 (MLK2_RL_WEIGHTS pointing at a missing file) and with a broken weights file
+Without the weights file move_rl.nn (BOTPLAYER_NN_RL_WEIGHTS pointing at a missing file) and with a broken weights file
 policies.MOVE["rl"] raises no exception and on game states (states.jsonl.gz from run.py --dump-states 1) chooses exactly
-the same directions as HelperMove with the same seed. With the weights (MLK2_RL_TEST pointing at move_rl.mlk2, mlk2 from
-MLK2_LIB) it plays the model with any number of players: on the same states with the allies list filled up to a team of
-4 it chooses exactly the same directions as MLCMove with the same weights. Exit code 0 when they agree, 1 on a difference
+the same directions as HelperMove with the same seed. With the weights (BOTPLAYER_NN_RL_TEST pointing at move_rl.nn, botplayer_nn from
+BOTPLAYER_NN_LIB) it plays the model with any number of players: on the same states with the allies list filled up to a team of
+4 it chooses exactly the same directions as NNMove with the same weights. Exit code 0 when they agree, 1 on a difference
 or an exception.
 """
 import glob
@@ -52,9 +52,9 @@ def team4(s):
 
 def check_team4(game, weights):
     rows = [(seed, team4(s)) for seed, s in states(game)]
-    os.environ["MLK2_RL_WEIGHTS"] = weights
+    os.environ["BOTPLAYER_NN_RL_WEIGHTS"] = weights
     rl = policies.MOVE["rl"](rows[0][0])
-    ml = policies.MLCMove(rows[0][0], model=weights)
+    ml = policies.NNMove(rows[0][0], model=weights)
     diff = sum(rl.decide(s).get("dir", 0) != ml.decide(s).get("dir", 0) for _, s in rows)
     print(f"team of 4 {os.path.basename(os.path.normpath(game))}: steps {len(rows)}, different {diff}, move {rl.use}")
     return diff == 0 and rl.use == "rl"
@@ -66,19 +66,19 @@ def main():
         raise SystemExit("no games (states.jsonl.gz)")
     ok = True
     with tempfile.TemporaryDirectory() as td:
-        bad = os.path.join(td, "move_rl.mlk2")
+        bad = os.path.join(td, "move_rl.nn")
         with open(bad, "wb") as fh:
             fh.write(b"MLK2" + b"\0" * 64)
-        for label, path in (("no weights", os.path.join(td, "missing.mlk2")), ("broken weights", bad)):
-            os.environ["MLK2_RL_WEIGHTS"] = path
+        for label, path in (("no weights", os.path.join(td, "missing.nn")), ("broken weights", bad)):
+            os.environ["BOTPLAYER_NN_RL_WEIGHTS"] = path
             for g in games[:2]:
                 ok = check(g, label) and ok
-    weights = os.environ.get("MLK2_RL_TEST")
+    weights = os.environ.get("BOTPLAYER_NN_RL_TEST")
     if weights:
         for g in games[:2]:
             ok = check_team4(g, weights) and ok
     else:
-        print("team of 4: skipped (no MLK2_RL_TEST)")
+        print("team of 4: skipped (no BOTPLAYER_NN_RL_TEST)")
     print("OK" if ok else "FAILED")
     sys.exit(0 if ok else 1)
 

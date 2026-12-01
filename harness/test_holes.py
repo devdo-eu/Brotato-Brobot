@@ -1,5 +1,5 @@
 """Test of Jungle holes. A hole is a capsule
-blocking the character body; heur2 and the helper compute movement with pushing out of holes and do not walk into one when the target lies behind
+blocking the character body; solo and the helper compute movement with pushing out of holes and do not walk into one when the target lies behind
 the hole. Without holes in the state decisions are unchanged. Run: python3 test_holes.py (harness directory)."""
 import math
 import kinematics
@@ -27,8 +27,8 @@ assert abs(y - (712.0 - 94.0)) < 1e-6 and x == 1000.0, (x, y)
 assert kinematics.push_out(1000.0, 500.0, hl) == (1000.0, 500.0)
 assert kinematics.holes(state(holes=False)) == []
 
-# 2. heur2 and helper: target behind the hole, without a hole in the straight-down state (5), with a hole a different direction that shifts
-for cls in (policies.HeurMove2Br, policies.HelperMove):
+# 2. solo and helper: target behind the hole, without a hole in the straight-down state (5), with a hole a different direction that shifts
+for cls in (policies.SoloMoveCharge, policies.HelperMove):
     d0 = cls(1).decide(state(holes=False))["dir"]
     assert d0 == 5, (cls.__name__, d0)
     m = cls(1)
@@ -56,7 +56,7 @@ assert kinematics.detour(1000.0, 500.0, 1300.0, 500.0, hl) == (1300.0, 500.0)
 
 # 5. passage (standing state from release 10, wave 4 c4z2): character below the hole, target above it; movement like the game (0.1 s step,
 # pushing out of the hole, a steep direction into the hole stands still as in the game: kinematics.hole_step); in 60 steps without a deadlock (3 steps in a row with direction != 0 and movement < 10 px), the helper
-# reaches the target (heur2 and heur3 without threats stand with direction 0 because of place cost, that is not the hole)
+# reaches the target (the solo bot without threats stand with direction 0 because of place cost, that is not the hole)
 def walk(cls, start, mat):
     m = cls(1)
     x, y = start
@@ -76,8 +76,8 @@ def walk(cls, start, mat):
     return "not stuck", (round(x), round(y))
 
 
-for cls in (policies.HeurMove2Br, policies.HeurMove3, policies.HelperMove):
-    # last start: heur3 in Wine (release 10 with patch v1) stood 5.2 s at (1002, 937) below the end of the capsule, direction NE
+for cls in (policies.SoloMoveCharge, policies.HelperMove):
+    # last start: a CPU in Wine (release 10 with patch v1) stood 5.2 s at (1002, 937) below the end of the capsule, direction NE
     for start, mat in (((1000.0, 820.0), (1000.0, 450.0)), ((1000.0, 618.0), (1000.0, 950.0)), ((1030.0, 830.0), (980.0, 480.0)),
                        ((905.0, 798.0), (1150.0, 500.0))):
         res, end = walk(cls, start, mat)
@@ -91,7 +91,7 @@ nx, ny = kinematics.hole_step(1000.0, 618.0, 0.7071, 0.7071, 45.0, hl)
 assert nx > 1020.0 and abs(ny - 618.0) < 1e-6, (nx, ny)
 print("ok")
 
-# 7. state from the game (coop2_z2 s118 wave 4, frame 5263, --dump-states): the helper chases the carnivorus_plant behind the hole
+# 7. state from the game (a 2-player test series s118 wave 4, frame 5263, --dump-states): the helper chases the carnivorus_plant behind the hole
 # and stood for 7.1 s. Three local minima: the point APP_K x range in front of the plant in the hole (GOAL_HOLE), a detour from the side of the
 # character when no candidate has a free second segment (DETOUR_ENDS), a direction into the hole stands still closer to the target than the
 # ends of moves that pass it (STALL_PX). Walk as in 5 on the game state (world stands still, the target may be switched):

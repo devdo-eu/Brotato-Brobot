@@ -34,7 +34,7 @@ import kinematics as K  # noqa: E402
 import mlmodel  # noqa: E402
 
 ENC_TAG = hashlib.md5(open(encode.__file__, "rb").read()).hexdigest()[:8]
-MODES = {"helper": 1, "kite": 2, "heur2": 3}
+MODES = {"helper": 1, "kite": 2, "solo": 3}
 
 
 def encode_game(pd, n_tok, every):
@@ -94,7 +94,7 @@ SMALL = ("y", "okm", "okh", "rec", "goal", "mode", "lens")  # per-decision array
 
 def regret(pred, D, idx=None, gap=25.0):
     """Loss in the helper's terms on helper-mode decisions: the helper picks from the allowed (ok, after vetoes)
-    the direction nearest the target, so the measures are leaving ok, a hit, the increase in threat thr and in heur2 cost
+    the direction nearest the target, so the measures are leaving ok, a hit, the increase in threat thr and in solo cost
     relative to the helper choice, and the increase in the distance of the move end from the target (px). Clear choice: in ok a second direction farther
     from the target by at least gap px than the chosen one."""
     idx = np.arange(len(D["y"])) if idx is None else np.asarray(idx)
@@ -225,9 +225,9 @@ class Dev:
         self.off = torch.from_numpy(D["off"]).to(dev)
         self.len = torch.from_numpy(D["lens"].astype(np.int64)).to(dev)
         self.y = torch.from_numpy(D["y"].astype(np.int64)).to(dev)
-        ok = np.where(D["okh"][:, None], D["okm"], True)  # without ok (heur2, shop) the BCE target = all ones
+        ok = np.where(D["okh"][:, None], D["okm"], True)  # without ok (solo, shop) the BCE target = all ones
         self.ok = torch.from_numpy(ok.astype(np.float32)).to(dev)
-        # heur2 cost of the option relative to the helper choice (rec[:, :, 3]) and a dangerous state (some option hits), helper mode only
+        # solo cost of the option relative to the helper choice (rec[:, :, 3]) and a dangerous state (some option hits), helper mode only
         rec = D["rec"]
         hm = (D["mode"] == 1) & D["okh"]
         c = rec[:, :, 3] - np.take_along_axis(rec[:, :, 3], D["y"].astype(np.int64)[:, None], 1)
@@ -274,7 +274,7 @@ def main():
     ap.add_argument("--kd-alpha", type=float, default=0.5, help="waga KL do nauczyciela, 1 - waga CE do etykiety helpera")
     ap.add_argument("--kd-t", type=float, default=2.0, help="soft label temperature")
     ap.add_argument("--w-danger", type=float, default=1.0, help="CE weight in dangerous states (some option hits), ")
-    ap.add_argument("--cost-lambda", type=float, default=0.0, help="weight of the expected heur2 cost of the policy vs the helper (cost/200, clipped to 1)")
+    ap.add_argument("--cost-lambda", type=float, default=0.0, help="weight of the expected solo cost of the policy vs the helper (cost/200, clipped to 1)")
     ap.add_argument("--w-series", default="", help="CE weight of series games, e.g. m1_dag3=3,m1_dag4=3 (series directory in the path)")
     ap.add_argument("--tokens-mm", default="", help="directory of memmap files of training tokens (instead of RAM and VRAM)")
     ap.add_argument("--tokens-host", action="store_true", help="training tokens in pinned host RAM, only batches on the GPU")

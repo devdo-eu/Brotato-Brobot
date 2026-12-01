@@ -1,6 +1,6 @@
 """Offline replay of shop decisions on messages from a game (msgs.jsonl.gz from run.py --dump-msgs, in BotPlayer.exe ).
 
-A fresh shop policy (default heur2) receives meta, start, shop, upgrade and item_box from the game in order, as in run.py
+A fresh shop policy (default solo) receives meta, start, shop, upgrade and item_box from the game in order, as in run.py
 (danger and d6 from meta, team_n from the player count, coop_index), and the replies are compared with the decisions saved in
 steps.jsonl.gz of that game. The harness is chosen by HARNESS (directory with policies.py), so the same recording can be run through the
 release code and through the series code (e.g. a copy ):
@@ -18,7 +18,7 @@ import policies  # noqa: E402
 KINDS = ("shop", "upgrade", "item_box")
 
 
-def replay(run_dir, shop_name="heur2"):
+def replay(run_dir, shop_name="solo"):
     with gzip.open(os.path.join(run_dir, "msgs.jsonl.gz"), "rt", encoding="utf-8") as fh:
         msgs = [json.loads(x) for x in fh]
     with gzip.open(os.path.join(run_dir, "steps.jsonl.gz"), "rt", encoding="utf-8") as fh:
@@ -28,7 +28,7 @@ def replay(run_dir, shop_name="heur2"):
     shop = policies.SHOP[shop_name](0, danger=danger)
     if hasattr(shop, "d6"):
         shop.d6 = danger >= 5
-        shop.K_DPS = 1.0 if shop.d6 else policies.wvalue.K_DPS
+        shop.K_DPS = 1.0 if shop.d6 else policies.weapon_value.K_DPS
     if hasattr(shop, "team_n") and meta.get("players"):
         shop.team_n = int(meta["players"])
     if hasattr(shop, "coop_index"):

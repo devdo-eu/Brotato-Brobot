@@ -1,11 +1,11 @@
-# Playing with CPU teammates (Windows)
+# Playing with CPU teammates
 
-## Install
+## Install on Windows
 
-1. Download `Brotato-BotPlayer-1.2.13.zip` from
-   [release v1.2.13](https://github.com/devdo-eu/Brotato-BotPlayer/releases/tag/v1.2.13) and unpack it into a folder for
+1. Download `Brotato-BotPlayer-<version>.zip` from the
+   [latest release](https://github.com/devdo-eu/Brotato-BotPlayer/releases/latest) and unpack it into a folder for
    the modded game (for example `C:\Games\BrotatoBotPlayer`). It has `BotPlayer.exe` (the CPU player process;
-   `heur2.exe` up to v1.2.7), the RL weights `move_rl.mlk2` and
+   `BotPlayer.exe` up to v1.2.7), the RL weights `move_rl.nn` and
    `shop_rl.npz` (next to `BotPlayer.exe`), `godot/bridge.gd`, `start_botplayer.ps1` with its shortcut
    `Start Brotato BotPlayer.bat`, the mod zip and `README_INSTALL.txt`. The release asset `SHA256SUMS.txt` has the sha256 of the zip, `BotPlayer.exe` and the weight
    files (`Get-FileHash` in PowerShell).
@@ -41,8 +41,32 @@ Steam, and the other way round.
 
 The game must be version 1.2.x: in older versions such as 1.1.13.2 the bridge does not load, and the launcher stops
 with a message when it finds an older version in the game's `.pck`. The bridge was tested with game version 1.2.0.1
-(Steam); 1.2.0.3 checked by code review, live test pending. A live test of `start_botplayer.ps1` is pending too. Other
+(Steam); 1.2.0.3 checked by code review, live test pending. Other
 stores (GOG, Epic) should work, since the bridge does not depend on the platform, but they have not been tested.
+
+## Install on Linux and Steam Deck (experimental)
+
+The steps are in the [README](../README.md#install-on-linux-and-steam-deck-experimental). `start_botplayer.sh` does the
+same as the Windows launcher: it finds the native Linux Brotato in your Steam libraries (`~/.local/share/Steam`,
+`~/.steam/steam` and the paths in `steamapps/libraryfolders.vdf`, so a game on the Steam Deck's SD card is found too),
+copies `Brotato.x86_64`, `Brotato.pck`, the `.so` files and `steam_data.json` into the package folder, writes
+`override.cfg` and `steam_appid.txt`, checks the package against `MANIFEST.sha256`, and starts the game. Messages
+appear in a desktop dialog (`kdialog` in the Steam Deck's Desktop Mode, `zenity` elsewhere) and in the terminal.
+
+Options (in a terminal after `./start_botplayer.sh`, or in Steam under the non-Steam shortcut's Properties > Launch
+Options):
+
+| Option | Windows equivalent | Meaning |
+| --- | --- | --- |
+| `--game-dir DIR` | `-GameDir` | the folder with `Brotato.x86_64` and `Brotato.pck` (a game from outside Steam) |
+| `--no-steam` | `-NoSteam` | do not write `steam_appid.txt` |
+| `--port N` | `-Port` | the first CPU port (47770) |
+| `--cpu-policy rl` | `-CpuPolicy rl` | View and F9 add RL instead of Helper |
+| `--log` | `-Log` | CPU logs in `~/BrotatoBotPlayer/runs` |
+| `--no-update-check` | `-NoUpdateCheck` | skip the GitHub release check (uses `curl`) |
+
+The launch options of the Steam entry of Brotato itself do not reach the launcher. Technical details and test results:
+[LINUX.md](LINUX.md).
 
 ## CPU players
 
@@ -51,10 +75,10 @@ stores (GOG, Epic) should work, since the bridge does not depend on the platform
   Shift+F9 (since v1.2.12) add the other variant; a team has at most 4 players;
 - Helper: heuristic movement and shop (since v1.2.5 from wave 5 it sticks to the weapon family it holds most of and
   rerolls a level-up offer when the expected gain is worth the gold);
-  RL: movement from the farh u40 model (u440 up to v1.2.12); shop, level-ups (including the level-up reroll) and crates from the S4d shop
+  RL: movement from RL movement model v3 (v2 up to v1.2.12); shop, level-ups (including the level-up reroll) and crates from the S4d shop
   model (since v1.2.6; before that the S3 shop model with level-ups and crates as Helper); an RL CPU plays the model
   with any number of players;
-- without `move_rl.mlk2` next to `BotPlayer.exe`, or with a broken file or an exe built without `ML=...`, an RL CPU
+- without `move_rl.nn` next to `BotPlayer.exe`, or with a broken file or an exe built without `ML=...`, an RL CPU
   moves like Helper for the whole run; without `shop_rl.npz` (or with a broken file, or without `ML=...`) it buys,
   levels up and opens crates like Helper for the whole run;
 - a Helper CPU wears a small animated terminal over its eyes, an RL CPU (since v1.2.13) a chrome robot skull with
@@ -86,8 +110,8 @@ differ; usually a new zip was unpacked over an older folder and the unpack stopp
 empty folder. The check also stops a package whose files you edited by hand, including `start_botplayer.ps1`.
 
 **The game hangs in wave 1 and a CPU keeps reconnecting (v1.2.1 and earlier).** Each CPU talks to its own
-`heur2.exe` over a local TCP port: `-Port` (7777 by default) for the first CPU, 7778, 7779 and 7780 for the next ones,
-plus 7799 for the warm-up at start. When another program already listens on one of these ports, `heur2.exe` cannot
+`BotPlayer.exe` over a local TCP port: `-Port` (7777 by default) for the first CPU, 7778, 7779 and 7780 for the next ones,
+plus 7799 for the warm-up at start. When another program already listens on one of these ports, `BotPlayer.exe` cannot
 take it and the bridge connects to that program instead. One case reported by a user: ASUS Armoury Crate
 (`ArmouryCrateControlInterface`) listens on 7778, so the second CPU hung. `netstat -ano | findstr :7778` in a command
 prompt shows the process id of the program that holds the port. In v1.2.1 start the launcher with another base port,

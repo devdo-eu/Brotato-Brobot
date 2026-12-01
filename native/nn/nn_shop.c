@@ -1,9 +1,9 @@
-/* C kernel of the S3 shop model: the same computation as harness/mlshop.forward (numpy float32) without numpy, for
+/* C kernel of the S3 shop model: the same computation as harness/shop_model.forward (numpy float32) without numpy, for
  * BotPlayer.exe (the RL CPU type buys with the shop model). The caller passes the dequantized weights (float32, as
- * mlshop.load) as one contiguous buffer in the order of mlshopc.order; the function has no global state shared with
- * the movement model in mlk2.c (same library mlk2.dll).
+ * shop_model.load) as one contiguous buffer in the order of nn_shop.order; the function has no global state shared with
+ * the movement model in nn_move.c (same library botplayer_nn.dll).
  * Dot products are summed in double and rounded to float once per result; bias additions, LayerNorm and softmax in
- * float in the order of mlshop.forward. numpy (sgemm) sums in float32 in another order, so the logits differ by about
+ * float in the order of shop_model.forward. numpy (sgemm) sums in float32 in another order, so the logits differ by about
  * 1e-6 relative; the decision (argmax after the mask) can differ only on a tie at that level. */
 #include <math.h>
 #include <stdint.h>
@@ -50,7 +50,7 @@ static void ms_ln(const float *x, int n, int d, const float *g, const float *b, 
 }
 
 /* One state: cat, ids [T], X [T][F], tm [T] (1 = token present) -> logits [16] (buy 0-3, lock 0-3, reroll, go,
- * discard 0-5; N_W = 6, N_O = 4 as in shopenc). n_emb: rows of emb.weight (an id out of range is an error).
+ * discard 0-5; N_W = 6, N_O = 4 as in shop_encode). n_emb: rows of emb.weight (an id out of range is an error).
  * Returns 0, or a negative code on bad dimensions. */
 API int mls_forward(const float *Wb, int d, int L, int H, int F, int n_emb, int n_cat, int T, const int32_t *cat,
                     const int32_t *ids, const float *X, const int32_t *tm, float *logits) {

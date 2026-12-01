@@ -1,13 +1,13 @@
-"""Test of lagpred._shots with proj_speed_step (bridge, field 1.2.0.1 speed_change_after_each_projectile):
+"""Test of lag_predict._shots with proj_speed_step (bridge, field 1.2.0.1 speed_change_after_each_projectile):
 projectile i of a series flies with proj_speed + step x i; without the field all use proj_speed as before.
 Run: python3 test_proj_speed_step.py (in the brotato-botplayer/harness container, harness directory)."""
 import math
-import lagpred
+import lag_predict
 
 
 def speeds(e):
     old = {"enemies": [e]}
-    out = lagpred._shots(old, 0.3, lambda t: (300.0, 0.0), 0.0, 0.0)
+    out = lag_predict._shots(old, 0.3, lambda t: (300.0, 0.0), 0.0, 0.0)
     return [round(math.hypot(*p["vel"])) for p in out]
 
 

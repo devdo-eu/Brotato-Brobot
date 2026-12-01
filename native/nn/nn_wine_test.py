@@ -1,11 +1,11 @@
-"""Test of mlk2.dll under Wine against mlk2.so.
+"""Test of botplayer_nn.dll under Wine against botplayer_nn.so.
 
-1. export (Linux, brotato-botplayer/ml with numpy): int8 weights as in Mlk2, game states (encode.encode) and logits
-   from mlk2.so on every path into one file (JSON header + raw arrays):
-     HARNESS=/f/harness python3 mlk2_wine_test.py export --lib /k/mlk2.so --model /m/snap.npz \
-       --games '/g/s*/p*' --n 300 --out /k/mlk2_case.bin
-2. check (Windows Python under Wine in brotato-botplayer/heur2-win, no numpy, ctypes only):
-     wine C:/Python312/python.exe mlk2_wine_test.py check --lib Z:/k/mlk2.dll --case Z:/k/mlk2_case.bin
+1. export (Linux, brotato-botplayer/ml with numpy): int8 weights as in NNRef, game states (encode.encode) and logits
+   from botplayer_nn.so on every path into one file (JSON header + raw arrays):
+     HARNESS=/f/harness python3 nn_wine_test.py export --lib /k/botplayer_nn.so --model /m/snap.npz \
+       --games '/g/s*/p*' --n 300 --out /k/nn_case.bin
+2. check (Windows Python under Wine in brotato-botplayer/botplayer-win, no numpy, ctypes only):
+     wine C:/Python312/python.exe nn_wine_test.py check --lib Z:/k/botplayer_nn.dll --case Z:/k/nn_case.bin
    DLL loaded as in BotPlayer.exe (ctypes.CDLL), detected path, logits of every available path against the .so:
    max absolute difference and argmax agreement. Exit code 0 with difference <= --tol (default 1e-3) and matching argmax.
 """
@@ -31,7 +31,7 @@ def export(a):
     sys.path.insert(0, HERE)
     import encode
     import kinematics
-    from mlk2 import Mlk2, fl, int8_weights
+    from nn_tool import NNRef, fl, int8_weights
 
     W = int8_weights(a.model)
     d, L, H = (int(x) for x in W["cfg"])
@@ -67,7 +67,7 @@ def export(a):
             S.append(encode.encode(v, 0))
         break
     S = S[:a.n]
-    K = Mlk2(a.lib, a.model)
+    K = NNRef(a.lib, a.model)
     paths = [p for p in (2, 1, 0) if K.force(p) == p]
     meta["paths"], meta["states"] = paths, []
     for j, (f, c, t) in enumerate(S):

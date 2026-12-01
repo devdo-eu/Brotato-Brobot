@@ -13,14 +13,13 @@ import statistics
 import time
 import random
 
-import describe
 import kinematics
-import surv
-import textkey
-import wvalue
+import survival
+import item_effects
+import weapon_value
 
 DIRS = kinematics.DIRS
-first_contact = kinematics.first_contact  # probes (probe.py) and model options with describe.OPTION_CONTACT
+first_contact = kinematics.first_contact  # probes
 
 
 class StandMove:
@@ -49,7 +48,7 @@ class RandomMove:
         return {"dir": self.dir}
 
 
-class HeurMove:
+class BasicMove:
     """Flee from threats and collect materials when it is safe.
 
     For each of the 9 directions it simulates a straight-line move over HORIZON s: the character walks in the direction,
@@ -80,7 +79,7 @@ class HeurMove:
         self._ttc_now = ttc_now
         safe = ttc_now is None or ttc_now > self.SAFE_TTC
         goal = self._goal(s, safe) if threats or s["materials"] or s["consumables"] else None
-        hl = kinematics.holes(s)  # Jungle holes: step-by-step movement with push-out (description in HeurMove2._decide_fast)
+        hl = kinematics.holes(s)  # Jungle holes: step-by-step movement with push-out (description in SoloMove._decide_fast)
         dk = self._det_key(px, py, goal, hl)
         for d, (dx, dy) in enumerate(DIRS):
             cost = 0.0
@@ -180,8 +179,8 @@ class HeurMove:
         return (b[0] + b[2]) / 2, (b[1] + b[3]) / 2, 0.5
 
 
-class HeurMove2(HeurMove):
-    """Heuristic no. 2 (HeurMove stays frozen as the reference). Step 1: corners and edges.
+class SoloMove(BasicMove):
+    """Heuristic no. 2 (BasicMove stays frozen as the reference). Step 1: corners and edges.
     In 30 h30 games, 28 of 29 deaths happened within 150 px of the edge, and half of the decisions within 300 px
     of a corner (9% of the map). The edge cost is higher and reaches further, a corner-distance cost is added,
     and the map center attracts more strongly when there is no material or fruit."""
@@ -190,7 +189,7 @@ class HeurMove2(HeurMove):
     CORNER_W, CORNER_D = 80.0, 250.0
     CENTER_W = 1.5
 
-    # The edge grows with the crowd (analysis d6_slash2, waves 9-12): in 30 of 37 deaths the player stood closer than 150 px to the edge,
+    # The edge grows with the crowd (analysis a test series, waves 9-12): in 30 of 37 deaths the player stood closer than 150 px to the edge,
     # 10 s before death at the edge in 67% (survivors 18%); the sum of crowd proximity costs outweighed the edge cost.
     # With n enemies within CROWD_R of the character the edge weight is x(1 + n/CROWD_K), and from CROWD_N enemies it reaches CROWD_EDGE_D.
     CROWD_R, CROWD_N, CROWD_EDGE_D, CROWD_K = 300.0, 3, 250.0, 5.0
@@ -199,7 +198,7 @@ class HeurMove2(HeurMove):
     # shot_in ≤ HORIZON) fires n_proj projectiles from pos at the character position at decision time; the i-th projectile of a series flies
     # at proj_speed + proj_speed_step × i (DLC enemies, e.g. brachiosaurus 400…1750 px/s). The projectile exists from t_from =
     # shot_in (pos moved back by vel × t_from, _gap and _decide_fast skip it earlier). A shot at a target (on_target:
-    # slash, pillar) is skipped because it has its own window model. Without the switch heur2 sees a projectile only after it is fired.
+    # slash, pillar) is skipped because it has its own window model. Without the switch solo sees a projectile only after it is fired.
     SHOT_PRED = 0
     SHOT_R, SHOT_FAN = 17.0, 5
 
@@ -247,14 +246,14 @@ class HeurMove2(HeurMove):
                         and self._evo_harm(c["type"], s["player"].get("evo"))] if self.EVO_TOUCH_K else []
         self._fast_v = s["player"]["speed"] * self.FAST_R if self.FAST_K else None
         cls = type(self)
-        if cls._gap is HeurMove2._gap and cls._contact_w is HeurMove2._contact_w and cls._pil is HeurMove2._pil:
+        if cls._gap is SoloMove._gap and cls._contact_w is SoloMove._contact_w and cls._pil is SoloMove._pil:
             return self._decide_fast(s)
         return super().decide(s)
 
     def _decide_fast(self, s):
-        """HeurMove.decide with the same arithmetic in the same order (decisions bit for bit), faster: the threat
+        """BasicMove.decide with the same arithmetic in the same order (decisions bit for bit), faster: the threat
         position at time t does not depend on the direction, so it is computed once per decision instead of 9 times, and the contact weight
-        once per threat. Only when the subclass does not change _gap, _contact_w or _pil (otherwise HeurMove.decide)."""
+        once per threat. Only when the subclass does not change _gap, _contact_w or _pil (otherwise BasicMove.decide)."""
         p = s["player"]
         px, py = p["pos"]
         speed = p["speed"]
@@ -269,10 +268,10 @@ class HeurMove2(HeurMove):
         goal = self._goal(s, safe) if threats or s["materials"] or s["consumables"] else None
         steps = int(self.HORIZON / self.DT)
         ts = [k * self.DT for k in range(1, steps + 1)]
-        # per step k: a list (positions or slash, radius, weight) in threat order, as in HeurMove.decide.
+        # per step k: a list (positions or slash, radius, weight) in threat order, as in BasicMove.decide.
         # Cutoff: the character point at step t lies at most speed * t (|d| <= 1) plus the distance of pos from the clamping box
         # from pos, so a threat farther than this reach + pr + r + MARGIN (+1 px for rounding) gives no gap < MARGIN in any direction
-        # and HeurMove.decide would add nothing for it.
+        # and BasicMove.decide would add nothing for it.
         per_t = [[] for _ in ts]
         hx0, hy0 = px + ox, py + oy
         out_box = math.hypot(max(bounds[0] + pr - px, 0.0, px - (bounds[2] - pr)), max(bounds[1] + pr - py, 0.0, py - (bounds[3] - pr)))
@@ -320,7 +319,7 @@ class HeurMove2(HeurMove):
                     per_t[i].append((ex, ey, th["r"], w))
         hypot, slash_gap, margin, DT = math.hypot, kinematics.slash_gap, self.MARGIN, self.DT
         b0, b1, b2, b3 = bounds[0] + pr, bounds[1] + pr, bounds[2] - pr, bounds[3] - pr
-        # helper (HelperMove): records direction costs to self._rec, without changing the heur2 decision arithmetic
+        # helper (HelperMove): records direction costs to self._rec, without changing the solo decision arithmetic
         rec, hit_h = getattr(self, "_rec", None), getattr(self, "HIT_H", 0.5)
         # Jungle, waves with holes: step-by-step position with push-out from holes (movement into a hole stands, along the edge
         # it slides), and the target cost computes the path through the detour point (kinematics.path_dist); without holes the arithmetic is unchanged
@@ -418,21 +417,21 @@ class HeurMove2(HeurMove):
         return ew * math.exp(-edge / ed) + self.CORNER_W * math.exp(-corner / self.CORNER_D)
 
     # An enemy buffed by a buffer (+50% speed, +25% damage; analysis s4sens): 72% of damage from bruisers
-    # on waves 14–20 and the nearest enemy in 10 of 11 deaths, and heur2 fled too late (120 px in the 0.5 s before the hit).
+    # on waves 14–20 and the nearest enemy in 10 of 11 deaths, and solo fled too late (120 px in the 0.5 s before the hit).
     # Contact with it weighs like a projectile, and the proximity cost at the end of the horizon reaches twice as far.
     BOOST_W, BOOST_D = 3.0, 160.0
 
     # Slash (bridge: field slash): hurts only in the hitbox activity window, in the shape of a capsule
     # around the swept segment; without the window the bridge gave a point with the radius of the current rectangle.
-    # Charge lane from the start of preparation (analysis d6_edge, wave 18: charge direction known 0.7 s before the hit
+    # Charge lane from the start of preparation (analysis a test series, wave 18: charge direction known 0.7 s before the hit
     # in 27 of 27, gap at the start of preparation 234 px). An enemy in preparation (vel 0) stood in place in the simulation
     # for the whole horizon, and in a charge flew along the measured vel, which at the charge start does not match charge_dir.
     # Here: stands until wind_left, then goes along charge_dir at charge_v for charge_duration (in a charge: for charge_left).
-    # Colossus pillar (d6_pil, rule (c) col2.py): pillar_projectile.tscn enables the hitbox at 0.54 s of the animation and disables it
+    # Colossus pillar (a test series, rule (c) col2.py): pillar_projectile.tscn enables the hitbox at 0.54 s of the animation and disables it
     # at 0.68 s, so it hurts only for PIL_WIN = 0.14 s. The bridge gives arming and t_active (time to enable_hitbox) for a pillar
     # in warning; a pillar in warning counted in the simulation as dangerous for the whole horizon. Here: in warning dangerous
     # only in [t_active, t_active + PIL_WIN], active (radius PIL_R, no arming) only in [0, PIL_WIN], because the rest of the window
-    # the bridge does not give. On d6_bc in 79 of 156 pillar hits a direction free in the window model existed (1104 HP).
+    # the bridge does not give. On a test series in 79 of 156 pillar hits a direction free in the window model existed (1104 HP).
     # A 0.14 s window on the DT = 0.05 grid gave 2–3 cost samples instead of 12 from the whole path, so the pillar weighed less
     # and on waves 11–14 without a colossus contact with the pillar grew (cf: 98 -> 336). PIL_DENSE: the pillar drops out of the main
     # loop, and _extra_cost counts it in PIL_N samples within the window itself (every about 0.012 s), each with a cost like a sample of the
@@ -522,7 +521,7 @@ class HeurMove2(HeurMove):
         if kinematics.is_special(th):
             q = kinematics.special_at(th, t, getattr(self, "_bounds", kinematics.DEFAULT_BOUNDS))
             return None if q is None else math.hypot(x - q[0], y - q[1]) - pr - kinematics.special_r(th)
-        # Other projectiles in warning (radius 20 and 16 in d6_bc) have their own windows, so the rule applies only to the pillar radius.
+        # Other projectiles in warning (radius 20 and 16 in a test series) have their own windows, so the rule applies only to the pillar radius.
         if self._pil(th):
             if self.PIL_DENSE:
                 return None
@@ -542,15 +541,15 @@ class HeurMove2(HeurMove):
 
     # Movement weight review: CONTACT_K multiplies the cost of contact with an enemy and with births
     # (projectiles and pillar unchanged), CHG_W raises the contact weight with horned_charger and an enemy in a charge to at least
-    # CHG_W. Base since d6p_spbrck3ew105: CONTACT_K 3.0 with EDGE_W 105 (earlier 1.0 and 60); with 1.0, 60 and CHG_W None
-    # decisions as in d6p_lkspbr.
+    # CHG_W. Base since a test series: CONTACT_K 3.0 with EDGE_W 105 (earlier 1.0 and 60); with 1.0, 60 and CHG_W None
+    # decisions as in a test series.
     CONTACT_K = 3.0
     CHG_W = None
     CHG_TYPES = ("horned_charger_stats",)
     # Projectiles and slashes: at CONTACT_K 3 the projectile:enemy ratio dropped from 3:1 to 1:1, and on wave 18 the share of
     # deaths from projectiles rose from 24% to 38%. PROJ_K multiplies the contact weight with a projectile and slash (pillar unchanged);
-    # 3.0 restores the 3:1 ratio. Danger 6 base since 28.10 (d6p_c3petpk3 versus c3pets at 600: wins 106/77,
-    # McNemar p 0.020). At 1.0 decisions as in d6p_c3pets.
+    # 3.0 restores the 3:1 ratio. Danger 6 base since 28.10 (a test series versus an earlier base at 600: wins 106/77,
+    # McNemar p 0.020). At 1.0 decisions as in a test series.
     PROJ_K = 3.0
 
     def _contact_w(self, th):
@@ -589,7 +588,7 @@ class HeurMove2(HeurMove):
             return max(base, self.FAST_K * 30.0 * math.exp(-max(gap, 0.0) / self.FAST_D))
         return base
 
-    # Hunting buffers (analysis d6_edge, wave 18): buffed enemies account for 47% of lost HP, and buffers
+    # Hunting buffers (analysis a test series, wave 18): buffed enemies account for 47% of lost HP, and buffers
     # keep on average 584 px from the player (45 of 668 ever came within 150 px), so a melee weapon does not reach them.
     # When at least BUF_MIN are alive, the movement target is the nearest buffer with weight BUF_W, provided the segment to it does not pass
     # closer than BUF_CLEAR to another enemy or to a charge lane (preparation or charge); a fruit when HP is missing takes precedence.
@@ -659,18 +658,18 @@ class HeurMove2(HeurMove):
         return bx, by, self.BUF_W
 
 
-class HeurMove2Br(HeurMove2):
+class SoloMoveCharge(SoloMove):
     """Bruiser charge before it starts. charging_attack_behavior.gd: at _current_cd 0
     and a target in [min_range, max_range] (bruiser 0–500 px) the game plays the preparation animation: start_shoot at t=0 fixes the direction
     (target RAND_POINT_AROUND_PLAYER: character position + 100 px further on the line from the bruiser + a random point within ±100 px),
-    shoot at t=0.4 s starts moving at speed + charge_speed (700) for charge_duration 0.75 s. d6_bc, 700 games: 1206
+    shoot at t=0.4 s starts moving at speed + charge_speed (700) for charge_duration 0.75 s. a test series, 700 games: 1206
     charge hits (14672 HP, waves 8–16); the preparation starts 0.7 s before the hit (median) at 471 px, and 1 s
     before the hit the bruiser has charge_cd <= 0.2 in 82% and stands further than 500 px: the charge is triggered by the character entering
     its range. The hit falls beyond the 0.6 s horizon, so the lane from charge_dir at −0.6 s is visible on the chosen direction in 223
     of 1011 preparation cases.
     Here for bruisers: (1) without a charge or preparation: the preparation starts at the first moment t >= charge_cd at which the
     character on the direction segment is in range, direction to its position at that moment + BR_AIM, lane from t + BR_PREP;
-    (2) in preparation or charge: the known lane also beyond the 0.6 s horizon. Contact counted as in HeurMove (weight
+    (2) in preparation or charge: the known lane also beyond the 0.6 s horizon. Contact counted as in BasicMove (weight
     100/(t + 0.05)) up to BR_H, in the cost of the place at the end of the segment (segment from direction = end ÷ horizon)."""
 
     # horned_charger: the same charging_attack_behavior with target
@@ -685,7 +684,7 @@ class HeurMove2Br(HeurMove2):
     # Spacing from other players in co-op (user 1.11: CPU bots stood next to each other): place cost
     # ALLY_W · (1 − d/ALLY_D)² from every living player in s["allies"] (humans and CPUs). Enabled only by a non-empty
     # allies list, which the bridge supplies only in co-op (--bridge-cpu); series do not have it, so decisions are bit for bit identical.
-    # coop_test 3 waves, human + heur3, heur3, heur2: < 200 px from another player 95–99% without spacing, with
+    # coop_test 3 waves, a human and two co-op CPUs: < 200 px from another player 95–99% without spacing, with
     # ALLY_W 8 49–56%, 20: 12–18%, 40: 2–5%
     ALLY_W, ALLY_D = 20.0, 350.0
 
@@ -767,293 +766,8 @@ class HeurMove2Br(HeurMove2):
         return cost
 
 
-class HeurMove3(HeurMove2Br):
-    """heur3 (CPU player in co-op, user's request ): heur2br with movement targets from overlays (30.10)
-    on looters, eggs, spawners, shooters and trees, then collecting materials and exploring the map (_explore), in co-op
-    map lanes per player; spacing from other players in co-op is inherited from HeurMove2Br. Threat cost as in heur2 (after
-    the THREAT_R cutoff); targets and the free segment from enemies_seen (player view after frame and fog, without cutoff,
-    kinematics.threat_view). Fruit when HP is low and hunting buffers take priority, then the first available target:
-    - looter (looter_stats, all waves): seen across the whole map (enemies_all, no frame or fog; user
-      1.11), without a safety condition; looter, egg and shooter via _pick (weight ATK_W, target holding, segment
-      free within FREE_CLEAR over the first LOOT_UPTO / ATK_UPTO px);
-    - egg (slasher_egg, infected_slasher_egg; hatch about 5.6 s), without a safety condition (user 1.11);
-    - spawner: after a spawner disappears at least SPN_IN px deep inside the view, a target on the hatched junkie/dire_junkie (new ids
-      within SPN_R of the death place in SPN_F frames), only in safe states, segment free within BUF_CLEAR; plus a place
-      cost SPN_W when the spawner is the nearest enemy there within weapon range (the knife hits the nearest target);
-    - shooter (attack = shoot) from the view up to SHOOT_R from the character, without a safety condition;
-    - tree (s["neutrals"]): in safe states, the point TREE_IN · weapon range from the tree on the line to the character,
-      the character stands within this radius.
-    A co-op variant, more aggressive than heur2 at the cost of survivability; wins were not measured (series of single
-    overlays vs d6p_fogr250 came out at zero or down)."""
-
-    TGT_W = 15.0
-    FREE_CLEAR = 30.0
-    # no wave limit (user 1.11: looters appear on waves 3-20)
-    LOOT_WAVES = 99
-    # the segment to a looter is checked only over the first LOOT_UPTO px (None: all; 300 since 1.11, and the user).
-    # fogr250 s101-120, states with a looter and without fruit and buffer (6980): free over the whole 30 px 44%, first 300 px 61%;
-    # median distance to the looter 524 px
-    LOOT_UPTO = 300.0
-    SPN_TYPES = ("spawner_stats", "bloated_spawner_stats")
-    SPAWNED = ("junkie_stats", "dire_junkie_stats")
-    SPN_W, SPN_MARGIN, SPN_R, SPN_F, SPN_IN = 30.0, 30.0, 350.0, 90, 60.0
-    TREE_W, TREE_IN = 12.0, 0.6
-    # Aggression towards looters, eggs and shooters (user 1.11: heur3 chases them too weakly; wins not measured):
-    # weight ATK_W, segment checked over the first ATK_UPTO px, shooters up to SHOOT_R, target holding (_pick)
-    ATK_W, ATK_UPTO, SHOOT_R = 30.0, 300.0, 450.0
-    STICK_K, STICK_PX = 1.5, 100.0
-    # target order; removing a name disables the target
-    ORDER = ("looter", "egg", "spawner", "shooter", "tree")
-    EGG_TYPES = ("slasher_egg_stats", "infected_slasher_egg_stats")
-
-    def _seen(self, s):
-        return s.get("enemies_seen", s["enemies"])
-
-    def decide(self, s):
-        # last_tgt: the target of this decision (None without a target or when _goal was not computed)
-        self.last_tgt = None
-        self._explore_mem(s)
-        if "spawner" in self.ORDER:
-            self._spn_track(s)
-        return super().decide(s)
-
-    def _in_view(self, s, pos):
-        # position at least SPN_IN px inside the frame and the fog light (fields view_rect, fog_r from honest_view)
-        vr, R = s.get("view_rect"), s.get("fog_r")
-        if vr and not (vr[0] + self.SPN_IN <= pos[0] <= vr[2] - self.SPN_IN and vr[1] + self.SPN_IN <= pos[1] <= vr[3] - self.SPN_IN):
-            return False
-        px, py = s["player"]["pos"]
-        return R is None or math.hypot(pos[0] - px, pos[1] - py) <= R - self.SPN_IN
-
-    def _spn_track(self, s):
-        if s.get("wave") != getattr(self, "_spn_wave", None):
-            self._spn_wave, self._spn_prev, self._spn_dead, self._spn_known, self._hatched = s.get("wave"), {}, [], set(), set()
-        f = s.get("f", 0)
-        ids = {e["id"]: e for e in self._seen(s) if "id" in e}
-        self._spn_dead = [(pos, f0) for pos, f0 in self._spn_dead if f - f0 <= self.SPN_F]
-        # leaving the view is not a death: only a disappearance far from the view edge counts
-        self._spn_dead += [(pos, f) for i, pos in self._spn_prev.items() if i not in ids and self._in_view(s, pos)]
-        for i, e in ids.items():
-            if i not in self._spn_known and e["type"] in self.SPAWNED and any(
-                    math.hypot(e["pos"][0] - q[0], e["pos"][1] - q[1]) < self.SPN_R for q, _ in self._spn_dead):
-                self._hatched.add(i)
-        self._spn_known |= set(ids)
-        self._hatched &= set(ids)
-        self._spn_prev = {i: e["pos"] for i, e in ids.items() if e["type"] in self.SPN_TYPES}
-        self._spn_now = [(e["pos"][0], e["pos"][1], e.get("r") or 16.0) for e in ids.values() if e["type"] in self.SPN_TYPES]
-        self._spn_oth = [(e["pos"][0], e["pos"][1], e.get("r") or 16.0) for e in ids.values() if e["type"] not in self.SPN_TYPES]
-        self._wrange = max((w.get("max_range") or 0 for w in s["player"].get("weapons") or []), default=150) or 150
-
-    def _place_cost(self, x, y, bounds):
-        cost = super()._place_cost(x, y, bounds)
-        if not getattr(self, "_spn_now", None):
-            return cost
-        near = min((math.hypot(x - ox, y - oy) - r for ox, oy, r in self._spn_oth), default=1e9)
-        for sx, sy, r in self._spn_now:
-            d = math.hypot(x - sx, y - sy) - r
-            if d < near and d < self._wrange + self.SPN_MARGIN:
-                cost += self.SPN_W * min(1.0, (self._wrange + self.SPN_MARGIN - d) / self.SPN_MARGIN)
-        return cost
-
-    # LOWHP_SAFE from the helper, off by default: at HP < LOWHP_K × max
-    # without a shooter target and without a target (also an exploration point and material) with another visible enemy within SAFE_R px
-    LOWHP_SAFE, LOWHP_K, SAFE_R = False, 0.7, 150.0
-
-    def _low_bad(self, s, name, g):
-        if name == "shooter":
-            return True
-        # an enemy standing at the target point is itself the target (looter, egg, hatched junkie)
-        return any(0.5 < math.hypot(e["pos"][0] - g[0], e["pos"][1] - g[1]) < self.SAFE_R
-                   for e in self._seen(s) if not e.get("harmless"))
-
-    def _goal(self, s, safe):
-        s = self._goal_cons(s)
-        p = s["player"]
-        low = self.LOWHP_SAFE and p["hp"] < self.LOWHP_K * p["max_hp"]
-        if not (p["hp"] < p["max_hp"] and s["consumables"]) and self._buffer_goal(s) is None:
-            for name in self.ORDER:
-                g = getattr(self, "_tgt_" + name)(s, safe)
-                if g is not None and low and self._low_bad(s, name, g):
-                    self.h_low = getattr(self, "h_low", 0) + 1
-                    continue
-                if g is not None:
-                    self.tgt_on = getattr(self, "tgt_on", 0) + 1
-                    self.last_tgt = name
-                    return g
-            if safe:
-                g = self._explore(s)
-                if g is not None and not (low and self._low_bad(s, "explore", g)):
-                    return g
-        self.last_tgt = None
-        return super()._goal(s, safe)
-
-    # Collection and exploration (user 1.11, solo and co-op), in a safe state without a target: the nearest material
-    # in view with weight MAT_W, and without material the centre of the EXP_N × EXP_N grid sector with the highest score
-    # age − distance/speed (age in s since the centre was last seen in the frame and fog light; memory from the start of the
-    # wave) with weight EXP_W; the sector target is held until reaching EXP_REACH px or EXP_F frames. This way trees and eggs from view
-    # become targets. In co-op (living allies and self_index) the map is split into vertical strips, one per living player
-    # (order by index): materials and sectors only from the player's strip.
-    MAT_W, EXP_W, EXP_N, EXP_REACH, EXP_F = 6.0, 4.0, 6, 120.0, 240
-
-    def _strip(self, s, b):
-        me = s.get("self_index") # bridge, only in co-op
-        if not self._allies or me is None:
-            return b[0], b[2]
-        order = sorted({me} | {a["index"] for a in self._allies if a.get("index") is not None})
-        k, n = order.index(me), len(order)
-        return b[0] + (b[2] - b[0]) * k / n, b[0] + (b[2] - b[0]) * (k + 1) / n
-
-    def _explore_mem(self, s):
-        b = kinematics.bounds(s)
-        f = s.get("f", 0)
-        if s.get("wave") != getattr(self, "_exp_wave", None):
-            self._exp_wave, self._exp_seen, self._exp_goal = s.get("wave"), {}, None
-            self._exp_f0 = f
-        vr = s.get("view_rect") or kinematics.camera_rect(s)
-        R = s.get("fog_r")
-        px, py = s["player"]["pos"]
-        n = self.EXP_N
-        for i in range(n):
-            for j in range(n):
-                cx = b[0] + (b[2] - b[0]) * (i + 0.5) / n
-                cy = b[1] + (b[3] - b[1]) * (j + 0.5) / n
-                if vr[0] <= cx <= vr[2] and vr[1] <= cy <= vr[3] and (R is None or math.hypot(cx - px, cy - py) <= R):
-                    self._exp_seen[(i, j)] = f
-
-    def _explore(self, s):
-        b = kinematics.bounds(s)
-        x0, x1 = self._strip(s, b)
-        p = s["player"]
-        px, py = p["pos"]
-        mats = [m for m in s["materials"] if x0 <= m[0] <= x1]
-        if mats:
-            m = min(mats, key=lambda m: math.hypot(m[0] - px, m[1] - py))
-            self.last_tgt = "material"
-            return m[0], m[1], self.MAT_W
-        f = s.get("f", 0)
-        g = getattr(self, "_exp_goal", None)
-        if g is not None and (math.hypot(px - g[0], py - g[1]) < self.EXP_REACH or f - g[2] > self.EXP_F
-                              or not x0 <= g[0] <= x1):
-            g = None
-        if g is None:
-            n, best = self.EXP_N, None
-            sp = max(p.get("speed") or 300.0, 1.0)
-            for i in range(n):
-                for j in range(n):
-                    cx = b[0] + (b[2] - b[0]) * (i + 0.5) / n
-                    cy = b[1] + (b[3] - b[1]) * (j + 0.5) / n
-                    if not x0 <= cx <= x1:
-                        continue
-                    d = math.hypot(cx - px, cy - py)
-                    if d < self.EXP_REACH:
-                        continue
-                    sc = (f - self._exp_seen.get((i, j), self._exp_f0)) / 60.0 - d / sp
-                    if best is None or sc > best[0]:
-                        best = (sc, cx, cy)
-            if best is None:
-                return None
-            g = (best[1], best[2], f)
-        self._exp_goal = g
-        self.last_tgt = "explore"
-        return g[0], g[1], self.EXP_W
-
-
-    def _nearest_clear(self, s, C, clear, E=None):
-        if not C:
-            return None
-        px, py = s["player"]["pos"]
-        tg = min(C, key=lambda e: math.hypot(e["pos"][0] - px, e["pos"][1] - py))
-        if not self._clear(self._seen(s) if E is None else E, tg, px, py, clear):
-            return None
-        return tg["pos"][0], tg["pos"][1], self.TGT_W
-
-    def _pick(self, s, name, C, upto):
-        """Attack target (looter, egg, shooter): the same enemy as in the previous decision while it is among the candidates
-        and stands no further than STICK_K × the distance of the nearest + STICK_PX, otherwise the nearest. Segment free within
-        FREE_CLEAR of visible enemies (enemies_seen) over the first upto px. Weight ATK_W."""
-        stk = self.__dict__.setdefault("_stick", {})
-        if not C:
-            stk.pop(name, None)
-            return None
-        px, py = s["player"]["pos"]
-        dist = lambda e: math.hypot(e["pos"][0] - px, e["pos"][1] - py)
-        tg = min(C, key=dist)
-        old = next((e for e in C if e.get("id") is not None and e.get("id") == stk.get(name)), None)
-        if old is not None and dist(old) <= self.STICK_K * dist(tg) + self.STICK_PX:
-            tg = old
-        if not self._clear(self._seen(s), tg, px, py, self.FREE_CLEAR, upto):
-            return None
-        stk[name] = tg.get("id")
-        return tg["pos"][0], tg["pos"][1], self.ATK_W
-
-    def _tgt_looter(self, s, safe):
-        # candidates from the whole map (enemies_all from before the frame and fog; a deliberate departure from the honest view only for
-        # looters, user 1.11), segment free with respect to visible enemies (enemies_seen)
-        if s.get("wave", 1) > self.LOOT_WAVES:
-            return None
-        E = s.get("enemies_all", self._seen(s))
-        return self._pick(s, "looter", [e for e in E if e["type"] == "looter_stats"], self.LOOT_UPTO)
-
-    def _tgt_egg(self, s, safe):
-        # an egg from the player view, without a safety condition; hatching after about 5.6 s (336 frames in fogr250 states)
-        return self._pick(s, "egg", [e for e in self._seen(s) if e["type"] in self.EGG_TYPES], self.ATK_UPTO)
-
-    def _tgt_spawner(self, s, safe):
-        if not safe:
-            return None
-        hatched = getattr(self, "_hatched", ())
-        return self._nearest_clear(s, [e for e in self._seen(s) if e.get("id") in hatched], self.BUF_CLEAR)
-
-    def _tgt_shooter(self, s, safe):
-        # shooters from the player view within SHOOT_R of the character (whole view: miniature 35fe218 died on wave 8)
-        px, py = s["player"]["pos"]
-        C = [e for e in self._seen(s) if e.get("attack") == "shoot" and not e.get("harmless")
-             and math.hypot(e["pos"][0] - px, e["pos"][1] - py) <= self.SHOOT_R]
-        return self._pick(s, "shooter", C, self.ATK_UPTO)
-
-    def _tgt_tree(self, s, safe):
-        if not safe or not s.get("neutrals"):
-            return None
-        px, py = s["player"]["pos"]
-        t = min(s["neutrals"], key=lambda n: math.hypot(n["pos"][0] - px, n["pos"][1] - py))
-        tx, ty = t["pos"]
-        rs = [x.get("max_range") or 0 for x in s["player"].get("weapons") or []]
-        R = self.TREE_IN * max(min([r for r in rs if r > 0], default=150.0), 50.0)
-        d = math.hypot(px - tx, py - ty)
-        if d <= R:
-            return px, py, self.TREE_W
-        return tx + (px - tx) / d * R, ty + (py - ty) / d * R, self.TREE_W
-
-    def _clear(self, E, tg, px, py, clear, upto=None):
-        # segment to the target as in _buffer_goal: without other enemies from E in clear and without a charge lane; upto: only the
-        # first segment of that length from the character is checked
-        bx, by = tg["pos"]
-        D = math.hypot(bx - px, by - py)
-        if upto and D > upto:
-            bx, by = px + (bx - px) / D * upto, py + (by - py) / D * upto
-
-        def seg_d(qx, qy):
-            vx, vy = bx - px, by - py
-            L2 = vx * vx + vy * vy or 1.0
-            u = min(1.0, max(0.0, ((qx - px) * vx + (qy - py) * vy) / L2))
-            return math.hypot(qx - px - u * vx, qy - py - u * vy)
-        for e in E:
-            if e is tg or e.get("harmless"):
-                continue
-            ex, ey = e.get("hit_pos") or e["pos"]
-            if seg_d(ex, ey) < clear + (e.get("r") or 16.0):
-                return False
-            if e.get("charge_dir") and e.get("state") in ("winding_up", "charging"):
-                t = e.get("charge_left") if e.get("state") == "charging" else e.get("charge_duration")
-                L = (e.get("charge_v") or 0.0) * (t or 0.0)
-                dx, dy = e["charge_dir"]
-                if any(seg_d(ex + dx * L * k / 8, ey + dy * L * k / 8) < clear for k in range(1, 9)):
-                    return False
-        return True
-
-
-class HelperMove(HeurMove2Br):
-    """Helper in co-op (user 4.11: heur2 and heur3 walk around the map too little). Goal-directed movement: the target always from the whole
+class HelperMove(SoloMoveCharge):
+    """Helper in co-op (user 4.11: the solo bot walk around the map too little). Goal-directed movement: the target always from the whole
     map (the *_all fields from honest_view: enemies, trees, materials), rating value / (time to reach + 1 s), target held
     until another has a rating HOLD_K times higher. VAL values; an egg only when it can be reached before hatching
     (EGG_HATCH frames from the first sighting on the map); shooter up to SHOOT_R from the character; materials in clusters in MAT_CELL px
@@ -1061,11 +775,11 @@ class HelperMove(HeurMove2Br):
     waves without other targets). In co-op a target is dropped when another living CPU stands closer than RESV_K × my distance, unless
     there are no free targets. Movement point: APP_K × weapon range in front of the target (in range: standing), for materials the cluster
     center.
-    Direction: heur2 costs computed as usual (the heur2 decision is the fallback), directions vetoed on contact
+    Direction: solo costs computed as usual (the solo decision is the fallback), directions vetoed on contact
     within HIT_H s, when the threat cost exceeds the smallest by VETO_DC, in a crowd (CROWD_N enemies within CROWD_R)
     too close to the edge (EDGE_V px at the end of the segment and closer than now) and when approaching a player within ALLY_V px. From the rest,
-    the direction angularly closest to the direction to the point. The heur2 decision is taken when: HP < LOW_HP × max with a fruit in view,
-    all directions vetoed, no target. Shop of heur2."""
+    the direction angularly closest to the direction to the point. The solo decision is taken when: HP < LOW_HP × max with a fruit in view,
+    all directions vetoed, no target. Shop: helper_shop."""
 
     VAL = {"looter": 10.0, "egg": 9.0, "spawner": 6.0, "shooter": 5.0, "tree": 4.0, "enemy": 1.5, "spawn": 1.0}
     # harpymimus_looter: jungle looter (zone 2); does not occur outside the jungle
@@ -1081,10 +795,10 @@ class HelperMove(HeurMove2Br):
     # Build 1.2.0.1 with primal_dread. They work only when the state contains
     # acid puddles or evolution fruits (old build unchanged). PUDDLE_VETO: veto of a direction ending in an acid puddle
     # (r + character radius + ACID_M) or passing through it at the segment midpoint (outside the puddle), a target in a puddle
-    # is dropped. EVO_AVOID: evolution fruits (an eaten one raises |evo|) outside the heur2 fruit target and HP/fruit, veto of a segment
-    # passing closer than character radius + EVO_M to a fruit (if already closer to the fruit: veto of approach). Outside the heur2 fruit
+    # is dropped. EVO_AVOID: evolution fruits (an eaten one raises |evo|) outside the solo fruit target and HP/fruit, veto of a segment
+    # passing closer than character radius + EVO_M to a fruit (if already closer to the fruit: veto of approach). Outside the solo fruit
     # target and HP/fruit there is also NOHEAL: 1.2.0.1 consumables without healing (mutation_fruit without effects, meca_parts
-    # from meca_parts; only fruit_effect heals); at d2/dall 78–81% of heur2 _goal targets.
+    # from meca_parts; only fruit_effect heals); at d2/dall 78–81% of solo _goal targets.
     PUDDLE_VETO, EVO_AVOID, ACID_M, EVO_M = True, True, 10.0, 15.0
     # YIELD_FRUIT: the helper collects a fruit or crate next to a weaker
     # human (is_cpu false, <= YF_R px, lower HP%) by touch (< 60 px) 4.6 times per 100 waves, almost always at full HP.
@@ -1106,7 +820,7 @@ class HelperMove(HeurMove2Br):
     EVO_FRUITS = ("meca_consumable_fruit", "mutant_consumable_fruit")
     # MECA_GOAL: meca_parts_consumable is a movement target like material (after a healing fruit when HP is missing), when the game
     # lets it be collected (run_data.gd can_pick_up_consumable: dual at v != 0, meca_only or v > 0 without mutant_only);
-    # otherwise it stays a non-target with NOHEAL. The parts are spent by the heur2 shop (HeurShop2.MECA_SPEND).
+    # otherwise it stays a non-target with NOHEAL. The parts are spent by helper_shop (HelperShop.MECA_SPEND).
     MECA_GOAL = True
 
     @staticmethod
@@ -1144,7 +858,7 @@ class HelperMove(HeurMove2Br):
     # rises 4–13 times. Switches off by default. ALLY_PUSH: with at least PUSH_N players, fewer than
     # PUSH_CROWD enemies within 200 px and the nearest living ally closer than PUSH_R only the directions that move away from
     # it remain (if any passed the vetoes). DEF_AFTER_DEATH: when a player alive at the start of the wave died in this
-    # wave, heur2 takes the decision until its end (without targets and pursuit).
+    # wave, solo takes the decision until its end (without targets and pursuit).
     ALLY_PUSH, PUSH_N, PUSH_CROWD, PUSH_R = False, 3, 3, 150.0
     DEF_AFTER_DEATH = False
     # Edge from wave 16 (loss map: in the last 3 s before death 18% of states at the edge
@@ -1155,20 +869,20 @@ class HelperMove(HeurMove2Br):
     # horned_charger: on hc hits the helper
     # holds the target of another enemy in 90–100%, losers have 3.2 hc within 300 px versus 1.5; a charge hits 1.5% versus 0.3%.
     # Switches off by default. HC_DROP: with at least HC_N hc within HC_R px (player view) the target is dropped
-    # and heur2 takes the decision (dodge). HC_LANE: veto of directions in which the character within the horizon enters the charge lane of
+    # and solo takes the decision (dodge). HC_LANE: veto of directions in which the character within the horizon enters the charge lane of
     # an hc (winding_up: stands until wind_left, then goes along charge_dir at charge_v for charge_duration; charging:
-    # for charge_left) closer than LANE_M px; the heur2 cost counts this lane, while the helper veto caught only a hit
+    # for charge_left) closer than LANE_M px; the solo cost counts this lane, while the helper veto caught only a hit
     # within HIT_H s and a cost higher than the smallest by VETO_DC.
     HC_DROP, HC_N, HC_R = False, 2, 300.0
     # TEACH: records the teacher label to self.teach after every decision (direction costs
-    # from heur2 rec, helper veto ok, target point, decision path); run.py --dump-teacher. Recording only, arithmetic
+    # from solo rec, helper veto ok, target point, decision path); run.py --dump-teacher. Recording only, arithmetic
     # and choice unchanged.
     TEACH = False
     HC_LANE, LANE_M = False, 10.0
     # HC_SAFE (loss map on 400 hz0geo+fb games: 51% of losers on wave 18, in 67% of deaths hc kills,
     # for losers 48 of 77 HP from marching hc). With at least HC_N hc within HC_R px (player view) movement stays
     # with the helper: targets with an hc closer than HC_R to the target are dropped, and the veto cost threshold falls from VETO_DC to HC_DC, so the direction is
-    # chosen by the heur2br cost (predicted charge from charge_cd and contact while marching). Off by default.
+    # chosen by the solo cost (predicted charge from charge_cd and contact while marching). Off by default.
     HC_SAFE, HC_DC = False, 3.0
     # Jungle, off by default. JUNGLE_EGG: dino_egg_stats as an egg
     # with hatching after DINO_HATCH frames (spawning_attack_behavior, cooldown 160, then die()); without the switch an ordinary
@@ -1180,17 +894,17 @@ class HelperMove(HeurMove2Br):
     # on 18 with an elite the target = the elite in 13.5% of steps (ep, 362 player-waves), in those steps hc hits 12.8 per 1000 versus 7.5
     # with other targets (dump, 18 games); the elite has 4–13 thousand HP, so the knife holds it for long). From wave EL_FROM the elite (field
     # elite in the state) is not a target, and with EL_R > 0 targets closer than EL_R px to the elite are dropped too. Off by default.
-    # cf on coop2_hz0geo_dump: the elite is the target in 29% of states of waves >= 18 with an elite, EL_SKIP changes 14.6% of directions there
+    # cf on a 2-player test series: the elite is the target in 29% of states of waves >= 18 with an elite, EL_SKIP changes 14.6% of directions there
     # (1.1% of the total), step end < 100 px from an hc 2.33% → 2.42%, edge unchanged.
     EL_SKIP, EL_FROM, EL_R = False, 18, 0.0
-    # Waves 16-20 (after det2; breakdown on coop2_hz0geo_dump, helper replay b0e0076, 94 thousand steps,
+    # Waves 16-20 (after det2; breakdown on a 2-player test series, helper replay b0e0076, 94 thousand steps,
     # 15.6 thousand HP): full veto is 4.8% of steps and 39.7% of HP (in the last 3 s before death 48.5%), HP/fruit 1.3% of steps
-    # and 10.1% of HP (45.9%). With full veto heur2 chooses a direction with a predicted contact (hit within HIT_H) in 1128
+    # and 10.1% of HP (45.9%). With full veto solo chooses a direction with a predicted contact (hit within HIT_H) in 1128
     # of 4522 steps and loses 71% of the mode HP in them, while a hit in all 9 directions occurs in only 567 steps. In helper
     # mode a shooter target loses 117 HP per 1000 steps, an egg 141, an ordinary enemy 54; 3-10 enemies within 150 px are 4.9% of steps
     # and 29% of HP. Switches from wave LATE16 (16), off by default.
-    # SAFE_FB: when heur2 takes the decision (full veto, HP/fruit, no target) and its direction has a hit while some other does not,
-    # it takes the direction without a hit with the smallest heur2 cost (with the place cost).
+    # SAFE_FB: when solo takes the decision (full veto, HP/fruit, no target) and its direction has a hit while some other does not,
+    # it takes the direction without a hit with the smallest solo cost (with the place cost).
     # TGT_CROWD: target score divided by 1 + TC_K × number of other enemies (player view) closer than TC_R to the target.
     # SHOOT_LATE: a shooter worth SHOOT_LV instead of VAL["shooter"] 5.
     LATE16 = 16
@@ -1198,7 +912,7 @@ class HelperMove(HeurMove2Br):
     TGT_CROWD, TC_K, TC_R = False, 0.5, 150.0
     SHOOT_LATE, SHOOT_LV = False, 2.0
     # KITE (user idea 7.11): a movement ring RING_D px from the edge, players on opposite sides,
-    # pursuit stretched along the ring. On wave 18 of coop2_det2_ref the losers have a player distance < 689 px
+    # pursuit stretched along the ring. On wave 18 of a 2-player test series the losers have a player distance < 689 px
     # in 31% versus 10% and a movement area 5–7% smaller; walking and standing the same (free steps 10/13%), so no penalty
     # for standing. From wave KITE_FROM in helper mode (a target exists, direction after vetoes), when an enemy without harmless is closer
     # than KITE_R: among moving directions after vetoes the max of
@@ -1206,7 +920,7 @@ class HelperMove(HeurMove2Br):
     # − CONE_W·Σ(1 − d/CONE_R) over enemies in a cone ±CONE° − KITE_CW·max(0, 1 − corner(end)/KITE_CD)
     # + GOAL_W·cos(direction, target point).
     # Tangent: along the nearest side of the ring; the sign moves angularly away (around the map centre) from the nearest living
-    # ally until the angle difference reaches π − OPP_TOL, then the previous one stays. End = the end of the heur2 segment.
+    # ally until the angle difference reaches π − OPP_TOL, then the previous one stays. End = the end of the solo segment.
     # Edge: cf in the 2 s loop sees about 1/8 of the drift (loop-edge), a series decides. With a crowd (CROWD_N within CROWD_R) veto
     # of a segment end closer to the edge than KITE_EV and closer than now (on dump, waves 16–20: edge < 150 px with 4–5
     # sectors 11.0 HP/s versus 1.6 farther); when the veto takes all of them, the helper decision without KITE.
@@ -1334,7 +1048,7 @@ class HelperMove(HeurMove2Br):
         return x + (px - x) / d * R, y + (py - y) / d * R
 
     def _in_lane(self, lanes, dxy, px, py, p, bounds):
-        # character after direction dxy as in the heur2 simulation (map clamping, hurtbox) against an hc going along the charge lane
+        # character after direction dxy as in the solo simulation (map clamping, hurtbox) against an hc going along the charge lane
         pr, sp = p["r"] or 20.0, p["speed"]
         ox, oy = self._hurt
         for k in range(1, int(self.HORIZON / self.DT) + 1):
@@ -1353,7 +1067,7 @@ class HelperMove(HeurMove2Br):
         return False
 
     def _safe_fb(self, out, rec, s):
-        # SAFE_FB: the heur2 direction has a hit and a direction without a hit exists: the cheapest (heur2 cost) among those without a hit
+        # SAFE_FB: the solo direction has a hit and a direction without a hit exists: the cheapest (solo cost) among those without a hit
         if not self.SAFE_FB or (s.get("wave") or 0) < self.LATE16 or not rec:
             return out
         d = out.get("dir", 0)
@@ -1363,7 +1077,7 @@ class HelperMove(HeurMove2Br):
         if not safe:
             return out
         best = min(safe, key=lambda k: rec[k][3])
-        self.h_count["heur2: safe fb"] += 1
+        self.h_count["solo: safe fb"] += 1
         self.prev_dir = best
         return dict(out, dir=best)
 
@@ -1428,7 +1142,7 @@ class HelperMove(HeurMove2Br):
     # because in ref the helpers stand in contact with an ally 0.3–2.1 s and start moving on their own (34 games per series, longest 2.1 s);
     # for longer than 1 s the helper does not push into a human who will not move out of the way.
     UNSTICK, UNSTICK_N, UNSTICK_R = True, 10, 70.0
-    # SHOT_PRED of heur2 in the helper only in zones SP_ZONES (run.py calls set_zone with the zone from --zone or from game meta when
+    # SHOT_PRED of solo in the helper only in zones SP_ZONES (run.py calls set_zone with the zone from --zone or from game meta when
     # --move-set does not set SHOT_PRED). Zone 2: z2bsp versus z2b c4 90/79 wins at 100 pairs, p 0.043, Δ20 +0.87;
     # c2 93/86, c3 90/90, no difference. Zone 0: z0sp vs cdgref c4 62/67 on 100 pairs (p 0.57, Δ20 −0.16), c2 no difference, so unchanged there. Solo unchanged.
     SP_ZONES = (2,)
@@ -1489,7 +1203,7 @@ class HelperMove(HeurMove2Br):
         rec, self._rec = self._rec, None
         if self.TEACH:
             self.teach = {"rec": [[round(x, 1), round(y, 1), round(thr, 4), round(c_, 4), int(h_)] for x, y, thr, c_, h_ in rec],
-                          "mode": "heur2", "ok": None, "goal": None}
+                          "mode": "solo", "ok": None, "goal": None}
         p = s["player"]
         px, py = p["pos"]
         pr = p["r"] or 20.0
@@ -1499,15 +1213,15 @@ class HelperMove(HeurMove2Br):
             if s.get("wave") != getattr(self, "_def_wave", None):
                 self._def_wave, self._def_alive0 = s.get("wave"), alive
             if self._def_alive0 - alive:
-                self.h_count["heur2: obrona"] += 1
+                self.h_count["solo: obrona"] += 1
                 return out
         if p["hp"] < self.LOW_HP * p["max_hp"] and s["consumables"]:
-            self.h_count["heur2: HP/owoc"] += 1
+            self.h_count["solo: HP/owoc"] += 1
             return self._safe_fb(out, rec, s)
         if self.HC_DROP and sum(e.get("type") in self.CHG_TYPES and math.hypot(e["pos"][0] - px, e["pos"][1] - py) < self.HC_R
                                 for e in s.get("enemies_seen", s["enemies"])) >= self.HC_N:
             self._hold = None
-            self.h_count["heur2: hc"] += 1
+            self.h_count["solo: hc"] += 1
             return out
         self._hcs = []
         if self.HC_SAFE:
@@ -1517,7 +1231,7 @@ class HelperMove(HeurMove2Br):
                 self.h_count["helper: hc safe"] += 1
         c = self._target(s)
         if c is None:
-            self.h_count["heur2: no target"] += 1
+            self.h_count["solo: no target"] += 1
             return self._safe_fb(out, rec, s)
         gx, gy = self._point(s, c)
         bounds = kinematics.bounds(s)
@@ -1528,7 +1242,7 @@ class HelperMove(HeurMove2Br):
         if self.GOAL_HOLE and s.get("holes"):
             # Jungle: a movement point inside a hole (e.g. APP_K × range in front of a plant standing right behind the hole) is unreachable,
             # the route around from either end of the move is longer than standing at the edge, and the CPU stood still for up to 7 s
-            # (coop2_z2 s118 wave 4, loop reproduced offline); the point is pushed out past the edge with a GOAL_HOLE_M margin
+            # (a 2-player test series s118 wave 4, loop reproduced offline); the point is pushed out past the edge with a GOAL_HOLE_M margin
             gx, gy = kinematics.push_out(gx, gy, [(A, B, R + self.GOAL_HOLE_M) for A, B, R in kinematics.holes(s)])
         tmin = min(r[2] for r in rec)
         crowd = self._crowd >= self.CROWD_N
@@ -1576,7 +1290,7 @@ class HelperMove(HeurMove2Br):
         if self.TEACH:
             self.teach.update(mode="helper", ok=list(ok), goal=[round(gx, 1), round(gy, 1)], tgt=c[1])
         if not ok:
-            self.h_count["heur2: full veto"] += 1
+            self.h_count["solo: full veto"] += 1
             return self._safe_fb(out, rec, s)
         if self.ALLY_PUSH and allies and 1 + len(s.get("allies") or []) >= self.PUSH_N:
             na = min(allies, key=lambda a: math.hypot(px - a["pos"][0], py - a["pos"][1]))
@@ -1620,69 +1334,7 @@ class HelperMove(HeurMove2Br):
         return {"dir": best}
 
 
-class ModelMove:
-    """System one model via POST /v1/systemone, a choice question with 9 directions (describe.MOVE_OPTIONS).
-
-    Option order shuffled by a permutation depending on the state (seed, wave, frame), as in DRL: on a tie
-    the option earlier in the list wins. An answer outside the options or an answer error is "stay".
-    """
-
-    def __init__(self, seed, model=None, endpoint=None, question="choice", **_):
-        import systemone  # client from the DRL harness, copied into the image
-        if not model:
-            raise ValueError("--move-policy model wymaga --model")
-        if question not in ("choice", "score_each"):
-            raise ValueError(f"unsupported question {question}")
-        self.systemone = systemone
-        self.question = question
-        self.seed, self.model, self.endpoint = seed, model, endpoint
-        self.last_note = None
-        self.last = None
-        self.latencies = []
-        self.invalid = 0
-
-    def order(self, s):
-        key = json.dumps([self.seed, s["wave"], s["f"]])
-        rng = random.Random(int.from_bytes(hashlib.sha256(key.encode()).digest()[:8], "big"))
-        opts = describe.MOVE_OPTIONS[:]
-        rng.shuffle(opts)
-        return opts
-
-    def decide(self, s):
-        opts = describe.option_texts(s, self.order(s))
-        text = describe.describe(s)
-        if self.question == "choice":
-            res = self.systemone.choose(self.model, text, describe.INSTRUCTIONS + describe.CHOOSE, opts,
-                                        endpoint=self.endpoint)
-        else:
-            res = self.score_each(text, opts)
-        self.latencies.append(res["latency_s"])
-        choice = res.get("choice")
-        if choice not in describe.DIR_OF:
-            self.invalid += 1
-            res["invalid_choice"] = choice
-            choice = "stay"
-        self.last = {"choice": choice, "latency_s": res["latency_s"], "order": [o for o, _ in opts],
-                     "probabilities": res.get("probabilities")}
-        if "values" in res:
-            self.last["values"] = res["values"]
-        self.last_note = choice
-        return {"dir": describe.DIR_OF[choice]}
-
-
-    def score_each(self, text, opts):
-        """Separate rating of each direction in one query; choice = the highest rating, on a tie the option
-        earlier in the list (like systemone.score_each in DRL, with the describe.SCORE_LEVELS levels)."""
-        questions = {f"o{k}": {"type": "score", "criteria": describe.SCORE_LEVELS,
-                               "instructions": describe.INSTRUCTIONS + f"How good is this move now? Move: {t}"}
-                     for k, (_, t) in enumerate(opts)}
-        data, times, failed = self.systemone.ask(self.model, text, questions, endpoint=self.endpoint)
-        vals = {oid: float(data["answers"][f"o{k}"]["score"]) for k, (oid, _) in enumerate(opts)}
-        best = max(vals, key=lambda o: (vals[o], -[x for x, _ in opts].index(o)))
-        return {"choice": best, "values": vals, "latency_s": round(times["total"], 3), "attempts": len(failed) + 1}
-
-
-class MLMove:
+class NNMoveNumpy:
     """Movement model from a weights file (--model path .npz, mlmodel.py) computed in-process on the CPU.
 
     Input from encode.encode on the same view as the helper, choice by argmax of the logits (deterministic, seed pairs).
@@ -1690,7 +1342,7 @@ class MLMove:
     """
 
     # DAgger (M3): with --dump-teacher the helper computes in shadow on the same view, and its choice (hdir) and
-    # label (rec, ok, target) go to teacher.jsonl.gz; the model's direction is executed. A --move-set that MLMove does not
+    # label (rec, ok, target) go to teacher.jsonl.gz; the model's direction is executed. A --move-set that NNMoveNumpy does not
     # have goes to the shadow helper (run.py), so the teacher has the same switches as in the m1_teach games.
     TEACH = False
     # RL (stage 2): SAMPLE=1 (--move-set) draws the direction from softmax(logits / TEMP) and records in the step
@@ -1744,43 +1396,43 @@ class MLMove:
         self.shadow.SHOT_PRED = v
 
 
-class MLCMove:
-    """ml movement model through the C kernel mlk2 (mlkc.py): BotPlayer.exe --policy ml (no numpy) and RL actors.
+class NNMove:
+    """ml movement model through the C kernel botplayer_nn (nn_move.py): BotPlayer.exe --policy ml (no numpy) and RL actors.
 
-    Without SAMPLE the same choice as MLMove (argmax of the logits, previous direction in encode), int8 weights. --model:
-    a .mlk2 file or .npz (train_rl --export; quantized on load, needs numpy); without it the file and library bundled in
-    BotPlayer.exe (mlkc.default_weights, default_lib). argmax agrees with MLMove fp32 about 98% of the time (int8 activations).
-    SAMPLE=1 (--move-set, RL actors like MLMove): direction from softmax(logits / TEMP) with a numpy generator seeded with
+    Without SAMPLE the same choice as NNMoveNumpy (argmax of the logits, previous direction in encode), int8 weights. --model:
+    a .nn file or .npz (train_rl --export; quantized on load, needs numpy); without it the file and library bundled in
+    BotPlayer.exe (nn_move.default_weights, default_lib). argmax agrees with NNMoveNumpy fp32 about 98% of the time (int8 activations).
+    SAMPLE=1 (--move-set, RL actors like NNMoveNumpy): direction from softmax(logits / TEMP) with a numpy generator seeded with
     seed and pid, and a model field {lp, v} in the step (logp of the sampled direction and the value V, both from the int8
     weights), read by ml/train_rl.py; prev_dir in encode is the sampled direction.
     """
 
     SAMPLE, TEMP = 0, 1.0
-    # FAR_HONEST=1: enemy_far only from the player's view (screen frame and fog, enemies_seen); FAR_K > 0: limit of
-    # enemy_far tokens (encode). Weights trained with these settings need the same ones in the game (the farh u40
-    # weights since v1.2.13: --move-set FAR_HONEST=1 FAR_K=48, set by BotPlayer.exe for rl)
-    FAR_HONEST, FAR_K = 0, 0
+    # FAR_FROM_VIEW=1: enemy_far only from the player's view (screen frame and fog, enemies_seen); FAR_MAX > 0: limit of
+    # enemy_far tokens (encode). Weights trained with these settings need the same ones in the game (the RL movement model v3
+    # weights since v1.2.13: --move-set FAR_FROM_VIEW=1 FAR_MAX=48, set by BotPlayer.exe for rl)
+    FAR_FROM_VIEW, FAR_MAX = 0, 0
 
     def __init__(self, seed, model=None, **_):
         import encode
-        import mlkc
-        self.k = mlkc.Mlkc(weights=model or None)
+        import nn_move
+        self.k = nn_move.Mlkc(weights=model or None)
         if (self.k.F, self.k.n_cat, self.k.n_typ) != (encode.F, len(encode.CATS), encode.N_TYPES):
             raise ValueError(f"model {self.k.weights_path}: F={self.k.F}, categories {self.k.n_cat}, types {self.k.n_typ}; "
                              f"encode v{getattr(encode, 'VERSION', 1)}: F={encode.F}, {len(encode.CATS)}, {encode.N_TYPES}")
         # ASCII only: in --replay mode BotPlayer.exe on Windows writes to a cp1252 console
-        print(f"MLCMove: {self.k.weights_path} d={self.k.d} L={self.k.L} path={self.k.path} value={self.k.has_value}",
+        print(f"NNMove: {self.k.weights_path} d={self.k.d} L={self.k.L} path={self.k.path} value={self.k.has_value}",
               flush=True)
         self.seed, self.rng = seed, None
         self.prev_dir, self.last_note, self.last = 0, None, None
 
     def decide(self, s):
         import encode
-        if self.FAR_HONEST or self.FAR_K:
+        if self.FAR_FROM_VIEW or self.FAR_MAX:
             if not getattr(self, "_far_logged", False):
                 self._far_logged = True
-                print(f"MLCMove: far_honest={int(self.FAR_HONEST)} far_k={int(self.FAR_K)}", flush=True)
-            x = encode.encode(s, self.prev_dir, far_honest=bool(self.FAR_HONEST), far_k=int(self.FAR_K))
+                print(f"NNMove: far_from_view={int(self.FAR_FROM_VIEW)} far_max={int(self.FAR_MAX)}", flush=True)
+            x = encode.encode(s, self.prev_dir, far_from_view=bool(self.FAR_FROM_VIEW), far_max=int(self.FAR_MAX))
         else:
             x = encode.encode(s, self.prev_dir)
         lg, v = self.k.forward_v(*x)
@@ -1788,8 +1440,8 @@ class MLCMove:
             import os
             import numpy as np
             if not self.k.has_value:
-                raise ValueError(f"SAMPLE=1: model {self.k.weights_path} has no v head (.mlk2 file version 1)")
-            if self.rng is None:  # as in MLMove: seed and pid (two co-op players sample independently)
+                raise ValueError(f"SAMPLE=1: model {self.k.weights_path} has no v head (.nn file version 1)")
+            if self.rng is None:  # as in NNMoveNumpy: seed and pid (two co-op players sample independently)
                 self.rng = np.random.default_rng([int(self.seed), os.getpid()])
             z = np.asarray(lg, np.float64) / float(self.TEMP)
             z -= z.max()
@@ -1822,10 +1474,10 @@ class RLFruitHelper(HelperMove):
 
 
 class RLMove:
-    """BotPlayer.exe policy rl: MLCMove movement with the RL model u440 (mlkc.rl_weights, move_rl.mlk2 next to the exe), heur2
-    shop as in the series. It plays the model with any number of players. Without the weights or mlk2 (OSError,
+    """BotPlayer.exe policy rl: NNMove movement with the RL model v2 (nn_move.rl_weights, move_rl.nn next to the exe), solo
+    shop as in the series. It plays the model with any number of players. Without the weights or botplayer_nn (OSError,
     ValueError) it moves like helper for the whole run and logs it (NOTE). --move-set and the zone (set_zone) go to
-    helper, as with the MLMove shadow.
+    helper, as with the NNMoveNumpy shadow.
     """
 
     NOTE = "RL"
@@ -1837,13 +1489,13 @@ class RLMove:
     RL_FRUIT, RF_R = 0, 300.0
 
     def __init__(self, seed, model=None, **_):
-        import mlkc
+        import nn_move
         self.helper = RLFruitHelper(seed)
         self.shadow = self.helper
-        # missing or broken weights or mlk2.dll (antivirus, BotPlayer.exe copied alone): helper movement for the whole run
+        # missing or broken weights or botplayer_nn.dll (antivirus, BotPlayer.exe copied alone): helper movement for the whole run
         # instead of an exception, after which the exe exits with code 1 and the bridge restarts it without end
         try:
-            self.ml = MLCMove(seed, model=model or mlkc.rl_weights())
+            self.ml = NNMove(seed, model=model or nn_move.rl_weights())
             self.use = "rl"
         except (OSError, ValueError) as e:
             self.ml = None
@@ -1856,24 +1508,24 @@ class RLMove:
     def SHOT_PRED(self):
         return self.helper.SHOT_PRED
 
-    # the model's enemy_far view: --move-set FAR_HONEST / FAR_K goes to MLCMove, not to the shadow helper
+    # the model's enemy_far view: --move-set FAR_FROM_VIEW / FAR_MAX goes to NNMove, not to the shadow helper
     @property
-    def FAR_HONEST(self):
-        return self.ml.FAR_HONEST if self.ml is not None else MLCMove.FAR_HONEST
+    def FAR_FROM_VIEW(self):
+        return self.ml.FAR_FROM_VIEW if self.ml is not None else NNMove.FAR_FROM_VIEW
 
-    @FAR_HONEST.setter
-    def FAR_HONEST(self, v):
+    @FAR_FROM_VIEW.setter
+    def FAR_FROM_VIEW(self, v):
         if self.ml is not None:
-            self.ml.FAR_HONEST = v
+            self.ml.FAR_FROM_VIEW = v
 
     @property
-    def FAR_K(self):
-        return self.ml.FAR_K if self.ml is not None else MLCMove.FAR_K
+    def FAR_MAX(self):
+        return self.ml.FAR_MAX if self.ml is not None else NNMove.FAR_MAX
 
-    @FAR_K.setter
-    def FAR_K(self, v):
+    @FAR_MAX.setter
+    def FAR_MAX(self, v):
         if self.ml is not None:
-            self.ml.FAR_K = v
+            self.ml.FAR_MAX = v
 
     def set_zone(self, z):
         self.helper.set_zone(z)
@@ -1920,13 +1572,13 @@ class RLMove:
         return out
 
 
-class HumanMove(HeurMove2Br):
-    """Human stand-in in a co-op series: heur2 movement weaker than heur2.
+class HumanMove(SoloMoveCharge):
+    """Human stand-in in a co-op series: solo movement weaker than solo.
 
     Reaction delay: the decision comes from the queue of states from LAG_STEPS steps earlier (step of 6 frames = 0.1 s; at 2 steps the state
     is 12 frames old, and the direction is held for another 6, i.e. 200–300 ms like a human visual reaction time). The queue
     is cleared at the start of the wave. Noise: with probability NOISE_P the movement direction turns by 45° to a random side
-    (standing stays). Without target reservation (heur2 has none) and without helper targets. Drawing from the seed and player index
+    (standing stays). Without target reservation (solo has none) and without helper targets. Drawing from the seed and player index
     (coop_index from meta), so two stand-ins in one game do not get the same noise."""
 
     LAG_STEPS, NOISE_P = 2, 0.10
@@ -1938,13 +1590,13 @@ class HumanMove(HeurMove2Br):
     # per 100 player-waves and 84% from projectiles (real 29 and 24%). PL_EXTRAP: projectiles from the state PROJ_LAG steps earlier
     # shifted by vel·delay, so only the noticing of new projectiles is late.
     PROJ_LAG, PL_EXTRAP = 0, 0
-    # IDLE_MOVE: real players on 9.11 are moving in 79–94% of steps, the hh1dmx1/x2 stand-in in 35–43% (heur2 stops
+    # IDLE_MOVE: real players on 9.11 are moving in 79–94% of steps, the hh1dmx1/x2 stand-in in 35–43% (solo stops
     # in 68% of steps on waves 3–9); the stand-in has half as many contact deaths (11 vs 22 per 100 player-waves). With
-    # IDLE_MOVE the heur2 stop is replaced by the last movement direction from this wave; when that direction leads to less than
+    # IDLE_MOVE the solo stop is replaced by the last movement direction from this wave; when that direction leads to less than
     # IDLE_EDGE px from the map border, by the opposite direction. Default 0 (no change).
     IDLE_MOVE, IDLE_EDGE = 0, 80
     # IDLE_P: with IDLE_MOVE=1 and IDLE_P 1 the movement lasts 100% of steps, and deaths from wave 10 are 2x higher than real
-    # (hh1dmix1 53/74 vs 25/42). With IDLE_P < 1 the heur2 stop steps turn into movement for only a fraction IDLE_P of the time:
+    # (hh1dmix1 53/74 vs 25/42). With IDLE_P < 1 the solo stop steps turn into movement for only a fraction IDLE_P of the time:
     # a two-state chain (walking/standing) with mean segment IDLE_RUN steps, its own random draw (NOISE_P noise unchanged).
     # Default 0.25 (user's consent 15.11): hh1dmip25 29.1 deaths/100 vs real 29.2, movement 59–63% of steps.
     # Works only with IDLE_MOVE=1 (default 0), so without IDLE_MOVE the run is as before.
@@ -2019,11 +1671,10 @@ class HumanMove(HeurMove2Br):
         return self._idle_on
 
 
-# heur2 = danger 6 base since d6p_lkspbr (27.10): movement with the charge lane of the bruiser and horned_charger; heur2br remains as
-# the series name d6p_*br, heur2nobr is the movement of the previous base (d6p_trlkval) without the charge lane.
-MOVE = {"stand": StandMove, "random": RandomMove, "heur": HeurMove, "heur2": HeurMove2Br, "heur2br": HeurMove2Br,
-        "heur2nobr": HeurMove2, "heur3": HeurMove3, "helper": HelperMove, "model": ModelMove, "human": HumanMove,
-        "ml": MLMove, "mlc": MLCMove, "rl": RLMove}
+# solo: movement of the solo bot (internal reference; the Helper builds on it), with the charge lane of the bruiser and
+# horned_charger. nn: the learned movement model in numpy (training actors).
+MOVE = {"stand": StandMove, "random": RandomMove, "solo": SoloMoveCharge, "helper": HelperMove, "human": HumanMove,
+        "nn": NNMoveNumpy, "rl": RLMove}
 
 
 # ---------------------------------------------------------------- shop
@@ -2078,7 +1729,7 @@ class RandomShop:
         return {"action": "go"}
 
 
-class HeurShop:
+class BasicShop:
     """Fixed stat priorities (STAT_W). Upgrade: the highest score. Crate: takes at score >= 0.
     Shop: a weapon with the same weapon_id (merge) or into a free slot, then items with the best
     score per price (any positive one); reroll while gold lasts, at most MAX_REROLLS per shop."""
@@ -2134,7 +1785,7 @@ class HeurShop:
         return {"action": "go"}
 
 
-# d6_val: tables from d6_bc (itemstats.py, vbought.py, 201-300 games), index = wave 1..20.
+# a test series: tables from a test series (itemstats.py, vbought.py, 201-300 games), index = wave 1..20.
 # VAL_G: marginal value of gold in _score points (lower quartile of v of bought items / 10).
 VAL_G = (0, .094, .080, .077, .071, .063, .043, .040, .047, .045, .046, .044, .041, .025, .026, .024, .027, .026, .022, .009, 0)
 VAL_GOLD_START = (0, 0, 14, 14, 18, 19, 23, 21, 23, 25, 29, 32, 31, 34, 32, 31, 34, 38, 34, 36, 0)
@@ -2154,19 +1805,19 @@ def wave_duration(w):
     return 90.0 if w >= 20 else min(60.0, 20.0 + 5.0 * (w - 1))
 
 
-class HeurShop2(HeurShop):
-    """Shop of heuristic no. 2 (HeurShop stays frozen). item_score counts only keys from STAT_W, so
+class HelperShop(BasicShop):
+    """Shop of heuristic no. 2 (BasicShop stays frozen). item_score counts only keys from STAT_W, so
     it does not see effects that kill: Weird Ghost (hp_start_next_wave -100, the next wave starts from 1 HP,
     main.gd about 1406) and Blood Donation (lose_hp_per_second 1). In m1b Weird Ghost was bought 89 times, 11 games
     died in a wave started from 1 HP, 6 in the first second of the wave (analysis ). It does not buy such items
     and recycles them from crates.
 
     Pricing v3, the same _score in the shop, upgrades and crates:
-    - items with piercing/bounce/piercing_damage/bounce_damage: team ΔDPS (wvalue) with the projectile hit
+    - items with piercing/bounce/piercing_damage/bounce_damage: team ΔDPS (weapon_value) with the projectile hit
       multiplier (bounces first, then piercing, player_projectile.gd:103-129), together with the % damage penalty;
-    - max HP, armor, dodge, regeneration and lifesteal: surv.surv_value (EHP in the risk wave state), K_SURV;
-    - text_key effects: textkey.TEXT_KEY_SCORE, for survival keys with the marginal weight from surv_value;
-    - Riposte: surv.riposte_value;
+    - max HP, armor, dodge, regeneration and lifesteal: survival.surv_value (EHP in the risk wave state), K_SURV;
+    - text_key effects: item_effects.TEXT_KEY_SCORE, for survival keys with the marginal weight from surv_value;
+    - Riposte: survival.riposte_value;
     - remaining ordinary effects: STAT_W."""
 
     K_SURV = 0.6
@@ -2186,11 +1837,11 @@ class HeurShop2(HeurShop):
     def __init__(self, seed, **kw):
         super().__init__(seed, **kw)
         self.fx = {}  # my_id -> effects of items seen in offers (inv.items has only ids)
-        # Shop at danger >= 5 (d6_base analysis): enemy HP on the map 2.7-8.4 x d0 at equal EHP of those who die
+        # Shop at danger >= 5 (a test series analysis): enemy HP on the map 2.7-8.4 x d0 at equal EHP of those who die
         # and those who survive, and DPS of those who die lower by 4-14%; median 10 waves, so collecting from wave 5 does not pay off.
         # DPS gain and damage stats weigh 1.0/0.8 times more.
         self.d6 = kw.get("danger", 0) >= 5
-        self.K_DPS = 1.0 if self.d6 else wvalue.K_DPS
+        self.K_DPS = 1.0 if self.d6 else weapon_value.K_DPS
 
     def _seen(self, items):
         for it in items:
@@ -2200,17 +1851,17 @@ class HeurShop2(HeurShop):
     # Items that strengthen enemies (review in the loss map on 400 co-op games: death within 3 waves after the
     # purchase vs survivors without the purchase in the same shop, on 200 games celery 7.7, alien_baby 4.2, flare 2.2, scarf 1.8;
     # bait and peacock 0). The enemy_* effects act on the team (entity_service.gd 52/79: sum over players), so the penalty is
-    # EP_N players × HP lost per player in the wave (DMG_CO: coop2_hz0geo + fb, 798 player-games, index 0 = wave 1)
+    # EP_N players × HP lost per player in the wave (DMG_CO: a 2-player test series + fb, 798 player-games, index 0 = wave 1)
     # × effect strength. ENEMY_PRICE by default, the rest disabled.
     # EP_CELERY (a): enemy_health in the next wave (celery_tea, HP ×2)
-    # instead of pricing by DPS from textkey; EP_CELERY_BAN > 0: celery is dropped from the shop of this wave on. ENEMY_PRICE: (b) constant
+    # instead of pricing by DPS from item_effects; CELERY_BAN > 0: celery is dropped from the shop of this wave on. ENEMY_PRICE: (b) constant
     # enemy_health and enemy_damage (alien_baby, flare, black_flag, starfish) × sum of DMG_CO of the remaining waves × EP_PERM_K;
     # (c) enemy_speed in the next wave (scarf); ENEMY_PRICE also enables (a). ENEMY_SLOW (enemy_speed
     # multiplies over players, unit.gd 135–139; snail 694 offers, 0 purchases): constant negative enemy_speed as a benefit
     # like in (b) with weight ENEMY_SLOW_K (0.5: cf of purchases, snail on waves 8–12 chosen in 63% of states with the offer), the penalty
     # stat_speed −3 unchanged. EP_NUM (no series; gentle_alien 1.6 σ, corrupted_shard 1.1 σ): constant number_of_enemies
     # as in (b) and stat_curse at EP_CURSE_W per point.
-    EP_CELERY, EP_CELERY_BAN, ENEMY_PRICE, ENEMY_SLOW, EP_NUM = False, 0.0, True, False, False
+    EP_CELERY, CELERY_BAN, ENEMY_PRICE, ENEMY_SLOW, EP_NUM = False, 0.0, True, False, False
     EP_N, EP_PERM_K, ENEMY_SLOW_K, EP_CURSE_W = 2.0, 0.25, 0.5, 1.0
     # COOP_TEAM: the game sums over players
     # number_of_enemies (entity_spawner), enemy_health and enemy_damage (entity_service.gd 15/42), multiplies enemy_speed (unit.gd 116)
@@ -2234,50 +1885,50 @@ class HeurShop2(HeurShop):
     # omits extra_enemies_next_wave (bait), minimum_weapon_cooldowns 45 (ball_and_chain) and stat_curse (krakens_eye).
     # From the shop after wave LATE_FROM a penalty of LATE_W _score points per wave LATE_D; price only, no ban. Disabled by default.
     # LATE_W 30: _score of bait about 8, ball_and_chain 22.8, penguin 1.9 (wave 21 equipment); cf on shop states
-    # coop2_hcs_ep: unchanged before 20, from 20 it changes 0.64% of choices (penguin 141 → 0, krakens_eye 6 → 0, ball 45 → 27).
+    # a 2-player test series: unchanged before 20, from 20 it changes 0.64% of choices (penguin 141 → 0, krakens_eye 6 → 0, ball 45 → 27).
     LATE_PRICE, LATE_FROM, LATE_W = False, 20, 30.0
     LATE_D = {"item_bait": 0.26, "item_penguin": 0.31, "item_ball_and_chain": 0.61, "item_krakens_eye": 0.75}
-    # MIN_CD: ball_and_chain has minimum_weapon_cooldowns 45 (EFFECT_MINIMUM_WEAPON_COOLDOWN,
+    # BALL_CHAIN_PRICE: ball_and_chain has minimum_weapon_cooldowns 45 (EFFECT_MINIMUM_WEAPON_COOLDOWN,
     # not priced in _score). Games with it bought by wave 15 (301 of 1186) lose on 16-19 more often by +0.19 in the strata of
     # spending and weapon tiers. Penalty = K_DPS · 100 · drop in team DPS (_team) with a floor of 45 frames after
     # attack speed over the whole attack cycle, from every wave.
     # A floor already owned (item in the inventory) counts in the base. On by default since v1.2.13 (HumanShop keeps it
     # off). cf shop() on ref states
     # (no propagation): changes 0.16–0.38% of decisions from wave 6, choice of ball_and_chain in cf _score 717 → 81.
-    # MCD_AS: the item stays until the end of the game and attack speed grows (ref: end of game p25 81, median 117), so the DPS
-    # drop is computed at attack speed of at least MCD_AS; other stats unchanged.
-    MIN_CD, MCD_AS = True, 60.0
+    # BALL_CHAIN_AS: the item stays until the end of the game and attack speed grows (ref: end of game p25 81, median 117), so the DPS
+    # drop is computed at attack speed of at least BALL_CHAIN_AS; other stats unchanged.
+    BALL_CHAIN_PRICE, BALL_CHAIN_AS = True, 60.0
     # LOCK_PRICE: item_knot has lock_current_weapons (shop_items_container.gd:103,
     # base_shop.gd:71/712), after the purchase weapons neither merge nor get sold; a new weapon only goes into a free slot.
     # _score saw only +15% damage and +15 HP. In the user's game p2 bought the knot on wave 8 and stayed with knife_1 until 29.
     # Dumps (kbuy.py): before wave 15 the knot is taken by 10.8% of c4 helpers (91/840) and 11.2% of c2 (45/400), almost always with
     # 6 weapons of the lowest tier I–II. Penalty = K_DPS·100·lost team DPS gain (_team) from merging the current weapons
-    # to tier LK_TIER (index 0 = I; multipliers wvalue.TIER_UP) × (LK_END − wave)/(LK_END − 1), so with weapons
+    # to tier LK_TIER (index 0 = I; multipliers weapon_value.TIER_UP) × (LK_END − wave)/(LK_END − 1), so with weapons
     # of at least tier III and late in the game about 0, times LK_K. When the effect is already active, no penalty. Enabled by default since 9.11
-    # cf shop() without propagation (kbuy.py, cf_knot.py) on coop4_det2_hlp: knot purchases before wave 15 87 → 53 / 30 / 17 at
+    # cf shop() without propagation (kbuy.py, cf_knot.py) on a 4-player test series: knot purchases before wave 15 87 → 53 / 30 / 17 at
     # LK_K 1 / 2 / 3, from 15 79 → 76 / 72 / 67; changes 0.05 / 0.08 / 0.10% of decisions. Median penalty before 15 at LK_K 1
     # and weapons tier I–II 12.4 pts, at tier III+ and from 15 about 0.
     # (kn_c2/c3/c4 vs fin s101–300: wins 160/158, 152/154, 121/120, Δ20 +0.015 / −0.045 / −0.005; user's consent).
     LOCK_PRICE, LK_TIER, LK_END, LK_K = True, 2, 20, 2.0
     DMG_CO = (0.0, 0.7, 0.3, 0.3, 0.7, 0.8, 1.9, 2.8, 8.4, 10.5, 9.5, 14.6, 6.4, 6.7, 5.7, 35.3, 21.1, 63.7, 50.8, 38.4)
 
-    # "nw" variant (helper celery: 20 of 66 buyers died in the next wave against 1.2% in the control). NW_PEACOCK:
+    # "nw" variant (helper celery: 20 of 66 buyers died in the next wave against 1.2% in the control). NEXT_WAVE_PEACOCK:
     # enemy_damage in the next wave (peacock) is priced like celery, penalty x number of players (_ep_n), instead of
-    # textkey.tk_next_wave for one player. NW_EL > 0: next-wave penalties (celery, scarf, peacock with NW_PEACOCK) x NW_EL
+    # item_effects.tk_next_wave for one player. NEXT_WAVE_PENALTY > 0: next-wave penalties (celery, scarf, peacock with NEXT_WAVE_PEACOCK) x NEXT_WAVE_PENALTY
     # when the next wave has an elite or a horde (events from meta, run.py sets self.events). Used together with
-    # EP_CELERY_BAN=2. Default 0 (bit for bit).
-    NW_PEACOCK, NW_EL = 0, 0.0
-    # NW_EARLY (bait or scarf bought before waves 3-9: 15 helper deaths on 87 purchases, 17% against 2-4% at base; bait
-    # has no penalty): ban bait, scarf and celery in the shops before wave NW_EARLY inclusive (inv wave + 1 <= NW_EARLY).
+    # CELERY_BAN=2. Default 0 (bit for bit).
+    NEXT_WAVE_PEACOCK, NEXT_WAVE_PENALTY = 0, 0.0
+    # EARLY_RISKY_BAN (bait or scarf bought before waves 3-9: 15 helper deaths on 87 purchases, 17% against 2-4% at base; bait
+    # has no penalty): ban bait, scarf and celery in the shops before wave EARLY_RISKY_BAN inclusive (inv wave + 1 <= EARLY_RISKY_BAN).
     # 0 = unchanged.
-    NW_EARLY, NW_EARLY_IDS = 0, ("item_bait", "item_scarf", "item_celery_tea")
+    EARLY_RISKY_BAN, NW_EARLY_IDS = 0, ("item_bait", "item_scarf", "item_celery_tea")
     events = None
 
     def _nw_el(self, inv):
-        if not self.NW_EL:
+        if not self.NEXT_WAVE_PENALTY:
             return 1.0
         nw = max(1, inv.get("wave", 1)) + 1
-        return self.NW_EL if any(e[0] == nw for e in (self.events or {}).get("elites") or []) else 1.0
+        return self.NEXT_WAVE_PENALTY if any(e[0] == nw for e in (self.events or {}).get("elites") or []) else 1.0
 
     def _enemy_pen(self, key, val, tk, inv):
         """Penalty (positive; negative = benefit) for an effect on enemies, or None when the effect goes through ordinary pricing."""
@@ -2288,8 +1939,8 @@ class HeurShop2(HeurShop):
                 return self._ep_n() * self.DMG_CO[nxt] * val / 100.0 * self._nw_el(inv)
             if key == "enemy_speed" and val > 0 and self.ENEMY_PRICE:
                 return self._ep_n() * self.DMG_CO[nxt] * val / 100.0 * self._nw_el(inv)
-            if key == "enemy_damage" and self.NW_PEACOCK:
-                return self._ep_n() * textkey.DMG[nxt] * val / 100.0 * self._nw_el(inv)
+            if key == "enemy_damage" and self.NEXT_WAVE_PEACOCK:
+                return self._ep_n() * item_effects.DMG[nxt] * val / 100.0 * self._nw_el(inv)
         elif not tk:
             if key in ("enemy_health", "enemy_damage") and self.ENEMY_PRICE:
                 return perm * self.EP_PERM_K
@@ -2309,12 +1960,12 @@ class HeurShop2(HeurShop):
     # of compass from wave 12: speed 7.0 (SPEED_W 1.4), engineering 0, crit −1.2; chosen in 68-72% of offers. Purchases of other
     # items with speed > 0 from 12: +0.031 (from +1.6). With SPEED_CO from SPEED_FROM speed weighs SPEED_CO_W instead of SPEED_W.
     # cf shop() on ref states (no propagation): SPEED_CO_W 0.7 / 0.4 changes 2.4 / 4.2% of decisions from wave 12, compass
-    # purchases 1009 → 506 / 164; disabled is 100% consistent with 1fb1819. 0.4 = STAT_W (without the d6_sp2 addition, in solo −0.07 on 400).
+    # purchases 1009 → 506 / 164; disabled is 100% consistent with 1fb1819. 0.4 = STAT_W (without the a test series addition, in solo −0.07 on 400).
     SPEED_CO, SPEED_CO_W = False, 0.4
     # DMG_MARG: in 1154 games up to wave 18, death on 18 (205) depends on the team
     # DPS after shop 17 (AUC 0.29; lowest quartile 0.24–0.49 deaths, the rest 0.04–0.21), EHP of the weakest
     # player almost unrelated (AUC 0.47). DPS splits into a weapon part (AUC 0.39) and a stats part (0.40). Damage
-    # stats weigh the constant STAT_W (·K_DPS/wvalue.K_DPS), defense the marginal EHP (surv). With the switch, from DM_FROM
+    # stats weigh the constant STAT_W (·K_DPS/weapon_value.K_DPS), defense the marginal EHP (surv). With the switch, from DM_FROM
     # the DM_KEYS keys weigh the team's marginal DPS: K_DPS·100·ΔDPS% (_team), like items with projectiles. cf shop() on
     # ref states (el/cf_wd.py, no propagation): disabled 100% consistent with 85976ab; dm changes 8.4–9.4% of decisions, purchases of
     # damage items on waves 1–5 6121 → 8836, weapons 23030 → 20631; fewer %dmg (peaceful_bee, gummy_berserker,
@@ -2324,7 +1975,7 @@ class HeurShop2(HeurShop):
     DMG_MARG, DM_FROM = True, 1
     # Extension: DM_K multiplies the marginal DPS
     # in DMG_MARG; DM_TK: for items with text_key effects (conditional, end of wave, per level etc.) the DM_KEYS weights
-    # in the dictionary w, from which textkey.TEXT_KEY_SCORE is computed, also come from the team's marginal DPS per 1 point (instead of STAT_W).
+    # in the dictionary w, from which item_effects.TEXT_KEY_SCORE is computed, also come from the team's marginal DPS per 1 point (instead of STAT_W).
     # Upgrades are computed via _score, so DMG_MARG works in them from the start.
     DM_K, DM_TK = 1.0, False
     # CHAR_GAINS: the game computes stat = sum of effects × gain
@@ -2335,7 +1986,7 @@ class HeurShop2(HeurShop):
     # SURV_LATE: in ref the death on 18 follows from team DPS after shop 17 (AUC 0.29), EHP of the weakest
     # player 0.47; the DPS gap of the losers grows from wave 6 by about 1% per wave, and 42% of gold goes to items without DPS in L and S
     #. From wave SL_FROM the pricing of defense (surv: max HP, armor, dodge, regeneration, lifesteal; also set defense when
-    # swapping weapons) weighs K_SURV · SL_K; unchanged before SL_FROM (deaths on 10–15 are defense, solo d6_kn/survp).
+    # swapping weapons) weighs K_SURV · SL_K; unchanged before SL_FROM (deaths on 10–15 are defense, solo a test series/survp).
     # SL_CUT_ONLY: on 18 at the same team DPS max HP (AUC 0.41) and lifesteal
     # (0.44), armor, dodge, speed 0.49–0.51 work; with the switch SL_K applies only to SL_KEYS (armor, dodge, regeneration),
     # max HP and lifesteal weigh the full K_SURV (surv separately for both parts, apart from disabling, the sum approximates the joint value).
@@ -2350,10 +2001,10 @@ class HeurShop2(HeurShop):
     def _sv(self, E, inv):
         ks = self._ks(inv)
         if not self.SL_CUT_ONLY or ks == self.K_SURV:
-            return surv.surv_value(E, inv, ks)
+            return survival.surv_value(E, inv, ks)
         cut = [e for e in E if e[0] in self.SL_KEYS]
         keep = [e for e in E if e[0] not in self.SL_KEYS]
-        return (surv.surv_value(cut, inv, ks) if cut else 0.0) + (surv.surv_value(keep, inv, self.K_SURV) if keep else 0.0)
+        return (survival.surv_value(cut, inv, ks) if cut else 0.0) + (survival.surv_value(keep, inv, self.K_SURV) if keep else 0.0)
     DM_KEYS =("stat_percent_damage", "stat_attack_speed", "stat_melee_damage", "stat_ranged_damage",
                "stat_elemental_damage", "stat_crit_chance")
 
@@ -2362,7 +2013,7 @@ class HeurShop2(HeurShop):
         return super().item_box(m)
 
     # Item purchase threshold: median of the best v in a fresh offer
-    # nf_shop by shop wave; below the threshold reroll or leave as in HeurShop. A weapon has no threshold (v >= 1.5).
+    # nf_shop by shop wave; below the threshold reroll or leave as in BasicShop. A weapon has no threshold (v >= 1.5).
     def _item_floor(self, wave):
         return 0.5 if wave <= 5 else 0.3 if wave <= 12 else 0.15 if wave <= 18 else 0.0
 
@@ -2376,7 +2027,7 @@ class HeurShop2(HeurShop):
     # sharp_tooth 0.33, hand 0.14) and stay until the end (sale 0). Melee families on wave 15: relative DPS vs the difference
     # in the loss on 16-19 in the strata of spending and tiers, Spearman −0.50 on 34 families (< 0.6: +0.032, ≥ 0.6: −0.018).
     # With WEAP_DPS the v of a weapon outside those owned is multiplied by min(1, r / WD_R), r = DPS·hits of the weapon being bought / mean
-    # DPS·hits of those owned (wvalue at current stats). The same weapon (merge) unchanged. Disabled by default.
+    # DPS·hits of those owned (weapon_value at current stats). The same weapon (merge) unchanged. Disabled by default.
     # cf shop() on ref states (no propagation): WD_R 0.8 / 1.2 / 2.0 changes 1.6 / 2.8 / 4.0% of decisions on waves 1-5,
     # purchases of weak families (spiky_shield, sharp_tooth, hand, lute, stick, screwdriver) 3522 → 3049 / 2907 / 2837.
     WEAP_DPS, WD_R = False, 1.2
@@ -2420,17 +2071,17 @@ class HeurShop2(HeurShop):
     def _wrel(self, it, inv):
         ws, st, lvl, wave = inv["weapons"], inv["stats"], inv.get("level", 0), inv.get("wave", 1)
         nw = len(ws) + 1
-        own = [wvalue.weapon_dps(w, st, lvl, nw) * wvalue._hits(w, wave) for w in ws]
+        own = [weapon_value.weapon_dps(w, st, lvl, nw) * weapon_value._hits(w, wave) for w in ws]
         ref = sum(own) / len(own) if own else 0.0
         if ref <= 0:
             return 1.0
-        return wvalue.weapon_dps(it, st, lvl, nw) * wvalue._hits(it, wave) / ref
+        return weapon_value.weapon_dps(it, st, lvl, nw) * weapon_value._hits(it, wave) / ref
 
     # Shop without a weapon (release 4 smoke test: well_rounded in CPU mode has no starting weapon, the helper bought
     # items in the first shop and entered wave 2 without a weapon). With 0 weapons, first the best-priced weapon the
     # player can afford; without one in the offer, reroll when NOWEAP_MIN gold for a weapon remains after it (the cheapest weapons
     # of wave 1 cost 10–14), at most NOWEAP_REROLLS times per wave shop; then the ordinary rule. In the series a weapon is
-    # always present (coop2_hcs_ep: 0 of 122 026 shops without a weapon), so decisions there are the same as without this path.
+    # always present (a 2-player test series: 0 of 122 026 shops without a weapon), so decisions there are the same as without this path.
     NOWEAP_MIN, NOWEAP_REROLLS = 15, 8
 
     def _no_weapon(self, m, inv, gold, kind):
@@ -2462,7 +2113,7 @@ class HeurShop2(HeurShop):
     # purchase is RISKY it answers "wait" (the bridge asks again every 0.5 s), at most WAIT_MAX s from the first wait in
     # the shop of the wave. After the limit (60 s) the CPU gives up the RISKY items in this shop and buys the rest or
     # nothing; up to v1.2.11 it bought them after 20 s without knowing what the humans bought. Own ghost
-    # (hp_start_next_wave <= 0 for the CPU): no Bloody Hand or Blood Donation (heur2 does
+    # (hp_start_next_wave <= 0 for the CPU): no Bloody Hand or Blood Donation (solo does
     # not buy them anyway, RLShop gets a mask). Without the "allies" field (series) the decisions are unchanged.
     RISKY = frozenset({"item_celery_tea", "item_scarf", "item_peacock", "item_bait"})
     OWN_GHOST_BAN = frozenset({"item_bloody_hand", "item_blood_donation"})
@@ -2579,7 +2230,7 @@ class HeurShop2(HeurShop):
         own = {w["weapon_id"] for w in inv["weapons"]}
         kind = weapon_kind(inv)
         floor = self._item_floor(inv["wave"])
-        # h2tier: after discard the shop asks again; buys the weapon planned at the swap before anything else
+        # the tier swap: after discard the shop asks again; buys the weapon planned at the swap before anything else
         pend, self.pending = getattr(self, "pending", None), None
         if pend is not None:
             for i, it in enumerate(m["items"]):
@@ -2852,21 +2503,21 @@ class HeurShop2(HeurShop):
         self.lock_wave.setdefault(items[i]["id"], wave)
         return {"action": "lock", "slot": i}
 
-    # h2tier (47, d6_bc: a weapon of a higher tier than all of ours on waves 4-6 gives ΔDPS 19% at v 2.6 after selling
-    # the weakest, and heur2 without selling does not buy it from wave 7). With full slots and a weapon that can be neither
+    # the tier swap (a test series: a weapon of a higher tier than all of ours on waves 4-6 gives ΔDPS 19% at v 2.6 after selling
+    # the weakest, and solo without selling does not buy it from wave 7). With full slots and a weapon that can be neither
     # added nor merged (can_buy false): swap the weakest weapon (DPS·hits) when
     # v = K_DPS·100·ΔDPS%/(price - sale)·10 >= max(SWAP_MIN_V, best item v above the threshold).
     # Any weapon type (SWAP_ANY_TYPE above 20). Sale: inv.weapons[k].sell (bridge 530962f).
     SWAP_MIN_V = 1.0
     SWAP_ANY_TYPE = 99  # without a type restriction; a weapon outside the build loses through lack of scaling in ΔDPS
     SWAP_TIER_UP = True   # the weapon being bought must have a higher tier than the one being sold (no side swaps)
-    SWAP_DEF = True       # defense from the swap (sets, weapon stats) via surv_value; False = ΔDPS alone as in h2tier
+    SWAP_DEF = True       # defense from the swap (sets, weapon stats) via surv_value; False = ΔDPS alone as in the tier swap
 
     def _swap(self, m, inv, item_v):
         if not hasattr(self, "swaps"):
             self.swaps = []
         ws = inv["weapons"]
-        if len(ws) < wvalue.MAX_SLOTS or inv.get("effects", {}).get("lock_current_weapons"):
+        if len(ws) < weapon_value.MAX_SLOTS or inv.get("effects", {}).get("lock_current_weapons"):
             return None
         st, lvl, wave = inv["stats"], inv.get("level", 0), inv.get("wave", 1)
         kind = weapon_kind(inv)
@@ -2874,12 +2525,12 @@ class HeurShop2(HeurShop):
         bonus = self._bonus(inv)
         ws_s = self._wscal(inv, ws)
         base = self._team(dict(inv, weapons=ws_s), st, bonus)
-        one = [wvalue.weapon_dps(w, st, lvl, len(ws)) * wvalue._hits(w, wave) for w in ws_s]
+        one = [weapon_value.weapon_dps(w, st, lvl, len(ws)) * weapon_value._hits(w, wave) for w in ws_s]
         j = min(range(len(ws)), key=one.__getitem__)
         sell = ws[j].get("sell", 0)
         best, bv = None, 0.0
         # tier 4 (legendary): threshold = item basket (best item v, at least the wave threshold), because at a price
-        # of about 320 v per gold is about 0.4, and ΔDPS per 100 gold is like the heur2 purchase basket (4.6 vs 5.2, d6_bc)
+        # of about 320 v per gold is about 0.4, and ΔDPS per 100 gold is like the solo purchase basket (4.6 vs 5.2, a test series)
         need = {3: max(self._item_floor(wave), item_v)}
         for it in m["items"]:
             if not it["active"] or it["category"] != "weapon" or it.get("can_buy", False):
@@ -2892,14 +2543,14 @@ class HeurShop2(HeurShop):
             if (self._ff_on() and wave >= self.FF_FROM
                     and len({w.get("weapon_id") for w in new}) > max(self.FF_MAXF, len({w.get("weapon_id") for w in ws}))):
                 continue
-            st_new = wvalue._stats_after(st, ws, new)
+            st_new = weapon_value._stats_after(st, ws, new)
             after = self._team(dict(inv, weapons=self._wscal(inv, new)), st_new, bonus)
             # Defense from the swap: _stats_after recomputes sets and the weapon's own stats, but _team
             # sees only damage; max HP, armor, dodge, regeneration and lifesteal go through surv_value (the same
-            # scale as K_DPS·100·ΔDPS%). On d6_bc a defensive set change in 48.7% of candidates, |surv| about 27% of |ΔDPS|.
+            # scale as K_DPS·100·ΔDPS%). On a test series a defensive set change in 48.7% of candidates, |surv| about 27% of |ΔDPS|.
             sv = 0.0
             if self.SWAP_DEF:
-                dfx = [[k, st_new.get(k, 0) - st.get(k, 0), ""] for k in surv.SURV_KEYS if st_new.get(k, 0) != st.get(k, 0)]
+                dfx = [[k, st_new.get(k, 0) - st.get(k, 0), ""] for k in survival.SURV_KEYS if st_new.get(k, 0) != st.get(k, 0)]
                 if dfx:
                     sv = self._sv(dfx, dict(inv, weapons=new))
             v = (self.K_DPS * 100 * (after - base) / max(base, 1e-6) + sv) / max(it["price"] - sell, 1) * 10.0
@@ -2951,8 +2602,8 @@ class HeurShop2(HeurShop):
             if w.get("type") != "melee" and "piercing" in (w.get("base") or {}):
                 h = self._proj_mult(w, bonus, wave)
             else:
-                h = wvalue._hits(w, wave)
-            tot += wvalue.weapon_dps(w, st, lvl, len(ws)) * h
+                h = weapon_value._hits(w, wave)
+            tot += weapon_value.weapon_dps(w, st, lvl, len(ws)) * h
         return tot
 
     def _lock_pen(self, E, inv):
@@ -2972,17 +2623,17 @@ class HeurShop2(HeurShop):
             if w.get("type") != "melee" and "piercing" in (w.get("base") or {}):
                 h = self._proj_mult(w, bonus, wave)
             else:
-                h = wvalue._hits(w, wave)
-            d = wvalue.weapon_dps(w, st, lvl, len(ws)) * h
+                h = weapon_value._hits(w, wave)
+            d = weapon_value.weapon_dps(w, st, lvl, len(ws)) * h
             m = 1.0
             for t in range(int(w.get("tier", 0)), int(self.LK_TIER)):
-                m *= wvalue.TIER_UP.get(t, 1.5)
+                m *= weapon_value.TIER_UP.get(t, 1.5)
             base += d
             gain += (m - 1.0) * d
         return self.LK_K * self.K_DPS * 100 * gain / max(base, 1e-6) * frac
 
-    def _min_cd_pen(self, E, inv):
-        """MIN_CD: K_DPS·100·relative team DPS drop from the cooldown floor from an item effect (0 when absent)."""
+    def _ball_chain_pen(self, E, inv):
+        """BALL_CHAIN_PRICE: K_DPS·100·relative team DPS drop from the cooldown floor from an item effect (0 when absent)."""
         mc = max([val for key, val, _ in E if key == "minimum_weapon_cooldowns"] or [0])
         if not mc or not inv.get("weapons"):
             return 0.0
@@ -2991,7 +2642,7 @@ class HeurShop2(HeurShop):
         if mc <= held:
             return 0.0
         bonus = self._bonus(inv)
-        st = dict(inv["stats"]); st["stat_attack_speed"] = max(st.get("stat_attack_speed", 0), self.MCD_AS)
+        st = dict(inv["stats"]); st["stat_attack_speed"] = max(st.get("stat_attack_speed", 0), self.BALL_CHAIN_AS)
         base = self._team(inv, dict(st, _min_cd=held), bonus)
         after = self._team(inv, dict(st, _min_cd=mc), bonus)
         return self.K_DPS * 100 * (base - after) / max(base, 1e-6)
@@ -3007,14 +2658,14 @@ class HeurShop2(HeurShop):
                 b[key] += val
         return b
 
-    # d6_val: effects that _score counted as 0 (gold, healing, hit block, damage against Boss, per-wave stats).
+    # a test series: effects that _score counted as 0 (gold, healing, hit block, damage against Boss, per-wave stats).
     # Gold from subsequent waves x VAL_G, protection as max HP equivalent in surv_value (risk wave from target_state).
     VAL = True
 
     def _val(self, E, inv):
         u = max(1, min(inv.get("wave", 1), 20)); fut = range(u + 1, 21); st = inv["stats"]
         gold = lambda per_wave: sum(per_wave(k) * VAL_G[k] for k in fut)
-        kw = max(1, min(int(surv.target_state(st, u)[1]), 20))
+        kw = max(1, min(int(survival.target_state(st, u)[1]), 20))
         hp_eq = lambda dhp: self._sv([["stat_max_hp", dhp, ""]], inv) if dhp > 0 else 0.0
         v = 0.0
         for key, val, tk in E:
@@ -3033,14 +2684,14 @@ class HeurShop2(HeurShop):
                          + st.get("stat_crit_chance", 0) / 100.0)
                 v += gold(lambda k: VAL_KILLS[k] * cc * val / 100.0)
             elif key == "heal_when_pickup_gold":                      # Cute Monkey, main.gd:849: val% on +1 HP with gold
-                v += hp_eq(VAL_MATS[kw] * val / 100.0 / wave_duration(kw) * surv.T_WIN)
+                v += hp_eq(VAL_MATS[kw] * val / 100.0 / wave_duration(kw) * survival.T_WIN)
             elif key == "hit_protection":                             # Tardigrade, player.gd:305: blocks val hits per wave
-                v += hp_eq(val * VAL_DMG[kw] * surv.armor_coef(st.get("stat_armor", 0)))
+                v += hp_eq(val * VAL_DMG[kw] * survival.armor_coef(st.get("stat_armor", 0)))
             elif key == "damage_against_bosses":                      # Silver Bullet, boss.gd:57: elites and the wave 20 boss are Boss
                 v += self.K_DPS * val * sum(VAL_ELITE[k] for k in fut) / max(len(fut), 1)
             elif key == "gain_random_primary_stats_on_go_to_next_wave":  # Candy Bag, main.gd:260: val random stats per wave
                 w = dict(STAT_W); w["stat_melee_damage" if weapon_kind(inv) == "melee" else "stat_ranged_damage"] = 1.5
-                w.update({k: self._sv([[k, 1, ""]], inv) for k in surv.SURV_KEYS})
+                w.update({k: self._sv([[k, 1, ""]], inv) for k in survival.SURV_KEYS})
                 v += val * sum(w.get(k, 0.0) for k in VAL_PRIMARY) / len(VAL_PRIMARY) * (len(fut) + 1) / 2.0
         return v
 
@@ -3052,31 +2703,31 @@ class HeurShop2(HeurShop):
             it = dict(it, effects=E)
         if self._hide and it.get("id") in self._hide:
             return -1000.0
-        if self.NW_EARLY and it.get("id") in self.NW_EARLY_IDS and inv.get("wave", 1) + 1 <= self.NW_EARLY:
+        if self.EARLY_RISKY_BAN and it.get("id") in self.NW_EARLY_IDS and inv.get("wave", 1) + 1 <= self.EARLY_RISKY_BAN:
             return -1000.0
         for key, val, _ in E:
             if (key == "hp_start_next_wave" and val < 0) or (key == "lose_hp_per_second" and val > 0):
                 return -1000.0
-            if (self.EP_CELERY_BAN and key == "enemy_health" and _ == "effect_stat_next_wave"
-                    and inv.get("wave", 1) >= self.EP_CELERY_BAN):
+            if (self.CELERY_BAN and key == "enemy_health" and _ == "effect_stat_next_wave"
+                    and inv.get("wave", 1) >= self.CELERY_BAN):
                 return -1000.0
         w = dict(STAT_W)
         w["stat_melee_damage" if weapon_kind(inv) == "melee" else "stat_ranged_damage"] = 1.5
-        w.update({k: self._sv([[k, 1, ""]], inv) for k in surv.SURV_KEYS})
+        w.update({k: self._sv([[k, 1, ""]], inv) for k in survival.SURV_KEYS})
         if self.d6:
             for k in self.DMG_KEYS:
-                w[k] *= self.K_DPS / wvalue.K_DPS
+                w[k] *= self.K_DPS / weapon_value.K_DPS
             if inv.get("wave", 1) >= 5:
                 w["stat_harvesting"] = 0.0
             # Movement speed: survival to 16 on entering 13
             # +0.027 per point of speed vs +0.015 per point of max HP; max HP in _score about 0.78 per point on waves 6-15,
-            # so speed 0.78 · 0.027 / 0.015 = 1.4 (STAT_W 0.4). d6_sp (1.4 from the start): deaths on 16 12% vs 33%,
-            # but on 10-15 45% vs 37%, because speed took damage; d6_sp2: 1.4 only from wave 12.
+            # so speed 0.78 · 0.027 / 0.015 = 1.4 (STAT_W 0.4). a test series (1.4 from the start): deaths on 16 12% vs 33%,
+            # but on 10-15 45% vs 37%, because speed took damage; a test series: 1.4 only from wave 12.
             if inv.get("wave", 1) >= self.SPEED_FROM:
                 w["stat_speed"] = self.SPEED_CO_W if self.SPEED_CO else self.SPEED_W
         if (self.DMG_MARG and self.DM_TK and inv.get("wave", 1) >= self.DM_FROM and inv.get("weapons")
                 and any(tk and tk not in self.SAME_MEANING for _, _, tk in E)):
-            # DM_TK: DM_KEYS weights for text_key effects (textkey.TEXT_KEY_SCORE takes w) from marginal DPS per 1 point
+            # DM_TK: DM_KEYS weights for text_key effects (item_effects.TEXT_KEY_SCORE takes w) from marginal DPS per 1 point
             b4 = self._bonus(inv); base4 = self._team(inv, inv["stats"], b4)
             for k in self.DM_KEYS:
                 st4 = dict(inv["stats"]); st4[k] = st4.get(k, 0) + 1
@@ -3110,10 +2761,10 @@ class HeurShop2(HeurShop):
                     s -= pen
                     continue
             if not tk or tk in self.SAME_MEANING:
-                if key not in surv.SURV_KEYS:
+                if key not in survival.SURV_KEYS:
                     s += w.get(key, 0.0) * val
-            elif tk in textkey.TEXT_KEY_SCORE and tk != "EFFECT_DEAL_DMG_WHEN_DODGE":
-                s += textkey.TEXT_KEY_SCORE[tk](key, val, it, inv, w)
+            elif tk in item_effects.TEXT_KEY_SCORE and tk != "EFFECT_DEAL_DMG_WHEN_DODGE":
+                s += item_effects.TEXT_KEY_SCORE[tk](key, val, it, inv, w)
         if self.VAL:
             s += self._val(E, inv)
         if self.PETS:
@@ -3124,11 +2775,11 @@ class HeurShop2(HeurShop):
             s -= self._evo_cost(E)
         if self.LATE_PRICE and inv.get("wave", 1) >= self.LATE_FROM:
             s -= self.LATE_W * self.LATE_D.get(it.get("id"), 0.0)
-        if self.MIN_CD:
-            s -= self._min_cd_pen(E, inv)
+        if self.BALL_CHAIN_PRICE:
+            s -= self._ball_chain_pen(E, inv)
         if self.LOCK_PRICE:
             s -= self._lock_pen(E, inv)
-        return s + self._sv(E, inv) + surv.riposte_value(E, inv, self.K_DPS)
+        return s + self._sv(E, inv) + survival.riposte_value(E, inv, self.K_DPS)
 
     # Enemy evolution 1.2.0.1: stat_evolution (meca +, mutant −) raises the enemy evolution chance
     # (1 − 1/(1 + |evo|/50))/2 and its strength (HP +44…+110%, damage +18…+40%), enemy_evolution_chance multiplies it
@@ -3147,7 +2798,7 @@ class HeurShop2(HeurShop):
                 c += self.EVO_W / self.EVO_CH_DIV * val
         return c
 
-    # c3pets: pets and Alien Eyes via the team's marginal DPS (_team, K_DPS). Stats from the game code
+    # an earlier base: pets and Alien Eyes via the team's marginal DPS (_team, K_DPS). Stats from the game code
     # (entities/units/pet/*, items/all/alien_eyes): (damage, scaling stat, coefficient, cooldown in frames, number of
     # hits per cycle). A pet gets % damage, no AS (weapon_service.gd init_base_stats, is_pet). PET_HIT_W: ratio of
     # damage dealt (RunData.tracked_item_effects) to the model at 100% hits, probe (3 × 40 games s101–140),
@@ -3218,7 +2869,7 @@ class HeurShop2(HeurShop):
     # - pocket_watch: slow_time_when_below_hp_effect.gd, time slowed by 75% for 5 s below 40% HP, once per wave.
     # - failsafe_core: player.gd:494, lethal excess damage is taken from materials; protection = half of the wave's
     #   materials, at most max HP.
-    # - pyromaniac: unit.gd:739, burning stacks: a second burning stack (2 x the burning part in wvalue).
+    # - pyromaniac: unit.gd:739, burning stacks: a second burning stack (2 x the burning part in weapon_value).
     # - wildfire_mutation: run_data.gd:333, a better tier when an item mutates; the mutation fruit is 2%
     #   (dlc_2_data.gd), priced 0.
     # PD_VAL = False gives the same decisions as the shop without it.
@@ -3274,14 +2925,14 @@ class HeurShop2(HeurShop):
             v += rel(d)
         elif iid == "item_dart_trap":
             v += rel(max(1, 8 + st.get("stat_engineering", 0)) * self.PD_DT_HIT / 12.0)
-        u = max(1, min(inv.get("wave", 1), 20)); kw = max(1, min(int(surv.target_state(st, u)[1]), 20))
+        u = max(1, min(inv.get("wave", 1), 20)); kw = max(1, min(int(survival.target_state(st, u)[1]), 20))
         hp_eq = lambda dhp: self._sv([["stat_max_hp", dhp, ""]], inv) if dhp > 0 else 0.0
-        ev = self._pd_evo(kw); ac = surv.armor_coef(st.get("stat_armor", 0))
+        ev = self._pd_evo(kw); ac = survival.armor_coef(st.get("stat_armor", 0))
         for key, val, tk in E:
             if tk == "effect_turret_damage_taken":
                 v += rel(max(1, 8 + st.get("stat_engineering", 0)) * 60 / 32.0) + self.K_DPS * 10 * self.PD_BT_U
             elif key == "heal_on_mutant_kill":
-                v += hp_eq(VAL_KILLS[kw] * ev * 2 / 3 * val / 100.0 / wave_duration(kw) * surv.T_WIN)
+                v += hp_eq(VAL_KILLS[kw] * ev * 2 / 3 * val / 100.0 / wave_duration(kw) * survival.T_WIN)
             elif key == "slow_meca_on_hit":
                 v += hp_eq(0.5 * VAL_DMG[kw] * ev / 3 * ac)
             elif key == "charm_evolved_on_hit":
@@ -3312,22 +2963,22 @@ class HeurShop2(HeurShop):
         return v
 
 
-class HumanShop(HeurShop2):
-    """Human stand-in shop: heur2 with random purchases. At every shop decision with
+class HumanShop(HelperShop):
+    """Human stand-in shop: helper_shop with random purchases. At every shop decision with
     probability RAND_P, at most RAND_MAX times per wave shop, it buys a random available offer (a weapon only
-    with can_buy) in place of the heur2 choice. Upgrades and crates as in heur2. run.py gives this shop to the human movement policy."""
+    with can_buy) in place of the helper_shop choice. Upgrades and crates as in helper_shop. run.py gives this shop to the human movement policy."""
 
     RAND_P, RAND_MAX = 0.3, 1
     _STANDIN = True
     # helper switches (--move-set) do not apply to the human stand-in
     UP_RR = property(lambda self: False, lambda self, v: None)
     # nw variant: humans do buy celery and peacock, so the human stand-in stays bit for bit
-    EP_CELERY_BAN = property(lambda self: 0.0, lambda self, v: None)
-    NW_PEACOCK = property(lambda self: 0, lambda self, v: None)
-    NW_EL = property(lambda self: 0.0, lambda self, v: None)
-    NW_EARLY = property(lambda self: 0, lambda self, v: None)
-    # MIN_CD prices the Helper's shop; the human stand-in stays bit for bit
-    MIN_CD = property(lambda self: False, lambda self, v: None)
+    CELERY_BAN = property(lambda self: 0.0, lambda self, v: None)
+    NEXT_WAVE_PEACOCK = property(lambda self: 0, lambda self, v: None)
+    NEXT_WAVE_PENALTY = property(lambda self: 0.0, lambda self, v: None)
+    EARLY_RISKY_BAN = property(lambda self: 0, lambda self, v: None)
+    # BALL_CHAIN_PRICE prices the Helper's shop; the human stand-in stays bit for bit
+    BALL_CHAIN_PRICE = property(lambda self: False, lambda self, v: None)
 
     def __init__(self, seed, **kw):
         super().__init__(seed, **kw)
@@ -3345,7 +2996,7 @@ class HumanShop(HeurShop2):
         if self._hn < self.RAND_MAX and self._hrng.random() < self.RAND_P:
             gold = m["inv"]["gold"]
             if m.get("hp_shop"):
-                # Demon: prices in max HP, currency = max HP (bridge: currency), HP_SHOP_MIN remains as in heur2
+                # Demon: prices in max HP, currency = max HP (bridge: currency), HP_SHOP_MIN remains as in solo
                 gold = int(m.get("currency", 0)) - self.HP_SHOP_MIN
             can = [i for i, it in enumerate(m["items"]) if it["active"] and it["price"] <= gold
                    and (it["category"] != "weapon" or it.get("can_buy", False))]
@@ -3355,63 +3006,63 @@ class HumanShop(HeurShop2):
         return super().shop(m)
 
 
-class MLShop(HeurShop2):
-    """Model shop (--shop-policy ml --model weights .npz from mlshop.py;.
+class NNShop(HelperShop):
+    """Model shop (--shop-policy ml --model weights .npz from shop_model.py;.
 
     Decision in the shop loop: argmax of 16 logits (buy/lock 0–3, reroll, go, discard 0–5) after the mask of legal actions
-    from shopenc. Upgrade and crate from the model with weights enc >= 4 (S4), with older weights from HeurShop2; starting
-    weapon from HeurShop2. The loop always ends: reroll at most
+    from shop_encode. Upgrade and crate from the model with weights enc >= 4 (S4), with older weights from HelperShop; starting
+    weapon from HelperShop. The loop always ends: reroll at most
     MAX_REROLLS per shop, lock at most ML_LOCKS, discard at most ML_DISC, after ML_STEPS decisions in the shop go.
     numpy is imported only here (image brotato-botplayer/ml)."""
 
     ML_LOCKS, ML_DISC, ML_STEPS = 6, 2, 60
     # ML_MECA: S4 has no meca action (shop_prep4 drops those rows), so the RL CPU did not spend the meca parts of the
-    # Primal Dread DLC: c4rl_s4d 0.06 meca weapons per player and 2.3 parts left at the end of a game against 1.2 and 0.2
-    # for the Helper (c4hh_ur8, s101-200). With 1 the meca and meca_pick actions and the effect of a meca weapon in a buy
-    # come from the heur2 rules (_meca, _meca_opts); the model makes the other decisions. Off by default (series pass
+    # Primal Dread DLC: a test series 0.06 meca weapons per player and 2.3 parts left at the end of a game against 1.2 and 0.2
+    # for the Helper (a test series, s101-200). With 1 the meca and meca_pick actions and the effect of a meca weapon in a buy
+    # come from the solo rules (_meca, _meca_opts); the model makes the other decisions. Off by default (series pass
     # --move-set ML_MECA=1).
     ML_MECA = 0
-    # RL_BAN_NW (a celery_tea buyer dies in the next wave in 25 of 77 cases, Helper 20 of 66; replaying the shop on
+    # RL_BAN_RISKY (a celery_tea buyer dies in the next wave in 25 of 77 cases, Helper 20 of 66; replaying the shop on
     # recorded co-op games changes only purchases of the masked items, 2/1741 and 9/3152 decisions): with 1 the model
     # does not buy effect_stat_next_wave items that buff enemies (enemy_health, enemy_damage, enemy_speed > 0: celery_tea,
-    # peacock, scarf). bait is not masked. Default 0 (--move-set RL_BAN_NW=1)
-    RL_BAN_NW = 0
+    # peacock, scarf). bait is not masked. Default 0 (--move-set RL_BAN_RISKY=1)
+    RL_BAN_RISKY = 0
     NW_KEYS = ("enemy_health", "enemy_damage", "enemy_speed")
 
     def _ban_nw(self, o):
         return any(len(e) >= 3 and e[2] == "effect_stat_next_wave" and e[0] in self.NW_KEYS and (e[1] or 0) > 0
                    for e in o.get("effects") or [])
 
-    # RL_MINCD (the RL counterpart of the Helper's MIN_CD): ball_and_chain has minimum_weapon_cooldowns 45, which cuts
+    # RL_BAN_BALL_CHAIN (the RL counterpart of the Helper's BALL_CHAIN_PRICE): ball_and_chain has minimum_weapon_cooldowns 45, which cuts
     # fast weapons (knife: DPS x0.88 on wave 12, x0.77 on 17). With 1 the model does not buy or take from a crate an
-    # item with this effect when the heur2 _min_cd_pen (team DPS drop at attack speed >= MCD_AS) is > 0.
-    # On by default since v1.2.13; --move-set RL_MINCD=0 restores the old shop.
-    RL_MINCD = 1
+    # item with this effect when the solo _ball_chain_pen (team DPS drop at attack speed >= BALL_CHAIN_AS) is > 0.
+    # On by default since v1.2.13; --move-set RL_BAN_BALL_CHAIN=0 restores the old shop.
+    RL_BAN_BALL_CHAIN = 1
 
-    def _ban_mincd(self, o, inv):
-        return self._min_cd_pen(o.get("effects") or [], inv) > 0
+    def _ban_ball_chain(self, o, inv):
+        return self._ball_chain_pen(o.get("effects") or [], inv) > 0
 
-    BACKEND = "mlshop"  # module with load and forward: mlshop (numpy) or mlshopc (C kernel in mlk2.dll, BotPlayer.exe)
+    BACKEND = "shop_model"  # module with load and forward: shop_model (numpy) or nn_shop (C kernel in botplayer_nn.dll, BotPlayer.exe)
 
     def __init__(self, seed, model=None, **kw):
         super().__init__(seed, **kw)
         import importlib
-        mlshop = importlib.import_module(self.BACKEND)
+        shop_model = importlib.import_module(self.BACKEND)
         if not model:
             raise ValueError("--shop-policy ml needs --model <weights .npz>")
-        self.mlshop, self.W = mlshop, mlshop.load(model)
+        self.shop_model, self.W = shop_model, shop_model.load(model)
         self.model_path = model  # run.py: sha256 of the RL CPU shop weights in the summary (rl_shop_sha256)
         self._mlw, self._mln = None, collections.Counter()
 
     def _shop_one(self, m):
-        import shopenc
+        import shop_encode
         self._seen(m["items"])
         inv = m["inv"]
         if self._mlw != inv["wave"]:
             self._mlw, self._mln = inv["wave"], collections.Counter()
             self.rerolls_wave, self.rerolls, self.bought = inv["wave"], 0, 0
         if self.ML_MECA:
-            # meca parts by the heur2 rule before the model (also the effect choice after a meca action: meca_offer);
+            # meca parts by the solo rule before the model (also the effect choice after a meca action: meca_offer);
             # MECA_MAX as the safety limit
             mc = self._meca(m, inv)
             if mc is not None:
@@ -3420,128 +3071,118 @@ class MLShop(HeurShop2):
         if self._mln["n"] > self.ML_STEPS:
             return {"action": "go"}
         picks = self._meca_opts(m)[1] if self.ML_MECA and any(it.get("options") for it in m["items"]) else {}
-        cat, ids, X, tm, legal = shopenc.encode(m, self.rerolls, max(getattr(self, "team_n", 0), 1), self.W["vocab"],
+        cat, ids, X, tm, legal = shop_encode.encode(m, self.rerolls, max(getattr(self, "team_n", 0), 1), self.W["vocab"],
                                                  self.W.get("enc", 1), self._mln["xr"])
         if self.rerolls >= self.MAX_REROLLS:
-            legal[shopenc.ACT_REROLL] = 0
+            legal[shop_encode.ACT_REROLL] = 0
         if self._mln["lock"] >= self.ML_LOCKS:
-            for s in range(shopenc.N_O):
-                legal[shopenc.ACT_LOCK + s] = 0
+            for s in range(shop_encode.N_O):
+                legal[shop_encode.ACT_LOCK + s] = 0
         if self._mln["discard"] >= self.ML_DISC:
-            for k in range(shopenc.N_W):
-                legal[shopenc.ACT_DISC + k] = 0
+            for k in range(shop_encode.N_W):
+                legal[shop_encode.ACT_DISC + k] = 0
         if self._hide:
             # shop allies: RISKY purchases (and Blood items with own ghost) masked, the rest of the model unchanged
-            for s_, it in enumerate(m["items"][:shopenc.N_O]):
+            for s_, it in enumerate(m["items"][:shop_encode.N_O]):
                 if it.get("id") in self._hide:
-                    legal[shopenc.ACT_BUY + s_] = 0
-        if self.RL_BAN_NW:
-            for s, o in enumerate(m["items"][:shopenc.N_O]):
+                    legal[shop_encode.ACT_BUY + s_] = 0
+        if self.RL_BAN_RISKY:
+            for s, o in enumerate(m["items"][:shop_encode.N_O]):
                 if self._ban_nw(o):
-                    legal[shopenc.ACT_BUY + s] = 0
-        if self.RL_MINCD:
-            for s, o in enumerate(m["items"][:shopenc.N_O]):
-                if self._ban_mincd(o, inv):
-                    legal[shopenc.ACT_BUY + s] = 0
-        logits, _v = self.mlshop.forward(self.W, cat, ids, X, tm)
-        a = max((k for k in range(shopenc.A) if legal[k]), key=lambda k: (float(logits[k]), -k))
-        kind = shopenc.kind(a)
+                    legal[shop_encode.ACT_BUY + s] = 0
+        if self.RL_BAN_BALL_CHAIN:
+            for s, o in enumerate(m["items"][:shop_encode.N_O]):
+                if self._ban_ball_chain(o, inv):
+                    legal[shop_encode.ACT_BUY + s] = 0
+        logits, _v = self.shop_model.forward(self.W, cat, ids, X, tm)
+        a = max((k for k in range(shop_encode.A) if legal[k]), key=lambda k: (float(logits[k]), -k))
+        kind = shop_encode.kind(a)
         self._mln[kind] += 1
         if kind == "buy":
             self.bought += 1
-            s = a - shopenc.ACT_BUY
-            # a meca weapon on offer: the effect (0/1) from the heur2 pricing; without the field the bridge takes 0
+            s = a - shop_encode.ACT_BUY
+            # a meca weapon on offer: the effect (0/1) from the solo pricing; without the field the bridge takes 0
             return {"action": "buy", "slot": s} if picks.get(s) is None else {"action": "buy", "slot": s, "effect": picks[s]}
         if kind == "lock":
-            return {"action": "lock", "slot": a - shopenc.ACT_LOCK}
+            return {"action": "lock", "slot": a - shop_encode.ACT_LOCK}
         if kind == "reroll":
             self.rerolls += 1
-            if shopenc.margins(m)[0] < 0:
+            if shop_encode.margins(m)[0] < 0:
                 self._mln["xr"] = 1
             return {"action": "reroll"}
         if kind == "discard":
-            return {"action": "discard", "weapon": a - shopenc.ACT_DISC}
+            return {"action": "discard", "weapon": a - shop_encode.ACT_DISC}
         return {"action": "go"}
 
     def _ml_pick(self, enc):
         cat, ids, X, tm, legal = enc
-        logits, _v = self.mlshop.forward(self.W, cat, ids, X, tm)
+        logits, _v = self.shop_model.forward(self.W, cat, ids, X, tm)
         return max((k for k in range(len(legal)) if legal[k]), key=lambda k: (float(logits[k]), -k)), logits
 
     def upgrade(self, m):
         """enc >= 4 (S4): upgrade choice and reroll from the model (at most one per upgrade, key wave and level as in
-        UP_RR); with a reroll the fallback pick is the model's best option. Older weights: HeurShop2."""
-        import shopenc
+        UP_RR); with a reroll the fallback pick is the model's best option. Older weights: HelperShop."""
+        import shop_encode
         if self.W.get("enc", 1) < 4:
             return super().upgrade(m)
         inv = m["inv"]
         key = (inv["wave"], m.get("level", inv.get("level")))
         if key != getattr(self, "_mlup_key", None):
             self._mlup_key, self._mlup_rr = key, 0
-        enc = shopenc.encode_up(m, max(getattr(self, "team_n", 0), 1), self.W["vocab"], self._mlup_rr)
+        enc = shop_encode.encode_up(m, max(getattr(self, "team_n", 0), 1), self.W["vocab"], self._mlup_rr)
         a, logits = self._ml_pick(enc)
-        best = max(range(min(len(m["options"]), shopenc.N_O)), key=lambda s: (float(logits[shopenc.ACT_BUY + s]), -s))
-        if a == shopenc.ACT_REROLL:
+        best = max(range(min(len(m["options"]), shop_encode.N_O)), key=lambda s: (float(logits[shop_encode.ACT_BUY + s]), -s))
+        if a == shop_encode.ACT_REROLL:
             self._mlup_rr += 1
             return {"action": "reroll", "pick": best}
-        return {"pick": a - shopenc.ACT_BUY}
+        return {"pick": a - shop_encode.ACT_BUY}
 
     def item_box(self, m):
-        """enc >= 4 (S4): take or recycle from the model; older weights: HeurShop2."""
-        import shopenc
+        """enc >= 4 (S4): take or recycle from the model; older weights: HelperShop."""
+        import shop_encode
         if self.W.get("enc", 1) < 4:
             return super().item_box(m)
         self._seen([m["item"]])
-        if self.RL_MINCD and self._ban_mincd(m["item"], m["inv"]):
+        if self.RL_BAN_BALL_CHAIN and self._ban_ball_chain(m["item"], m["inv"]):
             return {"take": False}
-        a, _ = self._ml_pick(shopenc.encode_box(m, max(getattr(self, "team_n", 0), 1), self.W["vocab"]))
-        return {"take": a == shopenc.ACT_BUY}
+        a, _ = self._ml_pick(shop_encode.encode_box(m, max(getattr(self, "team_n", 0), 1), self.W["vocab"]))
+        return {"take": a == shop_encode.ACT_BUY}
 
 
-class MLCShop(MLShop):
-    """MLShop through the C kernel (mlshopc, mlk2.dll) without numpy; --shop-policy mlc --model weights .npz."""
+class NNShopKernel(NNShop):
+    """NNShop through the C kernel (nn_shop, botplayer_nn.dll) without numpy; --shop-policy mlc --model weights .npz."""
 
-    BACKEND = "mlshopc"
+    BACKEND = "nn_shop"
 
 
-class RLShop(MLShop):
+class RLShop(NNShop):
     """Shop of the RL CPU type in BotPlayer.exe: the S3 shop model through the C kernel with the weights shop_rl.npz next to
-    the exe (mlshopc.shop_weights). Without the weights or mlk2.dll it uses the heur2 shop (HeurShop2) for the whole run,
-    with one log line and no exception; then upgrade and crate come from HeurShop2 too."""
+    the exe (nn_shop.shop_weights). Without the weights or botplayer_nn.dll it uses helper_shop (HelperShop) for the whole run,
+    with one log line and no exception; then upgrade and crate come from HelperShop too."""
 
-    BACKEND = "mlshopc"
-    # meca by the heur2 rule by default in the RL CPU (v1.2.8): c2/c4rl_mc against c*rl_s4d, differing wins 42/17 in total
+    BACKEND = "nn_shop"
+    # meca by the solo rule by default in the RL CPU (v1.2.8): a test series against a test series, differing wins 42/17 in total
     # (p 0.002); temporary, until a shop model with meca actions; the exe gets no --move-set
     ML_MECA = 1
 
     def __init__(self, seed, model=None, **kw):
-        import mlshopc
+        import nn_shop
         try:
-            super().__init__(seed, model=model or mlshopc.shop_weights(), **kw)
+            super().__init__(seed, model=model or nn_shop.shop_weights(), **kw)
             self.use = "ml"
         except (OSError, ValueError, KeyError) as e:
-            HeurShop2.__init__(self, seed, **kw)
-            self.use = "heur2"
-            print(f"RL: shop model unavailable ({ascii(e)}), shop heur2", flush=True)
+            HelperShop.__init__(self, seed, **kw)
+            self.use = "helper_shop"
+            print(f"RL: shop model unavailable ({ascii(e)}), helper_shop", flush=True)
 
     def _shop_one(self, m):
-        return super()._shop_one(m) if self.use == "ml" else HeurShop2._shop_one(self, m)
+        return super()._shop_one(m) if self.use == "ml" else HelperShop._shop_one(self, m)
 
     def upgrade(self, m):
-        return super().upgrade(m) if self.use == "ml" else HeurShop2.upgrade(self, m)
+        return super().upgrade(m) if self.use == "ml" else HelperShop.upgrade(self, m)
 
     def item_box(self, m):
-        return super().item_box(m) if self.use == "ml" else HeurShop2.item_box(self, m)
+        return super().item_box(m) if self.use == "ml" else HelperShop.item_box(self, m)
 
 
-SHOP = {"random": RandomShop, "heur": HeurShop, "heur2": HeurShop2, "human": HumanShop, "ml": MLShop, "mlc": MLCShop,
-        "rl": RLShop}
-
-
-def _model_shop(seed, **kw):
-    # --shop-policy model: imported on use, because modelshop needs the systemone client
-    import modelshop
-    return modelshop.ModelShop(seed, **kw)
-
-
-SHOP["model"] = _model_shop
+SHOP = {"random": RandomShop, "helper_shop": HelperShop, "human": HumanShop, "nn": NNShop, "rl": RLShop}

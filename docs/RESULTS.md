@@ -8,6 +8,8 @@ numbers cannot be reproduced with it; they are kept here as the record of how th
 Series are compared in pairs: the same seeds on the same machine. The last wave without the wave-20 ceiling
 (endless) is compared with a paired permutation test (20 000 draws on the paired differences) unless a t-test is
 named; wins (wave 20 survived) with an exact McNemar test.
+In the tables `ml` is the learned-model policy (movement or shop), called `nn` in the current code; `mlc` was the same
+model through the C kernel, now used by the `rl` policy.
 The RL movement model replaces `helper` when the uncapped difference has p < 0.1 and wins do not drop. A change
 to `helper` itself needs wins at p < 0.05, a capped difference (waves cut at 20) of at least 0 in that team size
 and no loss in the other team sizes.
@@ -20,46 +22,46 @@ and no loss in the other team sizes.
 | 3 CPU | 1101–1200 | 100 | 26.04 | 94/100 |
 | 4 CPU | 1101–1200 | 100 | 25.29 | 90/100 |
 
-## RL movement model farh u40
+## RL movement model v3
 
-Shipped since v1.2.13. farh u40 is u440 fine-tuned with PPO for 40 updates (rewards as for u440) with an honest far
+Shipped since v1.2.13. RL movement model v3 is v2 fine-tuned with PPO for 40 updates (rewards as for v2) with an honest far
 view: the `enemy_far` tokens come only from the enemies the player sees (screen frame and fog, `enemies_seen`), at most
-48 of them (`encode.encode(far_honest=True, far_k=48)`, `--move-set FAR_HONEST=1 FAR_K=48`; u440 took them from the
+48 of them (`encode.encode(far_from_view=True, far_max=48)`, `--move-set FAR_FROM_VIEW=1 FAR_MAX=48`; v2 took them from the
 whole map). These weights need those settings; `BotPlayer.exe --policy rl` sets them.
 
-farh u40 against u440, both as the RL CPU of v1.2.12 (S4d shop, meca fruit, next-wave ban, ball_and_chain ban), in
+RL movement model v3 against v2, both as the RL CPU of v1.2.12 (S4d shop, meca fruit, next-wave ban, ball_and_chain ban), in
 teams of the `human` stand-in and the RL CPU (2 players: one of each; 4 players: two of each), seeds 101–500, paired:
 
-| Team | Pairs | Last wave capped at 20, Δ | Wins farh u40 / u440 |
+| Team | Pairs | Last wave capped at 20, Δ | Wins RL movement model v3 / v2 |
 | --- | --- | --- | --- |
 | 2 players | 400 | +0.05 | 286 / 284 |
 | 4 players | 400 | −0.07 | 257 / 257 (p 1.00) |
 
 Over all 800 pairs the capped difference is −0.01 (the mean of the two team sizes). The decision was taken at
 200 pairs per team size (seeds 101–300: 2 players +0.17, wins 147 / 140; 4 players +0.07, wins 127 / 134). The criterion for replacing the RL model was "not worse":
-capped Δ ≥ −0.1 and no significant drop in wins (p ≥ 0.1) in both team sizes. farh u40 meets it; it shows no
+capped Δ ≥ −0.1 and no significant drop in wins (p ≥ 0.1) in both team sizes. RL movement model v3 meets it; it shows no
 significant gain.
 
-The farh u40 weights (`move_rl.npz`, 12 737 312 bytes, sha256
+The RL movement model v3 weights (`move_rl.npz`, 12 737 312 bytes, sha256
 `cd314f74f54e650f5a47de5a210cea9abc570cfa41ea2853e4a1635fd0cc8d9b`) are attached to the GitHub release;
-`move_rl.mlk2` (4 302 912 bytes, sha256 `211960e9ab016676052f1bef40e0116ea35b819a57b217dbec2fe7c2c4d37974`) is in the
+`move_rl.nn` (4 302 912 bytes, sha256 `211960e9ab016676052f1bef40e0116ea35b819a57b217dbec2fe7c2c4d37974`) is in the
 release zip.
 
-## RL movement model u440
+## RL movement model v2
 
-u440 (`ml`) against `helper`, both with the `heur2` shop, paired:
+v2 (`ml`) against `helper`, both with `helper_shop`, paired:
 
 | Team | Seeds | Pairs | Last wave, uncapped, `ml` vs `helper` | Wins `ml` / `helper` | Losses before wave 20 (on wave 18) |
 | --- | --- | --- | --- | --- | --- |
 | 2 CPU | 6001–6200 | 200 | 27.10 vs 26.25, Δ +0.84 (p < 0.001) | 194 / 186 (McNemar p 0.10) | 6 / 14 (5 / 8) |
 | 4 CPU | 1101–1220 | 120 | 25.52 vs 25.20, Δ +0.32 (p 0.44) | 110 / 106 (McNemar p 0.54) | 10 / 14 (5 / 7) |
 
-With 2 CPU u440 meets the criterion. With 4 CPU it is level with `helper`. Over 2 and 4 CPU together (320 pairs)
-Δ is +0.65 (p 0.001). There is no paired `helper` series for u440 with the `heur2` shop and 3 CPU (the RL CPU of
-release v1.2 has one, see [below](#the-rl-cpu-of-release-v12)). u440 against u430, both with the `heur2` shop,
+With 2 CPU v2 meets the criterion. With 4 CPU it is level with `helper`. Over 2 and 4 CPU together (320 pairs)
+Δ is +0.65 (p 0.001). There is no paired `helper` series for v2 with `helper_shop` and 3 CPU (the RL CPU of
+release v1.2 has one, see [below](#the-rl-cpu-of-release-v12)). v2 against u430, both with `helper_shop`,
 paired:
 
-| Team | Seeds | Pairs | Last wave, uncapped, u440 vs u430 | Wins u440 / u430 | Losses before wave 20 (on wave 18) |
+| Team | Seeds | Pairs | Last wave, uncapped, v2 vs u430 | Wins v2 / u430 | Losses before wave 20 (on wave 18) |
 | --- | --- | --- | --- | --- | --- |
 | 2 CPU | 6001–6200 | 200 | 27.10 vs 26.98, Δ +0.12 (p 0.64) | 194 / 193 (McNemar p 1.0) | 6 / 7 (5 / 4) |
 | 3 CPU | 101–220 | 120 | 26.77 vs 26.32, Δ +0.44 (p 0.082) | 117 / 113 (McNemar p 0.29) | 3 / 7 (3 / 7) |
@@ -69,7 +71,7 @@ Over all 440 pairs Δ is +0.22 (p 0.18).
 
 ### Earlier model u430
 
-u430 was the movement model of release v1.1. u430 (`ml`) against `helper`, both with the `heur2` shop, paired:
+u430 was the movement model of release v1.1. u430 (`ml`) against `helper`, both with `helper_shop`, paired:
 
 | Team | Seeds | Pairs | Last wave, uncapped, `ml` vs `helper` | Wins `ml` / `helper` | Losses before wave 20 (on wave 18) |
 | --- | --- | --- | --- | --- | --- |
@@ -78,7 +80,7 @@ u430 was the movement model of release v1.1. u430 (`ml`) against `helper`, both 
 | 4 CPU | 1101–1220 | 120 | 25.37 vs 25.20, Δ +0.17 (p 0.69) | 109 / 106 (McNemar p 0.69) | 11 / 14 (8 / 7) |
 
 With 2 CPU u430 met the criterion. With 4 CPU it was level with `helper`. With 3 CPU there is no paired `helper`
-series for u430 with the `heur2` shop (the RL CPU of release v1.1 has one, see
+series for u430 with `helper_shop` (the RL CPU of release v1.1 has one, see
 [below](#the-rl-cpu-of-release-v11)); the previous candidate u390 played 3 CPU (seeds 1101–1220, 120 pairs) against
 `helper`: 26.56 vs 26.12, Δ +0.43 (p 0.20), wins 115 / 113 (McNemar p 0.77). u430 was chosen over u390, paired:
 
@@ -90,60 +92,60 @@ series for u430 with the `heur2` shop (the RL CPU of release v1.1 has one, see
 
 Over all 440 pairs Δ is +0.07 (p 0.69).
 
-The u440 weights (`move_rl.npz`, 12 737 649 bytes, sha256
+The v2 weights (`move_rl.npz`, 12 737 649 bytes, sha256
 `76e76de61e25c8fcf7beefb2d193377009f4e90936b7c7e483581e5c5d3bfc35`) are not in the repository; they are attached
 to the GitHub release. The Docker harness plays them with `--move-policy ml --model <path>` (`Dockerfile.ml`).
-`heur2.exe --policy rl` plays them after `harness/mlkc.py export` as `move_rl.mlk2` (4 302 912 bytes, sha256
+`BotPlayer.exe --policy rl` plays them after `harness/nn_move.py export` as `move_rl.nn` (4 302 912 bytes, sha256
 `229a262be7319b3078db14cf3f6ef25b59fd333ead903d5691ed0b7441141ac0`, int8). On the 14 703 states of one recorded game
 the exe chose the same direction as the Python kernel in every state; the int8 kernel differs from the fp32 numpy
 model in 77 states (0.52%).
 
 ## Shop model S3
 
-The default shop is `heur2`. `--shop-policy ml --model shop_s3_int8.npz` lets a small set-transformer (2 layers,
-d 64, `harness/mlshop.py`, numpy, `Dockerfile.ml`) make the shop-loop decisions (buy, lock, reroll, go, discard);
-level-ups, crates and the starting weapon stay with `heur2`. It was trained by behaviour cloning on `heur2` with a
-DAgger relabel (`ml/shop_prep.py`, `ml/shop_train.py`, `ml/shop_dag.py`). The RL CPU in `heur2.exe` buys with it
-through the C kernel (`harness/mlshopc.py`, `native/mlk2/mlshop.c`, weights `shop_rl.npz`); the Helper CPU keeps
-`heur2`. On 1116 shop, level-up and crate messages from 64 native games the C kernel gave the same answers as the
+The default shop is `helper_shop`. `--shop-policy ml --model shop_rl_v1_int8.npz` lets a small set-transformer (2 layers,
+d 64, `harness/shop_model.py`, numpy, `Dockerfile.ml`) make the shop-loop decisions (buy, lock, reroll, go, discard);
+level-ups, crates and the starting weapon stay with `helper_shop`. It was trained by behaviour cloning on `helper_shop` with a
+DAgger relabel (`ml/shop_prep.py`, `ml/shop_train.py`, `ml/shop_dag.py`). The RL CPU in `BotPlayer.exe` buys with it
+through the C kernel (`harness/nn_shop.py`, `native/nn/nn_shop.c`, weights `shop_rl.npz`); the Helper CPU keeps
+`helper_shop`. On 1116 shop, level-up and crate messages from 64 native games the C kernel gave the same answers as the
 numpy model (largest logit difference 1.1e-5, about 3.6 ms per decision; `native/test_shop_s3.py`).
 
-All CPUs play `helper` movement; paired series against the same team with the `heur2` shop:
+All CPUs play `helper` movement; paired series against the same team with `helper_shop`:
 
-| Players | Seeds | Pairs | Wins `ml` / `heur2` | Team DPS after shop 15, `ml` / `heur2` |
+| Players | Seeds | Pairs | Wins `ml` / `helper_shop` | Team DPS after shop 15, `ml` / `helper_shop` |
 | --- | --- | --- | --- | --- |
 | 2 CPU | 101–200 | 100 | 94 / 89 | 1.061 (median 1906.9 vs 1797.0) |
 | 4 CPU | 1101–1200 | 100 | 85 / 85 | 0.999 (median 1608.6 vs 1609.5) |
 
 The uncapped last wave differed by +0.22 with 2 CPU (p 0.56) and −0.33 with 4 CPU (p 0.49).
-The model matches `heur2` within these thresholds (wins and DPS at least 0.95 of `heur2`); it does not beat it.
-These series use `helper` movement; the u440 results above use the `heur2` shop.
+The model matches `helper_shop` within these thresholds (wins and DPS at least 0.95 of `helper_shop`); it does not beat it.
+These series use `helper` movement; the v2 results above use `helper_shop`.
 
-The RL CPU type with the earlier movement model u260 and the S3 shop (`heur2.exe --policy rl` with those weights)
+The RL CPU type with the earlier movement model v1 and the S3 shop (`BotPlayer.exe --policy rl` with those weights)
 was measured with 2 CPU, seeds 6001–6200, 200 pairs:
 
 | Against | Last wave, uncapped, RL vs the other | Wins RL / the other | Losses before wave 20 |
 | --- | --- | --- | --- |
-| `helper` (`heur2` shop) | 26.68 vs 26.25, Δ +0.42 (p 0.085) | 192 / 186 (McNemar p 0.26) | 8 / 14 |
-| u260 movement with the `heur2` shop | Δ −0.22 (p 0.30) | 192 / 194 (McNemar p 0.77) | 8 / 6 |
+| `helper` (`helper_shop`) | 26.68 vs 26.25, Δ +0.42 (p 0.085) | 192 / 186 (McNemar p 0.26) | 8 / 14 |
+| v1 movement with `helper_shop` | Δ −0.22 (p 0.30) | 192 / 194 (McNemar p 0.77) | 8 / 6 |
 
-With u260 movement the S3 shop gave no measurable difference from the `heur2` shop.
+With v1 movement the S3 shop gave no measurable difference from `helper_shop`.
 
-The weights (`shop_s3_int8.npz`, 152 366 bytes, sha256
+The weights (`shop_rl_v1_int8.npz`, 152 366 bytes, sha256
 `94f35dda82e5ee52ad2c7001f5827400df1c4d8efa9c6f75ddae132c5dc9f24f`, int8 matrices with per-row scales) are not in the
-repository; they are attached to the GitHub release (`ml/shop_s3.txt`); up to v1.2.5 the release zip carried them as
+repository; they are attached to the GitHub release (`ml/shop_rl_v1.txt`); up to v1.2.5 the release zip carried them as
 `shop_rl.npz`.
 
 ## Shop model S4d
 
-Since v1.2.6 the RL CPU in `heur2.exe` uses the shop model S4d (`shop_rl.npz`) for the shop loop, level-ups
+Since v1.2.6 the RL CPU in `BotPlayer.exe` uses the shop model S4d (`shop_rl.npz`) for the shop loop, level-ups
 (the pick and whether to reroll the offer, at most once per level-up) and crates (take or recycle). The network,
-tokens and 16 actions are those of S3; encoder version 4 (`harness/shopenc.py`: `encode_up`, `encode_box`) marks a
-level-up or crate state in the player token and puts the options in the offer slots. `MLShop` and `RLShop` use the
-model for level-ups and crates only with weights of encoder version 4 or later; with S3 weights they keep `heur2`
-there. The Helper CPU keeps `heur2` everywhere.
+tokens and 16 actions are those of S3; encoder version 4 (`harness/shop_encode.py`: `encode_up`, `encode_box`) marks a
+level-up or crate state in the player token and puts the options in the offer slots. `NNShop` and `RLShop` use the
+model for level-ups and crates only with weights of encoder version 4 or later; with S3 weights they keep `helper_shop`
+there. The Helper CPU keeps `helper_shop` everywhere.
 
-S4 was trained from S3 by behaviour cloning on `heur2` shop, level-up and crate decisions, with a higher weight on
+S4 was trained from S3 by behaviour cloning on `helper_shop`, level-up and crate decisions, with a higher weight on
 level-ups whose offer could be rerolled. S4d continued S4 with a DAgger step on the RL CPU's own games (437 player
 recordings, 50 206 shop and 10 057 level-up states, 4 epochs). On held-out level-ups S4d matched the teacher's pick in
 85.7% (S4 82.0%) and its rerolls in 61% (S4 41%); shop decisions did not change.
@@ -166,24 +168,24 @@ difference is within noise. S4d was chosen because it rerolls level-ups closer t
 
 On the shop, level-up and crate states of 10 recorded games (1488 shops, 251 level-ups, 94 crates) the C kernel gave
 the same answers as the numpy model (largest logit difference 2.3e-5; `native/test_shop_s4.py`). Without the weights,
-or with a broken file, the RL CPU shops, levels up and opens crates like `heur2`.
+or with a broken file, the RL CPU shops, levels up and opens crates like `helper_shop`.
 
-The weights (`shop_s4d_int8.npz`, 157 334 bytes, sha256
+The weights (`shop_rl_v2_int8.npz`, 157 334 bytes, sha256
 `1742fcc6d86e1fd2e9b64e8e2c5272f7b9e7765c732f4701705b3720e9594443`, int8 matrices with per-row scales) are not in the
-repository; they are attached to the GitHub release (`ml/shop_s4d.txt`), and the release zip carries them as
+repository; they are attached to the GitHub release (`ml/shop_rl_v2.txt`), and the release zip carries them as
 `shop_rl.npz` (pinned in `native/move_rl.txt`).
 
-## Primal Dread item pricing in the `heur2` shop (PD_VAL)
+## Primal Dread item pricing in `helper_shop` (PD_VAL)
 
-`heur2` priced these Primal Dread items at 0 or only with their penalty, because their effects have no entry in the
+`helper_shop` priced these Primal Dread items at 0 or only with their penalty, because their effects have no entry in the
 shop's tables (smelly_rafflesia, raptor_eye, mosquitor, hungry_hungry_dinosaur, dart_trap, the fossils,
 cybernetic_arm, bleeding_turret, dino_egg, eldritch_figurine, jamming_backpack, virus, exothermic_reaction,
-mud_lover, pocket_watch, failsafe_core, pyromaniac). `PD_VAL` in `HeurShop2` (`harness/policies.py`) prices them
+mud_lover, pocket_watch, failsafe_core, pyromaniac). `PD_VAL` in `HelperShop` (`harness/policies.py`) prices them
 from the game code; the sources and the guessed shares are in the comment above `_pd_val`. It is on by default;
 `--move-set PD_VAL=0` turns it off, and then the shop makes the same decisions as before. It changes the item
-prices of the `heur2` shop and crates, so up to v1.2.5 it also changed the crate choices of the RL CPU (S3 left crates to `heur2`).
+prices of `helper_shop` and crates, so up to v1.2.5 it also changed the crate choices of the RL CPU (S3 left crates to `helper_shop`).
 
-Teams of the `human` stand-in and `helper` (2 players: one of each; 4 players: two of each), all with the `heur2`
+Teams of the `human` stand-in and `helper` (2 players: one of each; 4 players: two of each), all with the `helper_shop`
 shop, with `PD_VAL` against without it, paired:
 
 | Team | Seeds | Pairs | Last wave capped at 20, Δ | Last wave uncapped, with vs without | Wins with / without |
@@ -196,7 +198,7 @@ The criterion for a change of the shop (no drop in wins, capped Δ at least −0
 
 ## The RL CPU of release v1.2
 
-The RL CPU type of release v1.2 (u440 movement and the S3 shop) against `helper` with the `heur2` shop, the same
+The RL CPU type of release v1.2 (v2 movement and the S3 shop) against `helper` with `helper_shop`, the same
 code on both sides, paired:
 
 | Team | Seeds | Pairs | Last wave capped at 20, RL − `helper` | Last wave uncapped, RL vs `helper` | Wins RL / `helper` | CPU deaths before wave 20 |
@@ -207,7 +209,7 @@ With 3 CPU the RL CPU of release v1.2 is level with `helper`.
 
 ## The RL CPU of release v1.1
 
-The RL CPU type of release v1.1 (u430 movement and the S3 shop) against `helper` with the `heur2` shop, the same
+The RL CPU type of release v1.1 (u430 movement and the S3 shop) against `helper` with `helper_shop`, the same
 code on both sides, seeds 101–220, 120 pairs per team:
 
 | Team | Seeds | Pairs | Last wave capped at 20, RL − `helper` | Last wave uncapped, RL − `helper` | Wins RL / `helper` |

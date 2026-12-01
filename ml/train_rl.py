@@ -168,7 +168,7 @@ def main():
     ap.add_argument("--gamma", type=float, default=0.99)
     ap.add_argument("--lam", type=float, default=0.95)
     ap.add_argument("--ent", type=float, default=0.01)
-    ap.add_argument("--kl0", type=float, default=0.1, help="waga KL do odniesienia w 1. aktualizacji")
+    ap.add_argument("--kl0", type=float, default=0.1, help="KL weight towards the reference in the first update")
     ap.add_argument("--beta-min", type=float, default=0.0, help="dolna granica wagi KL")
     ap.add_argument("--kl-decay", type=float, default=0.97, help="KL weight multiplier per update")
     ap.add_argument("--vf-warm", type=int, default=2, help="first N updates train only the values")

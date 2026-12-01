@@ -13,8 +13,8 @@ import subprocess
 import sys
 import time
 
-# names from the co-op menu (BotPlayer.exe --policy): heur2 is heur2br
-ALIAS = {"heur2": "heur2br"}
+# names from the co-op menu (BotPlayer.exe --policy): solo is solo
+ALIAS = {"solo": "solo"}
 CELL = 100  # px, map cell for the "visited map"
 NEAR = 200  # px, CPU–CPU proximity threshold
 

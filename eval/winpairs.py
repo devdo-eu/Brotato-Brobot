@@ -81,7 +81,7 @@ def perm(d, it=20000):
 
 
 if "+" in REF:
-    # Combined reference: REF = "a+b", e.g. d6p_fogr250+d6p_fogr250_aa. For each seed the reference
+    # Combined reference: REF = "a+b", e.g. base+base_repeat. For each seed the reference
     # result is the mean of the games (win 0/0.5/1, wave capped at 20 averaged). Test: Wilcoxon and permutation of the paired
     # series − mean differences. Second line: McNemar against the last component (A/A).
     parts = REF.split("+"); refs = [load(p) for p in parts]; s = load(SER)

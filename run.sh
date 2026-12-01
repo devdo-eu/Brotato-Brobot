@@ -15,11 +15,8 @@ NAME="$1"; shift
 OUT="$HERE/runs/$NAME"
 mkdir -p "$OUT"
 COMMIT="$(git -C "$HERE" rev-parse --short HEAD)$([ -z "$(git -C "$HERE" status --porcelain -- .)" ] || echo -dirty)"
-# No network, unless the game queries a model (Ollama on the host via host.docker.internal).
+# No network.
 NET=(--network none)
-if [[ " $* " == *" --move-policy model "* ]]; then
-  NET=(--add-host host.docker.internal:host-gateway -e OLLAMA_URL="${OLLAMA_URL:-http://host.docker.internal:11434}")
-fi
 MSYS_NO_PATHCONV=1 docker run --rm "${NET[@]}" --name "bro_${NAME//\//_}" \
   -e HARNESS_COMMIT="$COMMIT" \
   -v "$GAME:/game:ro" -v "$GODOT:/godot:ro" "${SAVE[@]}" -v "$OUT:/out" \

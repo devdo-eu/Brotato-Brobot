@@ -1,7 +1,7 @@
 /* C kernel of the ml move model, based on ml/mlk.c: the same computation as mlmodel.forward with int8 weights in the
  * layer matrices (per-column scale as in mlmodel.save int8), activations quantized dynamically per row: 15 bits by
  * default (int16, scale amax/16383; KL vs fp32 about 0.0003 on the u106 model), mlk_abits(8) gives int8 (amax/127,
- * KL about 0.004). Embeddings, pi and v in float without quantization (.mlk2 files from mlkc.py), LayerNorm and
+ * KL about 0.004). Embeddings, pi and v in float without quantization (.nn files from nn_move.py), LayerNorm and
  * softmax in float.
  * Differences from ml/mlk.c:
  *  - int8 products selected at run time: AVX-VNNI (vpdpbusd, activations u8 = q + 128, correction 128 * weight row
@@ -18,7 +18,7 @@
  * abits 15 VNNI 3.57 / 11.5 ms, AVX2 3.71 / 11.4 ms (KL vs fp32 0.00032, argmax 99.4%); abits 8 VNNI 2.44 / 10.0 ms
  * (KL 0.0047, argmax 98.4%). ml/mlk.c median 12 ms.
  * Weights are passed by the caller (ctypes) as pointers and must stay alive; matrices transposed [N][K]. Single thread.
- * Build: build_mlk2.sh (Linux .so and Windows .dll with mingw). */
+ * Build: build_nn.sh (Linux .so and Windows .dll with mingw). */
 #include <immintrin.h>
 #include <math.h>
 #include <stdint.h>
@@ -43,7 +43,7 @@ typedef struct {
     int16_t *w16[MAXL][4];             /* WT widened to int16 (AVX2 path, built on first use) */
     int8_t *wi[MAXL][4];               /* WT interleaved [N/8][K/4][8][4] (VNNI path, 8 outputs in lanes) */
     const float *g1[MAXL], *b1[MAXL], *g2[MAXL], *b2[MAXL], *gf, *bf;
-    const float *v;                    /* value head [d] (version 2 .mlk2 file), NULL without it */
+    const float *v;                    /* value head [d] (version 2 .nn file), NULL without it */
 } Model;
 
 static Model M;
@@ -110,7 +110,7 @@ API void mlk_set_layer(int l, const int8_t *qkv, const float *sqkv, const int8_t
     }
 }
 
-/* Weights from a .mlk2 file (mlk2.py export) passed as an in-memory buffer; the kernel makes a copy, so the caller
+/* Weights from a .nn file (nn_tool.py export) passed as an in-memory buffer; the kernel makes a copy, so the caller
  * may free the buffer.
  * Layout (little endian): "MLK2", int32 version (1 or 2), d, L, H, F, n_cat, n_typ; then arrays, each at an
  * offset aligned to 64 B: inp f32 [F][d], cat f32 [n_cat][d], typ f32 [n_typ][d], pi f32 [d][9], gf f32 [d],
@@ -586,7 +586,7 @@ API int mlk_forward(const float *feat, const int32_t *cat, const int32_t *typ, i
     return mlk_forward_v(feat, cat, typ, n, logits, NULL);
 }
 
-/* 1 when the loaded model has a value head (version 2 .mlk2 file) */
+/* 1 when the loaded model has a value head (version 2 .nn file) */
 API int mlk_has_value(void) {
     return M.v != NULL;
 }

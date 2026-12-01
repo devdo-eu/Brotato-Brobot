@@ -1,4 +1,4 @@
-# Measurements from the h2/nf_shop series (heur2 movement and shop, 134 games), index 0 = wave 1. Recompute after changing HeurMove2.
+# Measurements from the h2/nf_shop series (solo movement and shop, 134 games), index 0 = wave 1. Recompute after changing SoloMove.
 WAVE_T = [20, 25, 30, 35, 40, 45, 50, 55] + [60] * 11 + [90]
 N_EN = [5.7, 4.9, 8.9, 11.7, 12.4, 12.1, 23.2, 19.3, 19.8, 32.3, 21.6, 23.2, 29.6, 31.0, 53.1, 34.2, 23.1, 40.3, 55.7, 20.3]
 STILL_EN = [.07, .08, .12, .14, .09, .06, .07, .17, .02, .07, .07, .05, .07, .22, .10, .05, .08, .06, .08, .25]

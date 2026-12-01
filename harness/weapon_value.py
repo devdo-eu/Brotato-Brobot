@@ -95,7 +95,7 @@ def weapon_period(w, st, nw=6):
         back = 0.2 / (1 + atk * 3) if atk > 0 else 0.2
         period += ad / 2 + back + 0.1 / (1 + max(atk, 0))
     if st.get("_min_cd"):
-        # minimum_weapon_cooldowns (ball_and_chain 45; key only from HeurShop2.MIN_CD): weapon_service.gd 607–632
+        # minimum_weapon_cooldowns (ball_and_chain 45; key only from HelperShop.BALL_CHAIN_PRICE): weapon_service.gd 607–632
         # adds ceil(45 − cycle) to the cooldown when the cycle (attack time + cooldown, after AS) is shorter than 45 frames
         #, for melee and ranged; here a floor on the mean period
         period = max(period, st["_min_cd"] / 60.0)

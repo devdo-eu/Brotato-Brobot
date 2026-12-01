@@ -1,12 +1,12 @@
-Brotato-BotPlayer: CPU teammates for Brotato co-op (Windows)
+Brotato-BotPlayer: CPU teammates for Brotato co-op (Windows; Linux and Steam Deck experimental)
 
 You need your own copy of Brotato, version 1.2.x (tested with 1.2.0.1). The bridge does not load in older versions
 such as 1.1.13.2; on Steam update the game and leave any beta (Properties > Betas: None). This package contains no
 game files.
 
 Contents
-  BotPlayer.exe                 the CPU player process (one per CPU, started by the game; heur2.exe up to v1.2.7)
-  move_rl.mlk2                  movement weights of the RL CPU (must stay next to BotPlayer.exe)
+  BotPlayer.exe                 the CPU player process (one per CPU, started by the game)
+  move_rl.nn                  movement weights of the RL CPU (must stay next to BotPlayer.exe)
   shop_rl.npz                   shop weights of the RL CPU (must stay next to BotPlayer.exe)
   Start Brotato BotPlayer.bat   double-click to start (runs start_botplayer.ps1)
   start_botplayer.ps1           the launcher
@@ -32,6 +32,13 @@ Install
      View on a gamepad (these add Helper; start the launcher with -CpuPolicy rl to make them add RL). R3 or
      Shift+F9 add the other variant (since v1.2.12).
      L3 removes the last added CPU. A team has at most 4 players.
+
+Linux and Steam Deck (experimental; the -linux.tar.gz package)
+  The Linux package has BotPlayer and start_botplayer.sh in place of BotPlayer.exe and the Windows launcher; the
+  rest is the same. It needs the native Linux version of Brotato (in Steam: Properties > Compatibility, the forced
+  compatibility tool switched off). On the Steam Deck use Desktop Mode, unpack the package, open a terminal in its
+  folder and run ./start_botplayer.sh. Options: --game-dir DIR, --no-steam, --port N, --cpu-policy rl, --log
+  (logs in ~/BrotatoBotPlayer/runs), --no-update-check. Not yet tested on a real Steam Deck.
 
 Update check
   Before the start the launcher asks GitHub once for the latest release (api.github.com, User-Agent
@@ -59,11 +66,11 @@ CPU types
           fruit within 300 px when it can eat it (with the Helper vetoes on threats); otherwise the model
           moves. Since v1.2.11 its shop does not buy celery tea, peacock or scarf (items that strengthen
           enemies in the next wave). Since v1.2.13 it does not buy or take from a crate ball_and_chain when
-          its cooldown floor lowers the team DPS, and it moves with the farh u40 model, which sees only the
-          enemies on screen and outside the fog (level with u440 in test series of 800 pairs). It wears a
-          chrome robot skull with red glowing eyes. In the test series the u440 movement beat Helper in teams of
+          its cooldown floor lowers the team DPS, and it moves with RL movement model v3, which sees only the
+          enemies on screen and outside the fog (level with v2 in test series of 800 pairs). It wears a
+          chrome robot skull with red glowing eyes. In the test series the v2 movement beat Helper in teams of
           2 and was level with it in teams of 4; the RL CPU of release v1.2 was level with Helper in teams of 3
-          (see docs/RESULTS.md on GitHub). Without move_rl.mlk2 it moves like Helper; without shop_rl.npz it buys, levels up
+          (see docs/RESULTS.md on GitHub). Without move_rl.nn it moves like Helper; without shop_rl.npz it buys, levels up
           and opens crates like Helper.
           Known issue: in a big crowd an RL CPU can get stuck for a few seconds in a map corner, pushing
           into the wall (movement model, unchanged since v1.2).
@@ -82,6 +89,6 @@ Logs
 
 Mod
   mod\Brotato-BotPlayer.zip goes to <game directory>\mods\ for games started through Godot Mod Loader; BotPlayer.exe,
-  move_rl.mlk2 and shop_rl.npz go next to Brotato.exe. The launcher above does not need it.
+  move_rl.nn and shop_rl.npz go next to Brotato.exe. The launcher above does not need it.
 
 Source, results and issues: https://github.com/devdo-eu/Brotato-BotPlayer
