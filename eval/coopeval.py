@@ -53,7 +53,7 @@ def max_wave(gdir):
 
 def same_target(gdir):
     # "same target": share of frames with at least two players that have a target (the hold field in move steps,
-    # copy a533e0c) in which two players hold the same target. Without the hold field (heur2br, heur3): None.
+    # copy a533e0c) in which two players hold the same target. Without the hold field (solo): None.
     import gzip
     fr = collections.defaultdict(list)
     for sp in sorted(gdir.glob("p*/steps.jsonl.gz")):
@@ -88,7 +88,7 @@ def load(name):
                 won = j.get("end_reason") == "won"
             seed = int(j.get("seed", p.parent.name[1:]))
             if not j.get("last_wave") or str(j.get("end_reason", "")).startswith("socket"):
-                # 4.11 coop2_heur2 s153: socket:TimeoutError at wave 28, team summary last_wave 0, won false;
+                # 4.11, 2-player series, seed 153: socket:TimeoutError at wave 28, team summary last_wave 0, won false;
                 # wave from the players' steps, an endless win = passing wave 20 (as run_won)
                 mw = max_wave(p.parent)
                 if mw:
@@ -159,7 +159,7 @@ for k, lab, fmt in METRICS:
         a = sum(s[x]["m"][k] for x in xs) / len(xs); b = sum(avg_m(x, k) for x in xs) / len(xs)
         line += f"; {lab} {fmt.format(a)} vs {fmt.format(b)}"
     else:
-        # a measure only on the series side (e.g. the helper's same target against heur2 without the hold field)
+        # a measure only on the series side (e.g. the helper's same target against solo without the hold field)
         xs = [x for x in seeds if k in s[x]["m"]]
         if xs:
             line += f"; {lab} {fmt.format(sum(s[x]['m'][k] for x in xs) / len(xs))} (reference without this metric)"

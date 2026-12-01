@@ -1,9 +1,9 @@
-"""The "what heur2 sees" stream for viewer mode (run.py --watch-feed PORT).
+"""The "what the bot sees" stream for viewer mode (run.py --watch-feed PORT).
 
 Read-only: explanations are computed after the reply is sent to the bridge, on the same policy methods (_gap, _contact_w,
 _extra_cost, _prox, _place_cost, _goal, _score, _lock_rank), without changing its state. Without the run.py flag this module is
 not imported. Server (stdlib http.server in a thread): / panel (watch_panel.html), /feed SSE with the latest state, /state JSON,
-/bag backpack wave by wave (: what arrived in the wave and from where, heur2 valuation, rejected offers; separate from /feed,
+/bag backpack wave by wave (: what arrived in the wave and from where, solo valuation, rejected offers; separate from /feed,
 because it grows with the game, while /feed runs 10 times per second; the panel fetches it when bag_v changes).
 POST /pause toggles the viewer pause (?on=1 or ?on=0 sets it directly): after sending the reply run.py
 calls hold(), which waits until resumed. The bridge then stands in _ask on the next message, so the game, the pacer.gd tempo
@@ -18,8 +18,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import kinematics
 import policies
-import surv
-import wvalue
+import survival
+import weapon_value
 
 DIRS = kinematics.DIRS
 PANEL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "watch_panel.html")
@@ -151,7 +151,7 @@ class Feed:
                    max_hp=p.get("max_hp"), gold=p.get("gold"))
         mv = {"f": s.get("f"), "dir": reply.get("dir", 0), "map": kinematics.bounds(s), "player": {
             "pos": p["pos"], "r": p.get("r") or 20.0, "speed": p.get("speed")}}
-        if isinstance(pol, policies.HeurMove):
+        if isinstance(pol, policies.BasicMove):
             mv.update(explain_move(pol, s, prev_dir))
             mv["agree"] = mv["best"] == reply.get("dir", 0)
             self.n_move = getattr(self, "n_move", 0) + 1
@@ -175,7 +175,7 @@ class Feed:
     def _shop(self, pol, typ, m, reply):
         inv = m.get("inv") or {}
         st = dict(self.state.get("stats") or {}, wave=inv.get("wave"), stat=inv.get("stats") or {})
-        if not isinstance(pol, policies.HeurShop2):
+        if not isinstance(pol, policies.HelperShop):
             self._push(shop={"type": typ, "reply": reply}, stats=st)
             return
         with self.cond:
@@ -268,11 +268,11 @@ def team_dps_ehp(pol, inv):
         return None, None, None
     dps = pol._team(dict(inv, weapons=pol._wscal(inv, ws)), st, pol._bonus(inv))
     pet = sum(pol._pet({"id": iid}, inv) for iid in inv.get("items", []) if iid in getattr(pol, "PET", {})) if getattr(pol, "PETS", False) else 0.0
-    return dps, surv.ehp(st, ws, inv.get("wave", 1)), pet
+    return dps, survival.ehp(st, ws, inv.get("wave", 1)), pet
 
 
 def explain_move(pol, s, prev_dir):
-    """Costs of the 9 directions as in HeurMove.decide (same arithmetic, slow path) broken down into components."""
+    """Costs of the 9 directions as in BasicMove.decide (same arithmetic, slow path) broken down into components."""
     p = s["player"]
     px, py = p["pos"]
     speed = p["speed"]
@@ -309,7 +309,7 @@ def explain_move(pol, s, prev_dir):
             ey = th["pos"][1] + th["vel"][1] * pol.HORIZON
             c["proximity"] += pol._prox(th, math.hypot(x + ox - ex, y + oy - ey) - pr - th["r"])
         place = pol._place_cost(x, y, bounds)
-        if isinstance(pol, policies.HeurMove2):
+        if isinstance(pol, policies.SoloMove):
             n = getattr(pol, "_crowd", 0)
             ew = pol.EDGE_W * (1.0 + n / pol.CROWD_K)
             ed = pol.CROWD_EDGE_D if n >= pol.CROWD_N else pol.EDGE_D
@@ -361,7 +361,7 @@ def explain_move(pol, s, prev_dir):
             lanes.append({"from": e["pos"], "to": [e["pos"][0] + e["charge_dir"][0] * L, e["pos"][1] + e["charge_dir"][1] * L],
                           "state": e["state"]})
     edge_d = None
-    if isinstance(pol, policies.HeurMove2):
+    if isinstance(pol, policies.SoloMove):
         edge_d = pol.CROWD_EDGE_D if n >= pol.CROWD_N else pol.EDGE_D
     return {"options": opts, "best": best, "safe": safe, "ttc": ttc_now, "crowd": n, "edge_d": edge_d,
             "goal": {"pos": [goal[0], goal[1]], "w": goal[2], "kind": gkind} if goal else None,
@@ -383,9 +383,9 @@ def goal_kind(pol, s, goal):
 
 
 def price_row(pol, it, inv):
-    """heur2 valuation of one position: v as in HeurShop2.shop, the _score result with a breakdown (val = VAL, pet = PETS, surv =
-    survival and Riposte, stat = the rest: stats, text_key effects, pierce and bounce ΔDPS from wvalue), for weapons the team ΔDPS%
-    after adding to a free slot (wvalue via _team, without merging)."""
+    """solo valuation of one position: v as in HelperShop.shop, the _score result with a breakdown (val = VAL, pet = PETS, surv =
+    survival and Riposte, stat = the rest: stats, text_key effects, pierce and bounce ΔDPS from weapon_value), for weapons the team ΔDPS%
+    after adding to a free slot (weapon_value via _team, without merging)."""
     row = {"name": _item_name(it), "cat": it.get("category", "item"), "tier": it.get("tier", 0)}
     if it.get("price") is not None:
         row["price"] = it["price"]
@@ -394,11 +394,11 @@ def price_row(pol, it, inv):
         row["v"] = round((3.0 if it.get("weapon_id") in own else (1.5 if it.get("type") == policies.weapon_kind(inv) else 0.0))
                          + 0.2 * it.get("tier", 0), 2)
         ws = inv.get("weapons") or []
-        if ws and len(ws) < wvalue.MAX_SLOTS and it.get("base"):
+        if ws and len(ws) < weapon_value.MAX_SLOTS and it.get("base"):
             st = inv.get("stats") or {}
             base = pol._team(dict(inv, weapons=pol._wscal(inv, ws)), st, pol._bonus(inv))
             new = ws + [it]
-            after = pol._team(dict(inv, weapons=pol._wscal(inv, new)), wvalue._stats_after(st, ws, new), pol._bonus(inv))
+            after = pol._team(dict(inv, weapons=pol._wscal(inv, new)), weapon_value._stats_after(st, ws, new), pol._bonus(inv))
             row["dps_pct"] = round(100 * (after - base) / max(base, 1e-6), 1)
         return row
     E = it.get("effects", [])
@@ -409,7 +409,7 @@ def price_row(pol, it, inv):
     if sc > -1000.0:
         val = pol._val(E, inv) if getattr(pol, "VAL", False) else 0.0
         pet = pol._pet(it, inv) if getattr(pol, "PETS", False) else 0.0
-        sv = surv.surv_value(E, inv, pol.K_SURV) + surv.riposte_value(E, inv, pol.K_DPS)
+        sv = survival.surv_value(E, inv, pol.K_SURV) + survival.riposte_value(E, inv, pol.K_DPS)
         row["parts"] = {"stat": round(sc - val - pet - sv, 2), "val": round(val, 2), "pet": round(pet, 2), "surv": round(sv, 2)}
     return row
 
@@ -463,7 +463,7 @@ def explain_shop(pol, typ, m, reply):
                 f"({'too expensive: ' + str(o['price']) + ' > ' + str(gold) + ', ' if not o['locked'] else ''}rank {o['lock_rank']})")
     elif a == "discard":
         w = (inv.get("weapons") or [{}])[reply.get("weapon", 0)]
-        what = f"sells {_item_name(w)} to swap for {_item_name({'id': getattr(pol, 'pending', None) or ''})} (h2tier)"
+        what = f"sells {_item_name(w)} to swap for {_item_name({'id': getattr(pol, 'pending', None) or ''})} (the tier swap)"
     elif a == "go":
         what = "leaves the shop"
     else:

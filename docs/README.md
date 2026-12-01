@@ -1,0 +1,63 @@
+# Brotato-BotPlayer: details
+
+The main [README](../README.md) covers installing and playing. These pages are for players who want to know how it
+works, and for developers.
+
+## How it works
+
+The launcher copies the game's executable and `.pck` into the mod folder and starts that copy with a small script,
+the bridge (`godot/bridge.gd`), loaded through `override.cfg`. Your game folder and save files are only read. When you
+add a CPU player, the bridge joins it to the co-op team like a gamepad and starts one `BotPlayer` process for it
+(`BotPlayer.exe` on Windows). The two talk over a local TCP port: many times per second during a wave the bridge sends what the player
+sees (enemies and projectiles inside the screen frame and fog, materials, the team) and gets back a direction to move;
+in the shop and on level-ups it sends the offer and gets back a choice. The weapon aiming is the game's own.
+
+- Helper: hand-written rules for movement (`helper`) and the shop (`helper_shop`).
+- RL: a small transformer for movement, first copied from Helper's choices and then trained further with
+  reinforcement learning (PPO) in headless co-op games, and a learned shop model; both run on the CPU through a small C
+  kernel (`botplayer_nn`, AVX-VNNI, AVX2 or a plain fallback), about 2 ms per decision with AVX2.
+
+## Pages
+
+- [PLAYING.md](PLAYING.md): every launcher option (Windows and Linux), the Mod Loader zip, the update check, logs and
+  troubleshooting
+- [LINUX.md](LINUX.md): the Linux and Steam Deck build: requirements, what was tested and how
+- [RESULTS.md](RESULTS.md): all test series, statistics and weight checksums
+- [COOP_SCALING.md](COOP_SCALING.md): how the game scales with 1–4 players and what the CPUs do about it
+- [HARNESS.md](HARNESS.md): headless games in Docker, policies, training
+- [BUILDING.md](BUILDING.md): building `BotPlayer.exe`, the Linux binary and the release packages from source,
+  repository layout, tests
+
+## Results in short
+
+Paired series at danger 6 with both DLC, endless mode, RL against Helper (both sides with the same code):
+
+| Team | RL side | Seeds | Pairs | Last wave, RL − Helper | Wins RL / Helper |
+| --- | --- | --- | --- | --- | --- |
+| 2 CPU | v2 movement, `helper_shop` | 6001–6200 | 200 | +0.84 uncapped (p < 0.001) | 194 / 186 |
+| 3 CPU | RL CPU of v1.2 (v2, S3 shop) | 1101–1220 | 120 | +0.03 capped at wave 20 (p 0.73), −0.04 uncapped (p 0.89) | 117 / 115 |
+| 4 CPU | v2 movement, `helper_shop` | 1101–1220 | 120 | +0.32 uncapped (p 0.44) | 110 / 106 |
+
+With 2 and 4 CPU together (320 pairs) v2 against Helper: Δ +0.65 (p 0.001). v2 against u430 (both with the
+`helper_shop`): 2 CPU Δ +0.12 (p 0.64), wins 194 / 193; 3 CPU Δ +0.44 (p 0.082), wins 117 / 113; 4 CPU Δ +0.15
+(p 0.67), wins 110 / 109; over all 440 pairs Δ +0.22 (p 0.18).
+
+These series were played before v1.2.5. Two Helper shop changes came in v1.2.5 (until v1.2.6 level-ups of the RL
+CPU used the same code):
+- from wave 5 the shop sticks to the weapon family it holds most of: in co-op test series of 2 and 4 players, 400
+  pairs against the Helper shop without it, last wave +0.81 ± 0.32 uncapped, +0.35 ± 0.17 capped at wave 20, wins
+  188 / 166;
+- from wave 5 it rerolls a level-up offer when the expected gain of the new offer is worth the gold: 800 pairs with 2,
+  3 and 4 players against the Helper without it, last wave +0.57 uncapped, +0.32 capped at wave 20 (p 0.041), wins
+  177 / 129 (p 0.008).
+
+Since v1.2.6 the RL CPU picks shop offers, level-ups (including the level-up reroll) and crates with the shop model
+S4d; see [RESULTS.md](RESULTS.md#shop-model-s4d).
+
+Since v1.2.13 RL moves with RL movement model v3: v2 fine-tuned with PPO for 40 updates with far enemies taken only from the
+player's view (screen frame and fog), up to 48 of them. Against the previous RL CPU (v2) in teams of a human
+stand-in and the RL CPU, 400 pairs each: 2 players wins 286 / 284 and last wave capped at 20 +0.05; 4 players wins
+257 / 257 and −0.07. It met the "not worse" criterion; there is no
+significant gain. See [RESULTS.md](RESULTS.md#rl-movement-model-v3).
+
+Full tables, tests and weight checksums: [RESULTS.md](RESULTS.md).

@@ -13,7 +13,7 @@
 # Pricing: K_SURV · 100 · ΔEHP / EHP, the same scale as weapon ΔDPS (1% = 0.8); in a typical late-game state
 # +1 max HP comes out at about 1.0, the same as STAT_W.
 import math
-import wvalue
+import weapon_value
 
 K_SURV = 0.8
 DODGE_CAP = 60
@@ -48,7 +48,7 @@ def lifesteal_rate(st, weapons, wave):
         if not w.get("base"):
             continue
         ch = min(1.0, max(0.0, w["base"].get("lifesteal", 0) + st.get("stat_lifesteal", 0) / 100.0))
-        hits += ch / wvalue.weapon_period(w, st, len(weapons)) * wvalue._hits(w, wave)
+        hits += ch / weapon_value.weapon_period(w, st, len(weapons)) * weapon_value._hits(w, wave)
     return min(10.0, hits)
 
 
@@ -72,7 +72,7 @@ def riposte_dps(st, wave, n_riposte=1):
 def _apply(st, effects):
     out = dict(st)
     for k, v, tk in effects:
-        if k in SURV_KEYS and (not tk or tk in wvalue.NORMAL_TK):
+        if k in SURV_KEYS and (not tk or tk in weapon_value.NORMAL_TK):
             out[k] = out.get(k, 0) + v
     return out
 
@@ -98,7 +98,7 @@ def surv_value(effects, inv, k=K_SURV):
     return k * 100 * (ehp(st2, ws, wave) - e1) / e1
 
 
-def riposte_value(effects, inv, k=wvalue.K_DPS):
+def riposte_value(effects, inv, k=weapon_value.K_DPS):
     """Riposte as a team DPS increase: buying Riposte, or changing dodge/melee/%dmg when Riposte is already owned."""
     st = inv["stats"]; wave = inv.get("wave", 1); level = inv.get("level", 0)
     n_own = sum(1 for i in inv.get("items", []) if i == "item_riposte")
@@ -107,8 +107,8 @@ def riposte_value(effects, inv, k=wvalue.K_DPS):
         return 0.0
     st2 = dict(st)
     for key, v, tk in effects:
-        if str(key).startswith("stat_") and (not tk or tk in wvalue.NORMAL_TK):
+        if str(key).startswith("stat_") and (not tk or tk in weapon_value.NORMAL_TK):
             st2[key] = st2.get(key, 0) + v
-    team = wvalue.team_dps(inv["weapons"], st, level, wave)
+    team = weapon_value.team_dps(inv["weapons"], st, level, wave)
     d = riposte_dps(st2, wave, n_new) - riposte_dps(st, wave, n_own)
     return k * 100 * d / max(team, 1e-6)

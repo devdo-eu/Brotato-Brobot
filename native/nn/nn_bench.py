@@ -1,7 +1,7 @@
-"""Timing of mlk2 against numpy fp32 (mlmodel.forward) on game states.
+"""Timing of botplayer_nn against numpy fp32 (mlmodel.forward) on game states.
 
-Container brotato-botplayer/ml, 1 core; HARNESS pointing at the encode.py that matches the model; library from build_mlk2.sh, games with states.jsonl.gz (--dump-states):
-  python3 mlk2_bench.py --lib /k/mlk2.so --model /m/snap.npz --games '/g/s*/p*' --ng 4 --every 3 --paths 2,1
+Container brotato-botplayer/ml, 1 core; HARNESS pointing at the encode.py that matches the model; library from build_nn.sh, games with states.jsonl.gz (--dump-states):
+  python3 nn_bench.py --lib /k/botplayer_nn.so --model /m/snap.npz --games '/g/s*/p*' --ng 4 --every 3 --paths 2,1
 State through kinematics.honest_view and threat_view (250) as in run.py with --view-honest --fog-honest; prev_dir from the fp32 argmax.
 Prints JSON: time (mean, p50, p95, p99, max in ms) of encoding, numpy and each path, the share of decisions that take
 over 16.7 ms with encoding (1 physics frame at 60/s) and argmax agreement with fp32.
@@ -27,7 +27,7 @@ sys.path.insert(0, HERE)
 import encode  # noqa: E402
 import kinematics  # noqa: E402
 import mlmodel  # noqa: E402
-from mlk2 import PATHS, Mlk2  # noqa: E402
+from nn_tool import PATHS, NNRef  # noqa: E402
 
 
 def argmax(lg):
@@ -57,7 +57,7 @@ def main():
         if len(V) >= a.ng:
             break
     W = mlmodel.load(a.model)
-    K = Mlk2(a.lib, a.model)
+    K = NNRef(a.lib, a.model)
     paths = [p for p in (int(x) for x in a.paths.split(",")) if K.force(p) == p]
     T = {"enc": [], "np32": []}
     T.update({PATHS[p]: [] for p in paths})

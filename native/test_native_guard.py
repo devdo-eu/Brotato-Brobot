@@ -5,7 +5,7 @@
 3. run.py --external-game with a fake bridge (socket, frames like recv_msg/send_msg): meta, start without a weapon, shop
    and upgrade without inv, movement with a bad enemy, correct movement, end. Fallback replies, game to end, summary with
    policy_errors.
-4. heur2_main.py when LOCALAPPDATA is a file (the result directory cannot be created): log in TEMP, code 0 when
+4. botplayer_main.py when LOCALAPPDATA is a file (the result directory cannot be created): log in TEMP, code 0 when
    there is no game, nothing on stderr (an exe without a console would open a PyInstaller window); open_log on such a path gives None.
 """
 import json
@@ -60,7 +60,7 @@ PORT = 7791
 with tempfile.TemporaryDirectory() as d:
     out = os.path.join(d, "run")
     p = subprocess.Popen([sys.executable, os.path.join(H, "run.py"), "--external-game", "--port", str(PORT), "--accept-s", "20",
-                          "--out", out, "--move-policy", "helper", "--shop-policy", "heur2", "--start-policy", "shop",
+                          "--out", out, "--move-policy", "helper", "--shop-policy", "helper_shop", "--start-policy", "shop",
                           "--danger", "6", "--fog-honest", "--view-honest"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     c = None
     for _ in range(100):
@@ -103,15 +103,15 @@ with tempfile.TemporaryDirectory() as d:
     tmp = os.path.join(d, "tmp")
     os.makedirs(tmp)
     env = dict(os.environ, LOCALAPPDATA=blocker, TMPDIR=tmp, TEMP=tmp, TMP=tmp)
-    r = subprocess.run([sys.executable, os.path.join(HERE, "heur2_main.py"), "--port", "7792", "--accept-s", "1", "--log"],
+    r = subprocess.run([sys.executable, os.path.join(HERE, "botplayer_main.py"), "--port", "7792", "--accept-s", "1", "--log"],
                        env=env, capture_output=True, timeout=120)
     assert r.returncode == 0 and not r.stderr and not r.stdout, (r.returncode, r.stderr[-500:])
     runs = os.listdir(os.path.join(tmp, "BrotatoBotPlayer", "runs"))
     assert len(runs) == 1, runs
-    assert "the game did not connect" in open(os.path.join(tmp, "BrotatoBotPlayer", "runs", runs[0], "heur2.log"), encoding="utf-8").read()
+    assert "the game did not connect" in open(os.path.join(tmp, "BrotatoBotPlayer", "runs", runs[0], "botplayer.log"), encoding="utf-8").read()
     sys.path.insert(0, HERE)
-    import heur2_main  # noqa: E402
-    assert heur2_main.open_log(os.path.join(blocker, "x")) is None
+    import botplayer_main  # noqa: E402
+    assert botplayer_main.open_log(os.path.join(blocker, "x")) is None
     print("result directory OK")
 
 # 5. default BotPlayer.exe (no --log): a whole game through a fake bridge creates no file anywhere
@@ -120,7 +120,7 @@ with tempfile.TemporaryDirectory() as d:
     for x in (la, tmp, cwd):
         os.makedirs(x)
     env = dict(os.environ, LOCALAPPDATA=la, TMPDIR=tmp, TEMP=tmp, TMP=tmp)
-    p = subprocess.Popen([sys.executable, os.path.join(HERE, "heur2_main.py"), "--port", "7793", "--accept-s", "20"],
+    p = subprocess.Popen([sys.executable, os.path.join(HERE, "botplayer_main.py"), "--port", "7793", "--accept-s", "20"],
                          env=env, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     c = None
     for _ in range(150):
@@ -129,7 +129,7 @@ with tempfile.TemporaryDirectory() as d:
             break
         except OSError:
             time.sleep(0.2)
-    assert c is not None, "heur2_main is not listening"
+    assert c is not None, "botplayer_main is not listening"
 
     def ask2(m):
         run.send_msg(c, m)
@@ -164,7 +164,7 @@ with tempfile.TemporaryDirectory() as d:
     before = sorted(os.listdir(runs))
 
     def h2(*extra):
-        return subprocess.run([sys.executable, os.path.join(HERE, "heur2_main.py"), "--port", "7794", "--accept-s", "1",
+        return subprocess.run([sys.executable, os.path.join(HERE, "botplayer_main.py"), "--port", "7794", "--accept-s", "1",
                                *extra], env=env, cwd=tmp, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120)
     r = h2()
     assert r.returncode == 0 and not r.stdout and not r.stderr, (r.returncode, r.stderr[-300:])

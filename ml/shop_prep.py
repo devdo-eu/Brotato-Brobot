@@ -1,15 +1,15 @@
 # S3 data preparation: docker run brotato-botplayer/train, /w = harness, /x = ml (shop_dag.py), /h = series directory, /o = output; env DAG_SERIES, NPROC.
-"""S3 (shop DAgger, round 1): shopenc ver 3 encoder (weapon families and sets).
-Sources: m1_teach (states of the older teacher 75864a7, label from the current HeurShop2, v from the record when the action matches)
-and model game states (DAG_SERIES, default s2_ml s101–200) with the label of HeurShop2 queried on those states
+"""S3 (shop DAgger, round 1): shop_encode ver 3 encoder (weapon families and sets).
+Sources: m1_teach (states of the older teacher 75864a7, label from the current HelperShop, v from the record when the action matches)
+and model game states (DAG_SERIES, default s2_ml s101–200) with the label of HelperShop queried on those states
 (wave counters rerolls/bought according to actual game actions; v masked).
 Split: test m1 s1061–1070, val m1 s1071–1080, valp = model games s191–200 (agreement on model states), the rest train.
 Output /o/shop_{train,val,test,valp}.npz + vocab.json. Column src: 0 m1, 1 DAgger."""
 import glob, gzip, json, os, re, sys
 from multiprocessing import Pool
 import numpy as np
-sys.path.insert(0, "/w") # branch harness (shopenc ver 3, policies)
-import shopenc as E
+sys.path.insert(0, "/w") # branch harness (shop_encode ver 3, policies)
+import shop_encode as E
 import policies
 sys.path.insert(1, "/x")
 import shop_dag as dag
@@ -56,7 +56,7 @@ def rows(args):
     seed = int(re.search(r"/s(\d+)/", f).group(1))
     team_n = json.load(open(os.path.join(os.path.dirname(f), "meta.json"))).get("players", 2)
     out = []
-    # all labels from the current HeurShop2 (with RR_KEEP): m1_teach was played by an older teacher (75864a7, without RR_KEEP),
+    # all labels from the current HelperShop (with RR_KEEP): m1_teach was played by an older teacher (75864a7, without RR_KEEP),
     # which rerolled when the stock was below the cheapest offer (33% of rerolls), hence the excess of S1 model rerolls
     rs = list(recs(f))
     vs = [r["teacher"] or {} for r in rs]

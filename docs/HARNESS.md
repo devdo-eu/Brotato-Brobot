@@ -28,21 +28,27 @@ that has all content unlocked; series played with it are comparable only with ea
 
 ## Policies
 
-- `helper` (movement) and `heur2` (shop, level-ups, crates): hand-written heuristics, the default for CPU
-  teammates and the version shipped in `BotPlayer.exe`.
-- `ml` (movement): a small transformer trained by behaviour cloning on `helper` and then PPO; inference is
-  numpy only, weights are a `.npz` file passed with `--model`. `mlc` is the same model through the `mlk2` kernel.
-- `rl` (movement): `mlc` with the farh u40 weights since v1.2.13 (u440 before; `move_rl.mlk2` next to `BotPlayer.exe`,
-  with `--move-set FAR_HONEST=1 FAR_K=48` set by `BotPlayer.exe`); the "RL" CPU type of the bridge.
-- `ml` (shop): the S3 shop model, see [RESULTS.md](RESULTS.md#shop-model-s3); `mlc` is the same model through the
-  `mlk2` kernel, and `rl` is `mlc` with `shop_rl.npz` next to `BotPlayer.exe` (the shop of the "RL" CPU type, chosen by
-  `BotPlayer.exe --policy rl`). `heur2` stays the default shop everywhere else. `heur2` prices the Primal Dread items
-  from the game code (`PD_VAL`, on by default, see [RESULTS.md](RESULTS.md#primal-dread-item-pricing-in-the-heur2-shop-pd_val)).
-- `human`: a stand-in for a human player (reaction lag, direction noise, random purchases) used to evaluate
-  CPU teammates in mixed teams.
+Movement (`--move-policy`):
+- `helper`: hand-written heuristics, the Helper CPU and the default for CPU teammates in `BotPlayer.exe`;
+- `solo`: the single-player heuristic `helper` is built on;
+- `nn`: the learned movement model (a small transformer trained by behaviour cloning on `helper` and then PPO),
+  numpy inference, weights as a `.npz` file passed with `--model`;
+- `rl`: the same model through the `botplayer_nn` C kernel with `move_rl.nn` next to `BotPlayer.exe`, RL movement model
+  v3 since v1.2.13 (v2 before); `BotPlayer.exe` sets `--move-set FAR_FROM_VIEW=1 FAR_MAX=48`, which these weights need;
+  the RL CPU of the bridge;
+- `human`: a stand-in for a human player (reaction lag, direction noise) used to evaluate CPU teammates in mixed teams;
+- `stand`, `random`: baselines.
+
+Shop, level-ups and crates (`--shop-policy`):
+- `helper_shop`: hand-written heuristics, the default everywhere; it prices the Primal Dread items from the game code
+  (`PD_VAL`, on by default, see [RESULTS.md](RESULTS.md#primal-dread-item-pricing-in-helper_shop-pd_val));
+- `nn`: the learned shop model (numpy), see [RESULTS.md](RESULTS.md#shop-model-s3);
+- `rl`: the shop model through the C kernel with `shop_rl.npz` next to `BotPlayer.exe`, the shop of the RL CPU
+  (`BotPlayer.exe --policy rl`);
+- `human`: random purchases of the human stand-in; `random`: baseline.
 
 ## Training
 
 The scripts in `ml/` run in the PyTorch (CUDA) image `Dockerfile.train`: behaviour cloning and DAgger on `helper`
 (`train_bc.py`), PPO on the co-op games (`train_rl.py`) and the shop model (`shop_prep.py`, `shop_train.py`,
-`shop_dag.py`). `harness/mlkc.py export` turns movement weights into the int8 `move_rl.mlk2` used by `BotPlayer.exe`.
+`shop_dag.py`). `harness/nn_move.py export` turns movement weights into the int8 `move_rl.nn` used by `BotPlayer.exe`.

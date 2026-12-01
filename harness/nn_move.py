@@ -1,15 +1,15 @@
-"""ml move model through the mlk2 C kernel (native/mlk2) without numpy: for BotPlayer.exe in the native game and RL actors.
+"""ml move model through the botplayer_nn C kernel (native/nn) without numpy: for BotPlayer.exe in the native game and RL actors.
 
-Mlkc(lib, weights): the mlk2.dll or mlk2.so library (ctypes) and weights: a .mlk2 file (npz_to_mlk2 / native/mlk2/mlk2.py
+Mlkc(lib, weights): the botplayer_nn.dll or botplayer_nn.so library (ctypes) and weights: a .nn file (npz_to_nn / native/nn/nn_tool.py
 export) or an .npz from mlmodel.save / train_rl --export (int8 quantization on load, needs numpy; this is how RL actors
 play without a separate conversion step). Weights go to the kernel as a buffer (the kernel makes a copy), so a path with
 non-ASCII characters never reaches fopen in C. forward(feat, cat, typ) takes the lists from encode.encode and returns
 9 logits (list of float), forward_v also the value V (v head, version 2 file). The kernel has global state: one model
 per process.
 
-.mlk2 format (layout described in mlk2.c, mlk_load_mem): version 2 = version 1 + v head f32 [d] after bf. Layer matrices
+.nn format (layout described in nn_move.c, mlk_load_mem): version 2 = version 1 + v head f32 [d] after bf. Layer matrices
 int8 with a per-column scale amax/127 (np.round) as in mlmodel.save(fmt="int8"); embeddings, pi and v in float32, taken
-from an fp32 file without quantization (older .mlk2 files have them quantized and still load).
+from an fp32 file without quantization (older .nn files have them quantized and still load).
 """
 import ctypes as C
 import os
@@ -29,22 +29,22 @@ def bundle_dir():
 
 
 def default_lib():
-    return os.environ.get("MLK2_LIB") or os.path.join(bundle_dir(), "mlk2.dll" if os.name == "nt" else "mlk2.so")
+    return os.environ.get("BOTPLAYER_NN_LIB") or os.path.join(bundle_dir(), "botplayer_nn.dll" if os.name == "nt" else "botplayer_nn.so")
 
 
 def default_weights():
-    return os.environ.get("MLK2_WEIGHTS") or os.path.join(bundle_dir(), "move.mlk2")
+    return os.environ.get("BOTPLAYER_NN_WEIGHTS") or os.path.join(bundle_dir(), "move.nn")
 
 
-RL_FILE = "move_rl.mlk2"
+RL_FILE = "move_rl.nn"
 
 
 def rl_weights():
-    """Weights of the rl policy: move_rl.mlk2 next to BotPlayer.exe (directory of sys.executable in a PyInstaller package),
-    outside the exe next to this module; MLK2_RL_WEIGHTS takes precedence. The file can be replaced without rebuilding
+    """Weights of the rl policy: move_rl.nn next to BotPlayer.exe (directory of sys.executable in a PyInstaller package),
+    outside the exe next to this module; BOTPLAYER_NN_RL_WEIGHTS takes precedence. The file can be replaced without rebuilding
     the exe."""
-    if os.environ.get("MLK2_RL_WEIGHTS"):
-        return os.environ["MLK2_RL_WEIGHTS"]
+    if os.environ.get("BOTPLAYER_NN_RL_WEIGHTS"):
+        return os.environ["BOTPLAYER_NN_RL_WEIGHTS"]
     d = os.path.dirname(os.path.abspath(sys.executable)) if getattr(sys, "frozen", False) else os.path.dirname(os.path.abspath(__file__))
     return os.path.join(d, RL_FILE)
 
@@ -73,7 +73,7 @@ def int8_weights(path):
         if k.endswith(".q"):
             n = k[:-2]
             if fmt != "int8":
-                raise ValueError(f"{path}: format {fmt}, mlk2 takes fp32 or int8")
+                raise ValueError(f"{path}: format {fmt}, botplayer_nn takes fp32 or int8")
             out[n] = (z[k].reshape(tuple(z[n + ".shape"])).astype(np.int8), z[n + ".s"].astype(np.float32))
             continue
         v = z[k].astype(np.float32)
@@ -86,8 +86,8 @@ def int8_weights(path):
     return out
 
 
-def npz_to_mlk2(path):
-    """.npz weights (fp32 or int8) as the bytes of a version 2 .mlk2 file (with the v head)."""
+def npz_to_nn(path):
+    """.npz weights (fp32 or int8) as the bytes of a version 2 .nn file (with the v head)."""
     import numpy as np
     W = int8_weights(path)
     d, L, H = (int(x) for x in W["cfg"])
@@ -108,8 +108,8 @@ def npz_to_mlk2(path):
 
 
 def export_bin(model, out):
-    """npz -> .mlk2 file atomically (write to out.tmp and os.replace), returns a description."""
-    raw = npz_to_mlk2(model)
+    """npz -> .nn file atomically (write to out.tmp and os.replace), returns a description."""
+    raw = npz_to_nn(model)
     tmp = out + ".tmp"
     with open(tmp, "wb") as fh:
         fh.write(raw)
@@ -123,15 +123,15 @@ class Mlkc:
         self.lib_path, self.weights_path = lib or default_lib(), weights or default_weights()
         for f in (self.lib_path, self.weights_path):
             if not os.path.isfile(f):
-                raise FileNotFoundError(f"mlkc: missing {f} (BotPlayer.exe without the model kernel: build_heur2.sh with "
-                                        f"ML=...; --policy rl needs move_rl.mlk2 next to the exe; outside the exe "
-                                        f"MLK2_LIB and MLK2_WEIGHTS or --model)")
+                raise FileNotFoundError(f"nn_move: missing {f} (BotPlayer.exe without the model kernel: build_botplayer.sh with "
+                                        f"ML=...; --policy rl needs move_rl.nn next to the exe; outside the exe "
+                                        f"BOTPLAYER_NN_LIB and BOTPLAYER_NN_WEIGHTS or --model)")
         self.lib = C.CDLL(self.lib_path)
         self.lib.mlk_load_mem.restype = C.c_int
         self.lib.mlk_load_mem.argtypes = [C.c_char_p, C.c_size_t]
         self.lib.mlk_forward_v.restype = C.c_int
         if self.weights_path.endswith(".npz"):
-            raw = npz_to_mlk2(self.weights_path)
+            raw = npz_to_nn(self.weights_path)
         else:
             with open(self.weights_path, "rb") as fh:
                 raw = fh.read()
@@ -142,6 +142,11 @@ class Mlkc:
         self.lib.mlk_dims(dims)
         self.d, self.L, self.H, self.F, self.n_cat, self.n_typ = list(dims)
         self.has_value = bool(self.lib.mlk_has_value())
+        # BOTPLAYER_NN_FORCE_PATH (tests, timing): 1 = AVX2 without VNNI (as on the Steam Deck CPU), 0 = scalar; a path
+        # the CPU lacks cannot be forced (mlk_force). The path is shared by the library in the process, so the RL shop
+        # (nn_shop loads the same file) follows it. Without the variable the kernel picks the best path.
+        if os.environ.get("BOTPLAYER_NN_FORCE_PATH", "") != "":
+            self.lib.mlk_force(int(os.environ["BOTPLAYER_NN_FORCE_PATH"]))
         self.path = PATHS.get(self.lib.mlk_path(), "?")
         self._lg, self._v = (C.c_float * 9)(), C.c_float(0.0)
 
@@ -149,7 +154,7 @@ class Mlkc:
         """(9 logits, value V); V = 0.0 for a file without the v head (version 1)."""
         n = len(feat)
         if n == 0 or len(feat[0]) != self.F:
-            raise ValueError(f"mlkc: {n} tokens with {len(feat[0]) if n else 0} features, model has F={self.F}")
+            raise ValueError(f"nn_move: {n} tokens with {len(feat[0]) if n else 0} features, model has F={self.F}")
         f = array("f", chain.from_iterable(feat))  # the same float32 as extend row by row
         c, t = array("i", cat), array("i", typ)
         fp = (C.c_float * len(f)).from_buffer(f)
@@ -166,5 +171,5 @@ class Mlkc:
 if __name__ == "__main__":
     import json
     if len(sys.argv) != 4 or sys.argv[1] != "export":
-        raise SystemExit("usage: python3 mlkc.py export WEIGHTS.npz OUTPUT.mlk2")
+        raise SystemExit("usage: python3 nn_move.py export WEIGHTS.npz OUTPUT.nn")
     print(json.dumps(export_bin(sys.argv[2], sys.argv[3])))

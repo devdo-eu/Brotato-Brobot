@@ -27,11 +27,9 @@ for _v in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import coop_series  # noqa: E402
-import describe  # noqa: E402
 import kinematics  # noqa: E402
-import lagpred  # noqa: E402
+import lag_predict  # noqa: E402
 import policies  # noqa: E402
-import start  # noqa: E402
 
 # sha256 of the engine binary and game pck this run plays from (prepare_game); without them a wrong binary left no
 # trace in the data. A native game (--external-game) copies no files, so None there
@@ -209,16 +207,15 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--move-policy", default="stand", choices=sorted(policies.MOVE))
-    ap.add_argument("--shop-policy", default="heur2", choices=sorted(policies.SHOP))
+    ap.add_argument("--shop-policy", default="helper_shop", choices=sorted(policies.SHOP))
     ap.add_argument("--char", default="character_well_rounded")
     ap.add_argument("--weapon", default="",
                     help="starting weapon from the character's starting_weapons (weapon_pistol or weapon_pistol_1); "
                          "defaults to the first on the list; summary: start_weapon (requested), weapon (actual)")
-    ap.add_argument("--start-policy", default="", choices=["", "shop", "model"],
-                    help="starting weapon chosen by the policy: shop = choose_start of the shop policy, model = choice question "
-                         "(start.ModelStart, --model); empty = no question (the bridge takes --weapon or the first)")
+    ap.add_argument("--start-policy", default="", choices=["", "shop"],
+                    help="starting weapon chosen by the policy: shop = choose_start of the shop policy; empty = no question (the bridge takes --weapon or the first)")
     ap.add_argument("--start-weapon", default="",
-                    help="fixed starting weapon for shop policies with START_WEAPON (heur2), weapon_id or my_id")
+                    help="fixed starting weapon for shop policies with START_WEAPON (helper_shop), weapon_id or my_id")
     ap.add_argument("--start-only", action="store_true",
                     help="start choice only: the game ends after the meta message (weapon question probes)")
     ap.add_argument("--zone", type=int, default=0,
@@ -262,10 +259,7 @@ def main():
     ap.add_argument("--hit-log", type=int, default=0,
                     help="character hits with hitbox and hurtbox geometry at the hit frame to /out/hits.jsonl")
     ap.add_argument("--quit-frame", type=int, default=0)
-    ap.add_argument("--model", help="system one model for --move-policy model, e.g. nimble:9b")
-    ap.add_argument("--question", choices=["choice", "score_each"], default="score_each",
-                    help="model move question; defaults to score_each as in oab (choice inflates “stay”, nimble 14/40 vs 0/40)")
-    ap.add_argument("--endpoint", help="address of the /v1/systemone server (default OLLAMA_URL)")
+    ap.add_argument("--model", help="weights .npz of the learned movement model for --move-policy nn (and the nn shop)")
     ap.add_argument("--dump-states", type=int, default=0,
                     help="full state every Nth move decision to states.jsonl.gz (offline probe set)")
     ap.add_argument("--dump-msgs", action="store_true",
@@ -273,20 +267,8 @@ def main():
                          "comparison of menu and series state fields (native/state_cmp.py)")
     ap.add_argument("--dump-teacher", action="store_true",
                     help="teacher labels to teacher.jsonl.gz: helper move (direction costs, veto, "
-                         "goal, choice), shop with the full bridge message, reply and v of HeurShop2 offers; decisions unchanged")
+                         "goal, choice), shop with the full bridge message, reply and v of HelperShop offers; decisions unchanged")
     ap.add_argument("--commit", default=os.environ.get("HARNESS_COMMIT", "unknown"))
-    ap.add_argument("--option-contact", action="store_true",
-                    help="for every move option the time of first contact (describe.OPTION_CONTACT)")
-    ap.add_argument("--option-crowd", action="store_true",
-                    help="for every move option the distance to the nearest enemy after 1 s (describe.OPTION_CROWD)")
-    ap.add_argument("--option-material", action="store_true",
-                    help="for every move option the time to a material within pickup range (describe.OPTION_MATERIAL)")
-    ap.add_argument("--facts2", action="store_true",
-                    help="bridge facts for the model: charge path, move_kind, weapon range in the description; move options compute paths "
-                         "from move_kind and charge (describe.FACTS2, kinematics.MODEL_PATHS)")
-    ap.add_argument("--move-v2", action="store_true",
-                    help="move options with kinematics.move_facts facts: contact (enemy, projectile, slash) within 0.6 s, spacing "
-                         "after 0.5 s, map edge, material and fruit (describe.MOVE_V2; replaces --option-*)")
     ap.add_argument("--start-wave", type=int, default=1,
                     help="control games for bridge fields only: start from this wave (result scripts skip start_wave != 1)")
     ap.add_argument("--danger", type=int, default=0, help="danger level 0-6, 6 is Nightmare (bridge --bridge-danger)")
@@ -297,14 +279,14 @@ def main():
     ap.add_argument("--endless", action="store_true",
                     help="endless mode: endless button in the shop after wave 19, waves without the cap of 20 (bridge --bridge-endless)")
     # Player view enabled by default (user's decision 30.10); --no-fog-honest and --no-view-honest for comparisons
-    # with series from before d6p_c3petpk3_fog
+    # with series from before a test series
     ap.add_argument("--fog-honest", action=argparse.BooleanOptionalAction, default=True,
                     help="in fog waves the move policy gets only objects in the character's light (kinematics.honest_view); "
                          "states.jsonl stays full; summary: fog_honest")
     ap.add_argument("--view-honest", action=argparse.BooleanOptionalAction, default=True,
                     help="the move policy gets only objects in the 1920×1080 camera frame (kinematics.camera_rect); "
                          "states.jsonl stays full; summary: view_honest")
-    # Far-threat cutoff 250 px by default (series d6p_fogr250, 30.10); --threat-r 0 for backward comparisons
+    # Far-threat cutoff 250 px by default (a test series, 30.10); --threat-r 0 for backward comparisons
     ap.add_argument("--threat-r", type=float, default=kinematics.THREAT_R,
                     help="the move policy gets no enemies and projectiles farther than r px from the character (kinematics.threat_view), "
                          "after the frame and fog; 0 disables; states.jsonl stays full; summary: threat_r")
@@ -323,7 +305,7 @@ def main():
                          "speed; enemies, projectiles and materials from N decisions ago); summary: react_lag_self")
     ap.add_argument("--react-lag-pred", action="store_true",
                     help="prediction with --react-lag (current character): the world from N decisions ago advanced by the lag "
-                         "with the heur2 movement model (lagpred.predict: chase, charges, projectiles, orbits, timers); "
+                         "with the solo movement model (lag_predict.predict: chase, charges, projectiles, orbits, timers); "
                          "summary: react_lag_pred")
     ap.add_argument("--react-lag-infl", type=float, default=0.0,
                     help="with --react-lag-pred the enemy radius in the predicted state + K × lag × enemy speed "
@@ -331,9 +313,9 @@ def main():
     ap.add_argument("--move-set", action="append", default=[],
                     help="move policy attribute NAME=number set on the object (e.g. MARGIN=30, SAFE_TTC=1.4) for robustness trials "
                          "with --react-lag; can be repeated; summary: move_set")
-    ap.add_argument("--lagpred-set", action="append", default=[],
-                    help="lagpred module constant NAME=number (e.g. SHOT_ON_TARGET_R=120) for trials with --react-lag-pred; "
-                         "can be repeated; summary: lagpred_set")
+    ap.add_argument("--lag-predict-set", action="append", default=[],
+                    help="lag_predict module constant NAME=number (e.g. SHOT_ON_TARGET_R=120) for trials with --react-lag-pred; "
+                         "can be repeated; summary: lag_predict_set")
     ap.add_argument("--structures", action="store_true",
                     help="move state with the list of the player's structures: turrets, mines, robots (bridge --bridge-structures)")
     ap.add_argument("--save-states", action="store_true",
@@ -349,7 +331,7 @@ def main():
     ap.add_argument("--wave-seed", action="store_true",
                     help="reseed the RNG for each wave from (seed, wave), so --resume reproduces the full game (bridge --bridge-wave-seed)")
     ap.add_argument("--watch-feed", type=int, default=0,
-                    help="viewer mode: port of the “what heur2 sees” stream (watchfeed.py, panel on /); 0 = disabled")
+                    help="viewer mode: port of the “what the bot sees” stream (watchfeed.py, panel on /); 0 = disabled")
     ap.add_argument("--watch-feed-host", default="127.0.0.1",
                     help="stream address in the container; 0.0.0.0 only with -p 127.0.0.1:PORT:PORT")
     ap.add_argument("--coop-players", type=int, default=0,
@@ -365,35 +347,35 @@ def main():
                          "character); empty field: the character's first weapon or the --start-policy choice")
     ap.add_argument("--log-allies", action="store_true",
                     help="co-op: in every move step an al field with the non-CPU players (humans): [index, x, y, vx, vy, hp, max_hp, "
-                         "distance to the nearest enemy or -1]; native release (heur2_main), disabled by default in series")
+                         "distance to the nearest enemy or -1]; native release (botplayer_main), disabled by default in series")
     ap.add_argument("--coop-policies", default="",
-                    help="move policies per player, e.g. helper,helper,heur2 (heur2 = heur2br); defaults to --move-policy")
-    # Enemy evolution 1.2.0.1 with primal_dread: heur2 switches, by default decisions as before
+                    help="move policies per player, e.g. helper,helper,solo; defaults to --move-policy")
+    # Enemy evolution 1.2.0.1 with primal_dread: solo switches, by default decisions as before
     ap.add_argument("--evo-fruit-skip", action="store_true",
-                    help="heur2: the move goal skips evolution fruit (meca/mutant/mutation_consumable_fruit); summary: evo_fruit_skip")
+                    help="solo: the move goal skips evolution fruit (meca/mutant/mutation_consumable_fruit); summary: evo_fruit_skip")
     ap.add_argument("--evo-w", type=float, default=0.0,
-                    help="heur2 shop: penalty for |stat_evolution| (and /10 for enemy_evolution_chance); summary: evo_w")
+                    help="helper_shop: penalty for |stat_evolution| (and /10 for enemy_evolution_chance); summary: evo_w")
     ap.add_argument("--puddle-k", type=float, default=1.0,
-                    help="heur2: puddle cost multiplier (0 disables); summary: puddle_k")
+                    help="solo: puddle cost multiplier (0 disables); summary: puddle_k")
     ap.add_argument("--heal-goal-only", action="store_true",
-                    help="heur2/heur3: move goal only on healing consumables (fruit, crates); summary: heal_goal_only")
+                    help="solo and helper: move goal only on healing consumables (fruit, crates); summary: heal_goal_only")
     ap.add_argument("--chg-view", type=int, default=0, choices=(0, 1, 2),
-                    help="heur2/heur3: a charge from outside the view radius stays when the lane passes by the character: 1 only at another player (co-op), 2 all; summary: chg_view")
+                    help="solo and helper: a charge from outside the view radius stays when the lane passes by the character: 1 only at another player (co-op), 2 all; summary: chg_view")
     ap.add_argument("--fast-tr", type=float, default=0.0,
-                    help="heur2/heur3: a chasing enemy at least as fast as the character stays in the threat view up to R px (0 disables); summary: fast_tr")
+                    help="solo and helper: a chasing enemy at least as fast as the character stays in the threat view up to R px (0 disables); summary: fast_tr")
     ap.add_argument("--fast-k", type=float, default=0.0,
-                    help="heur2/heur3: proximity and contact of enemies at least as fast as the character (0 disables); summary: fast_k")
+                    help="solo and helper: proximity and contact of enemies at least as fast as the character (0 disables); summary: fast_k")
     ap.add_argument("--evo-touch-k", type=float, default=0.0,
-                    help="heur2/heur3: cost of touching meca/mutant fruit on the step path (0 disables); summary: evo_touch_k")
+                    help="solo and helper: cost of touching meca/mutant fruit on the step path (0 disables); summary: evo_touch_k")
     a = ap.parse_args()
-    policies.HeurMove2.EVO_FRUIT_SKIP = a.evo_fruit_skip
-    policies.HeurMove2.EVO_TOUCH_K = a.evo_touch_k
-    policies.HeurMove2.FAST_K = a.fast_k
+    policies.SoloMove.EVO_FRUIT_SKIP = a.evo_fruit_skip
+    policies.SoloMove.EVO_TOUCH_K = a.evo_touch_k
+    policies.SoloMove.FAST_K = a.fast_k
     kinematics.FAST_TR = a.fast_tr
     kinematics.CHG_VIEW = a.chg_view
-    policies.HeurMove2.HEAL_GOAL_ONLY = a.heal_goal_only
-    policies.HeurMove2.PUD_K = a.puddle_k
-    policies.HeurShop2.EVO_W = a.evo_w
+    policies.SoloMove.HEAL_GOAL_ONLY = a.heal_goal_only
+    policies.SoloMove.PUD_K = a.puddle_k
+    policies.HelperShop.EVO_W = a.evo_w
     coop_pols, coop_procs, team_out = None, [], None
     if a.coop_players or a.coop_policies:
         if a.external_game:
@@ -403,11 +385,6 @@ def main():
         team_out = a.out
         a.out = os.path.join(team_out, "p0")
         a.move_policy = coop_pols[0]
-    describe.OPTION_CONTACT = a.option_contact
-    describe.OPTION_CROWD = a.option_crowd
-    describe.OPTION_MATERIAL = a.option_material
-    describe.FACTS2 = kinematics.MODEL_PATHS = a.facts2
-    describe.MOVE_V2 = a.move_v2
 
     if a.no_files:
         if not a.external_game:
@@ -423,7 +400,7 @@ def main():
         prepare_game(fast_base)
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     if os.name != "nt":
-        # heur2.exe (report from the v1.2.1 zip): on Windows SO_REUSEADDR lets a socket bind a port another program
+        # BotPlayer.exe (report from the v1.2.1 zip): on Windows SO_REUSEADDR lets a socket bind a port another program
         # listens on, and connections may go to that program; without the option bind on a taken port fails and the
         # exe ends (the bridge takes the next port). SO_EXCLUSIVEADDRUSE under Wine dropped the accepted connection.
         srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -532,14 +509,13 @@ def main():
         conn.settimeout(1800 if coop_pols else 120)
     conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
 
-    move = policies.MOVE[a.move_policy](a.seed, model=a.model, endpoint=a.endpoint, question=a.question)
-    # human stand-in (human movement) gets the heur2 shop with random purchases (HumanShop); also with --shop-policy rl:
+    move = policies.MOVE[a.move_policy](a.seed, model=a.model)
+    # human stand-in (human movement) gets helper_shop with random purchases (HumanShop); also with --shop-policy rl:
     # in CPU RL series all players get --shop-policy rl, and the human does not buy with the CPU RL model
-    shop_name = "human" if a.move_policy == "human" and a.shop_policy in ("heur2", "rl") else a.shop_policy
-    # --model is the movement weights (RL actors: --move-policy mlc --model move_rl.npz); the rl shop reads its weights from
+    shop_name = "human" if a.move_policy == "human" and a.shop_policy in ("helper_shop", "rl") else a.shop_policy
+    # --model is the movement weights (RL actors: --move-policy nn --model move_rl.npz); the rl shop reads its weights from
     # MLSHOP_RL_WEIGHTS or next to the exe, so --model does not apply to it (a movement .npz in RLShop: KeyError vocab)
-    shop = policies.SHOP[shop_name](a.seed, danger=a.danger, model=None if shop_name == "rl" else a.model,
-                                    endpoint=a.endpoint)
+    shop = policies.SHOP[shop_name](a.seed, danger=a.danger, model=None if shop_name == "rl" else a.model)
     move_set = {}
     for kv in a.move_set:
         k, v = kv.split("=", 1)
@@ -566,18 +542,17 @@ def main():
             setattr(tgt, k, move_set[k])
     if hasattr(move, "set_zone") and "SHOT_PRED" not in move_set:
         move.set_zone(a.zone)  # helper's SHOT_PRED by zone (SP_ZONES)
-    lagpred_set = {}
-    for kv in a.lagpred_set:
+    lag_predict_set = {}
+    for kv in a.lag_predict_set:
         k, v = kv.split("=", 1)
-        if not hasattr(lagpred, k):
-            raise SystemExit(f"--lagpred-set: lagpred has no constant {k}")
-        lagpred_set[k] = float(v)
-        setattr(lagpred, k, lagpred_set[k])
+        if not hasattr(lag_predict, k):
+            raise SystemExit(f"--lag-predict-set: lag_predict has no constant {k}")
+        lag_predict_set[k] = float(v)
+        setattr(lag_predict, k, lag_predict_set[k])
     if a.start_weapon:
         if not hasattr(shop, "START_WEAPON"):
             raise SystemExit(f"--start-weapon: shop policy {a.shop_policy} has no START_WEAPON")
         shop.START_WEAPON = a.start_weapon
-    starter = start.ModelStart(a.seed, a.model, a.endpoint) if a.start_policy == "model" else None
     feed = None
     if a.watch_feed:
         # spectator mode only: decision explanations after sending the answer, no effect on the policy
@@ -618,10 +593,10 @@ def main():
                 break
             typ = msg.get("type")
             if typ == "hello":
-                # bridge handshake in the native game: the bridge checks that the heur2 it started listens on the port
+                # bridge handshake in the native game: the bridge checks that the solo it started listens on the port
                 # (nonce and the --hello-token token; os.getppid under Wine fails on PssCaptureSnapshot); containers do
                 # not send it
-                send_msg(conn, {"type": "hello", "app": "brotato-heur2", "nonce": msg.get("nonce"),
+                send_msg(conn, {"type": "hello", "app": "brotato-botplayer", "nonce": msg.get("nonce"),
                                 "token": a.hello_token})
                 continue
             if msgs is not None and typ != "move":
@@ -629,7 +604,7 @@ def main():
             if typ == "meta":
                 meta = msg
                 if hasattr(shop, "events"):
-                    shop.events = msg.get("events")  # NW_EL: elite or horde in the next wave
+                    shop.events = msg.get("events")  # NEXT_WAVE_PENALTY: elite or horde in the next wave
                 try:
                     if not a.no_files:
                         with open(os.path.join(a.out, "meta.json"), "w") as f:  # incl. starting_weapons with weapon data
@@ -645,11 +620,11 @@ def main():
                         move.set_zone(msg["zone"])  # zone chosen in the game menu
                         print(f"harness: strefa {msg['zone']}, SHOT_PRED {move.SHOT_PRED}", flush=True)  # checked by the smoke test
                 if a.external_game and msg.get("danger") is not None and msg["danger"] != a.danger:
-                    # difficulty chosen by the human in the menu (HeurShop2: d6 pricing from danger 5)
+                    # difficulty chosen by the human in the menu (HelperShop: d6 pricing from danger 5)
                     a.danger = msg["danger"]
                     if hasattr(shop, "d6"):  # fields depend on danger; a new instance would lose the policy state
                         shop.d6 = a.danger >= 5
-                        shop.K_DPS = 1.0 if shop.d6 else policies.wvalue.K_DPS
+                        shop.K_DPS = 1.0 if shop.d6 else policies.weapon_value.K_DPS
                 for pol in (move, shop):  # human stand-in: draws by player index
                     if hasattr(pol, "coop_index"):
                         pol.coop_index(msg.get("cpu_index"))
@@ -661,13 +636,9 @@ def main():
             if typ == "start":
                 # the bridge asks for the starting weapon (--bridge-ask-weapon) before adding it to the character
                 t1 = time.perf_counter()
-                if starter is not None:
-                    wid = starter.choose_start(msg)
-                    rec = {"chooser": f"model:{a.model}", **(starter.last or {})}
-                else:
-                    wid = native_call(a, perr, "start", lambda: shop.choose_start(msg["starting_weapons"]),
-                                      ((msg.get("starting_weapons") or [{}])[0]).get("id", ""))
-                    rec = {"chooser": f"shop:{a.shop_policy}", "choice": wid}
+                wid = native_call(a, perr, "start", lambda: shop.choose_start(msg["starting_weapons"]),
+                                  ((msg.get("starting_weapons") or [{}])[0]).get("id", ""))
+                rec = {"chooser": f"shop:{a.shop_policy}", "choice": wid}
                 rec["decision_s"] = round(time.perf_counter() - t1, 3)
                 # subsequent choices with several starting weapons (Survivor, field pick > 0) appended to the first
                 if msg.get("pick", 0) > 0 and start_rec is not None:
@@ -704,7 +675,7 @@ def main():
                     seen = lag_buf[0]
                     if a.react_lag_pred and seen is not msg:
                         f0 = seen["f"]
-                        seen = lagpred.predict(seen, msg["player"], (msg["f"] - f0) / 60.0,
+                        seen = lag_predict.predict(seen, msg["player"], (msg["f"] - f0) / 60.0,
                                                [((m["f"] - f0) / 60.0, m["player"]["pos"]) for m in lag_buf], a.react_lag_infl)
                     elif a.react_lag_self == "now" and seen is not msg:
                         seen = dict(seen, player=msg["player"])
@@ -740,7 +711,7 @@ def main():
                     rec["n_tgt"] = sum(1 for e in msg["enemies"] if e.get("target") == msg["self_index"])
                 if hasattr(move, "_hold"):
                     # helper: held target (key from HelperMove._target, e.g. ["t", x, y] for a tree) and the kind of movement
-                    # target in this step (last_tgt, null for a heur2 move); measure of the CPUs' shared target from steps after f
+                    # target in this step (last_tgt, null for a solo move); measure of the CPUs' shared target from steps after f
                     rec["hold"] = move._hold
                     rec["tgt"] = getattr(move, "last_tgt", None)
                 if a.log_allies and "allies" in msg:
@@ -863,11 +834,10 @@ def main():
         "damage_per_wave": [w["damage_taken"] for w in waves], "materials_per_wave": [w["materials"] for w in waves],
         "healed_per_wave": [w["healed"] for w in waves],
         "materials_total": sum(w["materials"] for w in waves), "damage_total": sum(w["damage_taken"] for w in waves),
-        "decisions": counts, "model": a.model, "question": a.question, "option_contact": a.option_contact,
-        "option_crowd": a.option_crowd, "option_material": a.option_material, "facts2": a.facts2, "move_v2": a.move_v2,
+        "decisions": counts, "model": a.model,
         "shop_latency": latency_stats(getattr(shop, "latencies", [])), "shop_invalid": getattr(shop, "invalid", None),
-        "near_proj_lines": describe.N_PROJ_NEAR, "move_latency": latency_stats(getattr(move, "latencies", [])),
-        # purchase threshold (h2v3t): item purchases cut off by threshold v by shop wave
+        "move_latency": latency_stats(getattr(move, "latencies", [])),
+        # purchase threshold: item purchases cut off by threshold v by shop wave
         "shop_cut_per_wave": getattr(shop, "cut", None),
         "shop_swaps": getattr(shop, "swaps", None),
         "shop_meca": getattr(shop, "meca_log", None),
@@ -902,7 +872,7 @@ def main():
         "threat_r_late": a.threat_r_late or None, "threat_r_wave": a.threat_r_wave if a.threat_r_late else None,
         "react_lag": a.react_lag, "react_lag_self": a.react_lag_self if a.react_lag else None,
         "react_lag_pred": a.react_lag_pred if a.react_lag else None, "react_lag_infl": a.react_lag_infl or None,
-        "move_set": move_set or None, "lagpred_set": lagpred_set or None,
+        "move_set": move_set or None, "lag_predict_set": lag_predict_set or None,
         # event schedule (bridge _events): at the end of the run, otherwise from the start
         "events": (end or {}).get("events") or (meta or {}).get("events"),
         # movement policy decision paths (HelperMove.h_count): total and per wave (key = wave number as text)

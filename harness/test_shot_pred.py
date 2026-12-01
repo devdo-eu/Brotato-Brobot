@@ -1,6 +1,6 @@
-"""Test of the heur2 SHOT_PRED switch: predicted shooter shots during the shot animation.
+"""Test of the solo SHOT_PRED switch: predicted shooter shots during the shot animation.
 Without the switch state and decision are as before; with the switch the projectile exists from t_from, the series speed comes from
-proj_speed_step, and heur2 reacts to the fast projectile of the series (shooter 600 px, series 400/550/700 does not arrive within HORIZON, with step 650 the fastest 1700 px/s arrives). Run: python3 test_shot_pred.py (harness directory)."""
+proj_speed_step, and solo reacts to the fast projectile of the series (shooter 600 px, series 400/550/700 does not arrive within HORIZON, with step 650 the fastest 1700 px/s arrives). Run: python3 test_shot_pred.py (harness directory)."""
 import math
 import kinematics
 import policies
@@ -16,7 +16,7 @@ shooter = {"id": 1, "type": "brachiosaurus_stats", "pos": [1600.0, 700.0], "vel"
            "state": "aiming", "shot_in": 0.1, "n_proj": 3, "proj_speed": 400, "proj_speed_step": 150}
 
 # 1. predicted projectiles: series speeds, t_from, position moved back by vel x t_from
-m = policies.HeurMove2Br(1)
+m = policies.SoloMoveCharge(1)
 pr = m._pred_shots(state([dict(shooter)]))
 assert [round(math.hypot(*p["vel"])) for p in pr] == [400, 550, 700], pr
 assert all(p["t_from"] == 0.1 for p in pr)
@@ -32,13 +32,13 @@ assert "t_from" not in kinematics.threats(dict(state([]), projectiles=[{"pos": [
 tt = kinematics.time_to_contact(dict(state([]), projectiles=pr), th)
 assert tt and min(t["ttc"] for t in tt) >= 0.1, tt
 
-# 3. decision: without the switch heur2 does not see the shot (state without projectiles), with the switch it leaves the line of fire
-off = policies.HeurMove2Br(1)
-on = policies.HeurMove2Br(1)
+# 3. decision: without the switch solo does not see the shot (state without projectiles), with the switch it leaves the line of fire
+off = policies.SoloMoveCharge(1)
+on = policies.SoloMoveCharge(1)
 on.SHOT_PRED = 1
 d_off = off.decide(state([dict(shooter, proj_speed_step=650)]))["dir"]
 d_on = on.decide(state([dict(shooter, proj_speed_step=650)]))["dir"]
-d_on0 = policies.HeurMove2Br(1)
+d_on0 = policies.SoloMoveCharge(1)
 d_on0.SHOT_PRED = 1
 d_slow = d_on0.decide(state([dict(shooter)]))["dir"]
 assert d_off == 0 and d_slow == 0, (d_off, d_slow)

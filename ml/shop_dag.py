@@ -1,5 +1,5 @@
 # DAgger S3 labels; used by shop_prep.py.
-"""HeurShop2 teacher label on game states of another policy (DAgger S3), with the teacher state tracked
+"""HelperShop teacher label on game states of another policy (DAgger S3), with the teacher state tracked
 according to the actual game actions: wave reroll counter, extra LOCK2 reroll (extra), lock age (lock_wave), pending.
 Without this the teacher "uses up" the extra reroll and remembers locks in states the game did not visit,
 and in subsequent states answers lock/go instead of reroll (artifact of the first version, 10.11)."""
@@ -8,7 +8,7 @@ import policies
 
 def relabel(recs, seed, team_n=2):
     """recs: shop records from teacher.jsonl.gz (in order). Returns a list (wave, game action, label or None, msg, rerolls in the state)."""
-    T = policies.HeurShop2(seed, danger=6)
+    T = policies.HelperShop(seed, danger=6)
     T.team_n = team_n
     T.lock_log, T.lock_wave, T.extra = [], {}, {}
     T.pending = None

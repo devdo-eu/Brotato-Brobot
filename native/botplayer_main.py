@@ -1,25 +1,26 @@
-"""BotPlayer.exe: the heur2 harness for the native Windows game (bridge --bridge-cpu=1, CPU player in co-op).
+"""BotPlayer: the CPU player process for the game (bridge --bridge-cpu=1, CPU player in co-op); BotPlayer.exe on Windows,
+BotPlayer on Linux.
 
-Without arguments run.py --external-game with the reference series settings (heur2br + heur2, weapon from choose_start, fog,
+Without arguments run.py --external-game with the Helper settings (helper + helper_shop, weapon from choose_start, fog,
 camera frame, threat radius 250, puddles without cost); danger comes from meta (the human's menu choice). Command-line
 arguments go after the defaults, so they override them (e.g. --port).
 
 No files by default: without --log (and without --out) BotPlayer.exe writes nothing (run.py --no-files, output to devnull).
---log writes the game result and heur2.log to %LOCALAPPDATA%\\BrotatoBotPlayer\\runs\\<time>_p<port>_<pid>
-(run_dir_name), for bug reports.
+--log writes the game result and botplayer.log to %LOCALAPPDATA%\\BrotatoBotPlayer\\runs\\<time>_p<port>_<pid>
+(run_dir_name; on Linux ~/BrotatoBotPlayer/runs), for bug reports.
 
---policy heur2|heur3|helper|ml|rl (first argument, default heur2): the CPU player movement policy; ml and rl need an
-exe built with the model kernel (build_heur2.sh with ML=...), rl also move_rl.mlk2 next to the exe. heur2 is heur2br, heur3 is
-heur2br with targets on looters, spawners, shooters and trees (policies.HeurMove3); the shop is heur2 in both. rl also
-buys with the S3 shop model (policies.RLShop, shop_rl.npz next to the exe; without it the heur2 shop).
+--policy helper|rl (first argument, default helper): the CPU player type. helper moves and buys by the Helper rules
+(policies.HelperMove, helper_shop). rl moves with the RL model (policies.RLMove, move_rl.nn next to the exe; the exe
+must be built with the network kernel, build_botplayer.sh with ML=...) and buys with the RL shop model (policies.RLShop,
+shop_rl.npz next to the exe; without it helper_shop).
 
 --replay OUTPUT GAME...: movement decisions on saved states (states.jsonl.gz from --dump-states 1) on the same path
 as run.py (honest_view, threat_view, decide), one JSON line per state; for comparing BotPlayer.exe with the harness in Docker.
 With --policy before --replay it computes the chosen policy.
 
---shop-replay OUTPUT SHOP GAME...: answers of a shop policy (policies.SHOP key, e.g. rl or heur2) to the shop, upgrade
-and item_box messages in msgs.jsonl.gz of each game (--dump-msgs), a fresh policy per game; one JSON line per message.
-The model for ml and mlc comes from the SHOP_MODEL environment variable. For comparing the S3 shop in the exe with numpy.
+--shop-replay OUTPUT SHOP GAME...: answers of a shop policy (policies.SHOP key, e.g. rl or helper_shop) to the shop,
+upgrade and item_box messages in msgs.jsonl.gz of each game (--dump-msgs), a fresh policy per game; one JSON line per
+message. The model for nn comes from the SHOP_MODEL environment variable. For comparing the RL shop in the exe with numpy.
 """
 import datetime
 import gzip
@@ -46,33 +47,31 @@ import run  # noqa: E402
 
 # Decision settings like in the helper reference series (coop*_det2_hlp): puddles without cost (--puddle-k 0),
 # camera frame and fog (--view-honest, --fog-honest); agreement test: native/defaults_test.py. Danger from meta.
-DEFAULTS = ["--external-game", "--move-policy", "heur2br", "--shop-policy", "heur2", "--start-policy", "shop",
+DEFAULTS = ["--external-game", "--move-policy", "helper", "--shop-policy", "helper_shop", "--start-policy", "shop",
             "--danger", "6", "--fog-honest", "--view-honest", "--puddle-k", "0", "--log-allies", "--dump-msgs"]
 # --dump-msgs: full shop, upgrade and crate messages into msgs.jsonl.gz, for an offline shop replay on
 # states from the user games (native CPU buys fewer weapons than in the hh1 series at the same offers)
-# --policy: name in the co-op menu -> policies.MOVE key
-# ml: movement model through the mlk2 kernel (policies.MLCMove), command line only (not in the bridge menu); needs an exe
-# built with ML=... (build_heur2.sh) or --model and MLK2_LIB
-# rl: movement of the RL model (farh u40 since v1.2.13) through mlk2 (policies.RLMove, weights move_rl.mlk2 next to the exe) and the S3
+# --policy: name in the co-op menu (= policies.MOVE key)
+# rl: movement of the RL model (version 3 since v1.2.13) through the network kernel (policies.RLMove, weights move_rl.nn next to the exe) and the S3
 # shop (policies.RLShop, shop_rl.npz next to the exe); in the bridge menu as "+ CPU RL"
-# NATIVE_SET: movement policy attributes set by the exe (in test series through --move-set); in the game through
+# RELEASE_SETTINGS: movement policy attributes set by the exe (in test series through --move-set); in the game through
 # --move-set, in --replay through setattr (the exe check compares the same settings). Helper goes for meca fruit
 # (policies.HelperMove.MECA_FRUIT, since v1.2.9).
 # the RL CPU goes for meca fruit through the shadow helper (policies.RLMove.RL_FRUIT, since v1.2.9)
-# v1.2.11: the RL CPU shop masks celery_tea, peacock and scarf (policies.MLShop.RL_BAN_NW); --move-set sets an
+# v1.2.11: the RL CPU shop masks celery_tea, peacock and scarf (policies.NNShop.RL_BAN_RISKY); --move-set sets an
 # attribute of the shop policy, --shop-replay too
-# v1.2.11: the Helper shop prices next-wave enemy buffs (policies.HeurShop2)
-# v1.2.13: the RL movement model farh u40 was trained with enemy_far only from the player's view and a limit of 48 far
-# tokens (policies.MLCMove.FAR_HONEST/FAR_K); these weights need those settings. The old weights (u440, up to v1.2.12)
-# play with FAR_HONEST=0 FAR_K=0. --move-set on the command line wins over NATIVE_SET.
-# v1.2.13: ball_and_chain pricing in the Helper shop (policies.HeurShop2.MIN_CD) and its ban in the RL shop
-# (policies.MLShop.RL_MINCD) are on by default in policies.py
-NATIVE_SET = {"helper": {"MECA_FRUIT": 1, "EP_CELERY_BAN": 2, "NW_PEACOCK": 1, "NW_EL": 3, "NW_EARLY": 9},
-              "rl": {"RL_FRUIT": 1, "RL_BAN_NW": 1, "FAR_HONEST": 1, "FAR_K": 48}}
-POLICIES = {"heur2": "heur2br", "heur3": "heur3", "helper": "helper", "ml": "mlc", "rl": "rl"}
+# v1.2.11: the Helper shop prices next-wave enemy buffs (policies.HelperShop)
+# v1.2.13: the RL movement model RL movement model v3 was trained with enemy_far only from the player's view and a limit of 48 far
+# tokens (policies.NNMove.FAR_FROM_VIEW/FAR_MAX); these weights need those settings. The old weights (v2, up to v1.2.12)
+# play with FAR_FROM_VIEW=0 FAR_MAX=0. --move-set on the command line wins over RELEASE_SETTINGS.
+# v1.2.13: ball_and_chain pricing in the Helper shop (policies.HelperShop.BALL_CHAIN_PRICE) and its ban in the RL shop
+# (policies.NNShop.RL_BAN_BALL_CHAIN) are on by default in policies.py
+RELEASE_SETTINGS = {"helper": {"MECA_FRUIT": 1, "CELERY_BAN": 2, "NEXT_WAVE_PEACOCK": 1, "NEXT_WAVE_PENALTY": 3, "EARLY_RISKY_BAN": 9},
+              "rl": {"RL_FRUIT": 1, "RL_BAN_RISKY": 1, "FAR_FROM_VIEW": 1, "FAR_MAX": 48}}
+POLICIES = {"helper": "helper", "rl": "rl"}
 
 
-def replay(out, games, view=True, fog=True, policy="heur2br"):
+def replay(out, games, view=True, fog=True, policy="helper"):
     """States of each game in order through a fresh policy with the game seed (policy state as in the game with --dump-states 1)."""
     with open(out, "w", encoding="utf-8") as f:
         for g in games:
@@ -82,7 +81,7 @@ def replay(out, games, view=True, fog=True, policy="heur2br"):
                     row = json.loads(line)
                     if move is None:
                         move = policies.MOVE[policy](row["seed"])
-                        for k, v in NATIVE_SET.get(policy, {}).items():
+                        for k, v in RELEASE_SETTINGS.get(policy, {}).items():
                             setattr(move, k, v)
                     s = row["state"]
                     v = kinematics.threat_view(kinematics.honest_view(s, view, fog), kinematics.THREAT_R)
@@ -101,16 +100,16 @@ def shop_replay(out, shop_name, games, policy=None):
             shop = policies.SHOP[shop_name](0, danger=danger, **({"model": model} if model else {}))
             if hasattr(shop, "d6"):
                 shop.d6 = danger >= 5
-                shop.K_DPS = 1.0 if shop.d6 else policies.wvalue.K_DPS
+                shop.K_DPS = 1.0 if shop.d6 else policies.weapon_value.K_DPS
             if meta.get("players"):
                 shop.team_n = int(meta["players"])
             if hasattr(shop, "coop_index"):
                 shop.coop_index(meta.get("cpu_index"))
             if hasattr(shop, "events"):
-                shop.events = meta.get("events")  # NW_EL like run.py on the meta message
+                shop.events = meta.get("events")  # NEXT_WAVE_PENALTY like run.py on the meta message
             # release settings as in the game (--move-set goes to the shop when it has the attribute)
-            # policy: the variant from --policy (e.g. helper with the heur2 shop), without it the shop key (rl)
-            for k, v in NATIVE_SET.get(policy or POLICIES.get(shop_name, shop_name), {}).items():
+            # policy: the variant from --policy (e.g. helper with helper_shop), without it the shop key (rl)
+            for k, v in RELEASE_SETTINGS.get(policy or POLICIES.get(shop_name, shop_name), {}).items():
                 if hasattr(shop, k):
                     setattr(shop, k, v)
             for i, m in enumerate(ms):
@@ -160,7 +159,7 @@ def prune_runs(base, current, keep=KEEP_RUNS, age_s=KEEP_AGE_S, now=None):
 
 def main():
     argv = sys.argv[1:]
-    policy = "heur2br"
+    policy = "helper"
     if argv[:1] == ["--policy"]:
         if len(argv) < 2 or argv[1] not in POLICIES:
             raise SystemExit(f"--policy: one of {', '.join(POLICIES)}")
@@ -173,18 +172,18 @@ def main():
         return
     # policy selection after the defaults: argparse takes the last --move-policy
     argv = ["--move-policy", policy] + argv
-    # the RL CPU buys with the S3 shop model (policies.RLShop, weights shop_rl.npz next to the exe, without them heur2)
+    # the RL CPU buys with the S3 shop model (policies.RLShop, weights shop_rl.npz next to the exe, without them helper_shop)
     if policy == "rl":
         argv = ["--shop-policy", "rl"] + argv
-    # policy settings of the exe only (NATIVE_SET); a --move-set on the command line comes later and wins
-    for k, v in NATIVE_SET.get(policy, {}).items():
+    # policy settings of the exe only (RELEASE_SETTINGS); a --move-set on the command line comes later and wins
+    for k, v in RELEASE_SETTINGS.get(policy, {}).items():
         argv = ["--move-set", f"{k}={v}"] + argv
-    # code commit from build_heur2.sh (file in the PyInstaller bundle), into summary.json harness_commit
-    cf = os.path.join(getattr(sys, "_MEIPASS", ""), "heur2_commit.txt")
+    # code commit from build_botplayer.sh (file in the PyInstaller bundle), into summary.json harness_commit
+    cf = os.path.join(getattr(sys, "_MEIPASS", ""), "botplayer_commit.txt")
     if "--commit" not in argv and os.path.exists(cf):
-        argv += ["--commit", "heur2exe_" + open(cf, encoding="utf-8").read().strip()]
+        argv += ["--commit", "botplayer_" + open(cf, encoding="utf-8").read().strip()]
     logging = "--log" in argv
-    # --game-pid (from the bridge): heur2 ends by itself when the game process is gone (Quit, the window's X, a crash,
+    # --game-pid (from the bridge): BotPlayer ends by itself when the game process is gone (Quit, the window's X, a crash,
     # killed in Task Manager); an argument of the exe only, run.py does not know it
     game_pid = 0
     if "--game-pid" in argv[:-1]:
@@ -208,7 +207,7 @@ def main():
         base = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "BrotatoBotPlayer", "runs")
         argv += ["--out", os.path.join(base, run_dir_name(argv))]
         pruned = prune_runs(base, argv[-1])
-    # harness output always to heur2.log (utf-8) in the result directory: an exe without a console (--noconsole) has stdout None,
+    # harness output always to botplayer.log (utf-8) in the result directory: an exe without a console (--noconsole) has stdout None,
     # and a pipe or file under Windows/Wine has cp1252 or an invalid handle (UnicodeEncodeError on Polish characters)
     i = argv.index("--out") + 1
     log = open_log(argv[i])
@@ -223,15 +222,15 @@ def main():
     if game_pid > 0:
         watch_game(game_pid)
     if pruned:
-        say(f"heur2: removed old runs directories: {len(pruned)} ({pruned[0]} … {pruned[-1]})")
+        say(f"BotPlayer: removed old runs directories: {len(pruned)} ({pruned[0]} … {pruned[-1]})")
     sys.argv = [sys.argv[0]] + DEFAULTS + argv
     # an exe without a console: an unhandled exception opens a PyInstaller window and blocks coop.ps1, so everything goes to the log
     try:
         run.main()
-        say("heur2: end")
+        say("BotPlayer: end")
     except TimeoutError:
         # no game in --accept-s (warm-up in coop.ps1 or the game did not add the CPU): normal exit
-        say('heur2: the game did not connect, exiting')
+        say('BotPlayer: the game did not connect, exiting')
         sys.exit(0)
     except Exception:
         # writing to the log can also fail (full disk), and an exception here would again open the window
@@ -263,9 +262,9 @@ def watch_game(pid):
     h = k32.OpenProcess(0x00100000, 0, pid)  # SYNCHRONIZE
 
     def gone(why):
-        say(f"heur2: game (pid {pid}) ended ({why}), exiting in {GAME_GONE_GRACE_S} s")
+        say(f"BotPlayer: game (pid {pid}) ended ({why}), exiting in {GAME_GONE_GRACE_S} s")
         time.sleep(GAME_GONE_GRACE_S)
-        say("heur2: exit after the game closed")
+        say("BotPlayer: exit after the game closed")
         try:
             sys.stdout.flush()
         except Exception:
@@ -275,7 +274,7 @@ def watch_game(pid):
     if not h:
         threading.Thread(target=gone, args=(f"no handle, error {ctypes.get_last_error()}",), daemon=True).start()
         return
-    say(f"heur2: watching the game process pid {pid}")
+    say(f"BotPlayer: watching the game process pid {pid}")
 
     def wait():
         r = k32.WaitForSingleObject(h, 0xFFFFFFFF)
@@ -285,10 +284,10 @@ def watch_game(pid):
 
 
 def open_log(out):
-    """heur2.log in the result directory (utf-8, line buffered) or None when the directory or file cannot be created."""
+    """botplayer.log in the result directory (utf-8, line buffered) or None when the directory or file cannot be created."""
     try:
         os.makedirs(out, exist_ok=True)
-        return open(os.path.join(out, "heur2.log"), "w", encoding="utf-8", buffering=1)
+        return open(os.path.join(out, "botplayer.log"), "w", encoding="utf-8", buffering=1)
     except OSError:
         return None
 

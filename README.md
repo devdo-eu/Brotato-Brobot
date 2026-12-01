@@ -1,82 +1,92 @@
 # Brotato-BotPlayer
 
-CPU teammates for Brotato co-op on Windows: add up to three bot players on the co-op character screen and play
-with them. A Helper CPU wears a small animated terminal over its eyes, an RL CPU a chrome robot skull with red
-glowing eyes.
+Play Brotato co-op with computer teammates. This mod adds up to three CPU players to your team: they walk, fight,
+shop and level up on their own, so you can play a co-op run alone.
 
-![Co-op wave with two CPU teammates: Helper with the terminal (left), RL with the chrome skull (right)](docs/screenshot.png)
+![The shop with a human player (left) and two CPU teammates: RL with the robot skull (middle), Helper with the small screen (right)](docs/shop.png)
 
-## Download and run
+You can tell the CPU players apart from humans at a glance: a Helper CPU wears a small screen over its eyes, an RL CPU
+a chrome robot skull with red eyes.
 
-Requires Brotato 1.2.x (tested with 1.2.0.1). The bridge does not load in older versions such as 1.1.13.2;
-the launcher stops with a message then. On Steam update the game and leave any beta (Properties > Betas: None).
+![A wave with two CPU teammates: Helper (left) and RL (right)](docs/screenshot.png)
 
-1. Download `Brotato-BotPlayer-1.2.13.zip` from
-   [release v1.2.13](https://github.com/devdo-eu/Brotato-BotPlayer/releases/tag/v1.2.13) and unpack it into a folder of
-   your choice. No Docker or Python is needed.
-2. Double-click `Start Brotato BotPlayer.bat` in that folder (you must own the game; Steam recommended (uses your
-   Steam profile and its saves); the mod also starts without Steam). Windows may ask once before it runs a file from
-   the internet. Options such as `-Port`, `-NoUpdateCheck`, or for GOG and Epic
-   `-GameDir "<directory with Brotato.exe and Brotato.pck>" -NoSteam`, go after the file name in a command prompt or
-   after `powershell -ExecutionPolicy Bypass -File start_botplayer.ps1` ([docs/PLAYING.md](docs/PLAYING.md)).
+## What you need
 
-The launcher works on a copy of the game files and never writes to the game directory or the save files. The game
-plays on your normal profile and unlocks nothing. Before the start the launcher asks GitHub whether a newer release
-exists (one anonymous request, nothing downloaded; `-NoUpdateCheck` turns it off). More in
-[docs/PLAYING.md](docs/PLAYING.md).
+- Your own copy of Brotato, version 1.2 or newer. The mod contains no game files.
+- Windows 10 or 11. Linux and the Steam Deck have a test version (see below).
 
-## CPU players in the game
+On Steam, keep the game up to date and do not use a beta branch (right-click Brotato > Properties > Betas: None).
 
-- **Add**: "+ CPU Helper" or "+ CPU RL" on the co-op character screen, or View / F9 (adds Helper) and R3 / Shift+F9 (adds RL).
-  A team has at most 4 players.
-- **Remove**: L3 removes the last added CPU; "Remove (L3)" in the CPU panel removes the selected one.
-- **Helper** plays hand-written heuristics; **RL** moves with a model trained with PPO (farh u40 since v1.2.13, u440 before) and buys
-  with a learned shop model.
-- A CPU picks its own weapon, shops and levels up by itself, and rejoins after "New run".
+## Install on Windows
 
-## Results
+1. Download `Brotato-BotPlayer-1.2.14.zip` from the
+   [latest release](https://github.com/devdo-eu/Brotato-BotPlayer/releases/latest).
+2. Unpack it into a new, empty folder, for example `C:\Games\BrotatoBotPlayer`.
+3. Double-click `Start Brotato BotPlayer.bat` in that folder. The first time, Windows may ask whether to run a file
+   from the internet; allow it.
+4. The game starts. Choose co-op and add CPU players (see below).
 
-Paired series at danger 6 with both DLC, endless mode, RL against Helper (both sides with the same code):
+The mod never changes your game folder or your save files. It plays on your normal profile and does not unlock
+anything.
 
-| Team | RL side | Seeds | Pairs | Last wave, RL − Helper | Wins RL / Helper |
-| --- | --- | --- | --- | --- | --- |
-| 2 CPU | u440 movement, `heur2` shop | 6001–6200 | 200 | +0.84 uncapped (p < 0.001) | 194 / 186 |
-| 3 CPU | RL CPU of v1.2 (u440, S3 shop) | 1101–1220 | 120 | +0.03 capped at wave 20 (p 0.73), −0.04 uncapped (p 0.89) | 117 / 115 |
-| 4 CPU | u440 movement, `heur2` shop | 1101–1220 | 120 | +0.32 uncapped (p 0.44) | 110 / 106 |
+Where your game comes from decides how you start it:
 
-With 2 and 4 CPU together (320 pairs) u440 against Helper: Δ +0.65 (p 0.001). u440 against u430 (both with the
-`heur2` shop): 2 CPU Δ +0.12 (p 0.64), wins 194 / 193; 3 CPU Δ +0.44 (p 0.082), wins 117 / 113; 4 CPU Δ +0.15
-(p 0.67), wins 110 / 109; over all 440 pairs Δ +0.22 (p 0.18).
+| Store | What to do | Notes |
+| --- | --- | --- |
+| Steam | Double-click `Start Brotato BotPlayer.bat`. The mod finds the game by itself. | Recommended. Uses your Steam profile and saves. Tested. |
+| GOG | Open a command prompt in the mod folder and type `"Start Brotato BotPlayer.bat" -GameDir "C:\path\to\Brotato" -NoSteam` (the folder that has `Brotato.exe`). | Separate saves. Not tested yet. |
+| Epic | The same as GOG, with the folder where Epic installed Brotato. | Separate saves. Not tested yet. |
+| Steam, but Steam is closed | Double-click as usual. | The game starts, but uses a separate save profile. |
 
-These series were played before v1.2.5. Two Helper shop changes came in v1.2.5 (until v1.2.6 level-ups of the RL
-CPU used the same code):
-- from wave 5 the shop sticks to the weapon family it holds most of: in co-op test series of 2 and 4 players, 400
-  pairs against the Helper shop without it, last wave +0.81 ± 0.32 uncapped, +0.35 ± 0.17 capped at wave 20, wins
-  188 / 166;
-- from wave 5 it rerolls a level-up offer when the expected gain of the new offer is worth the gold: 800 pairs with 2,
-  3 and 4 players against the Helper without it, last wave +0.57 uncapped, +0.32 capped at wave 20 (p 0.041), wins
-  177 / 129 (p 0.008).
+## Install on Linux and Steam Deck (experimental)
 
-Since v1.2.6 the RL CPU picks shop offers, level-ups (including the level-up reroll) and crates with the shop model
-S4d; see [docs/RESULTS.md](docs/RESULTS.md#shop-model-s4d).
+This version works in our tests on Linux computers, but nobody has tried it on a real Steam Deck yet. If you try it,
+please tell us how it went (see "Something went wrong" below).
 
-Since v1.2.13 RL moves with farh u40: u440 fine-tuned with PPO for 40 updates with far enemies taken only from the
-player's view (screen frame and fog), up to 48 of them. Against the previous RL CPU (u440) in teams of a human
-stand-in and the RL CPU, 400 pairs each: 2 players wins 286 / 284 and last wave capped at 20 +0.05; 4 players wins
-257 / 257 and −0.07. It met the "not worse" criterion; there is no
-significant gain. See [docs/RESULTS.md](docs/RESULTS.md#rl-movement-model-farh-u40).
+1. Install Brotato in Steam and start it once. Use the normal Linux version of the game: right-click Brotato >
+   Properties > Compatibility, and leave "Force the use of a specific Steam Play compatibility tool" switched off.
+   With that switch on, Steam installs the Windows version of the game (it then runs through Proton), and the mod
+   cannot use it.
+2. On the Steam Deck, switch to Desktop Mode (Steam button > Power > Switch to Desktop).
+3. Download `Brotato-BotPlayer-1.2.14-linux.tar.gz` from the
+   [latest release](https://github.com/devdo-eu/Brotato-BotPlayer/releases/latest).
+4. Right-click the file > Extract > Extract archive here. You get a folder `Brotato-BotPlayer-1.2.14-linux`.
+5. Open that folder, right-click an empty spot > Open Terminal Here, type `./start_botplayer.sh` and press Enter.
+6. To play from Game Mode later: in Steam (still in Desktop Mode) choose Games > Add a Non-Steam Game to My Library >
+   Browse, switch the file type to "All files" and pick `start_botplayer.sh`. From then on start it from your library.
 
-Full tables, tests and weight checksums: [docs/RESULTS.md](docs/RESULTS.md).
+The Windows zip does not work through Proton. On Linux and the Steam Deck use the Linux version.
 
-## More
+## Adding and removing CPU players
 
-- [docs/PLAYING.md](docs/PLAYING.md): launcher options, the mod zip, logs for bug reports
-- [docs/BUILDING.md](docs/BUILDING.md): building `BotPlayer.exe` (`heur2.exe` up to v1.2.7) and the release zip from source (needs Docker),
-  repository layout, tests
-- [docs/HARNESS.md](docs/HARNESS.md): headless games in Docker, policies, training
-- [docs/COOP_SCALING.md](docs/COOP_SCALING.md): how the game scales with 1–4 players
+- Start a co-op run. On the character selection screen press "+ CPU Helper" or "+ CPU RL".
+- With a gamepad: View adds a Helper, R3 adds an RL CPU. On the keyboard: F9 adds a Helper, Shift+F9 adds an RL CPU.
+- L3 removes the CPU player added last. To remove a particular one, select it in the CPU panel and press "Remove (L3)".
+- A team has at most four players, so you can add up to three CPUs.
+- CPU players choose their weapon, buy items and level up by themselves. After "New run" they join again on their own.
+
+## Helper or RL?
+
+Helper plays by rules we wrote by hand: keep away from danger, collect materials, buy what fits its weapons. RL
+learned to play by itself, by practising over many games, and moves and shops in its own way. Both play well; pick the
+one you like, or mix both in one team.
+
+## Something went wrong
+
+- **"The package is incomplete or mixed with another version"**: a new version was unpacked over an old one, or
+  unpacking stopped halfway. Delete the mod folder and unpack the download again into an empty folder.
+- **The launcher says the game is too old**: update Brotato in Steam and make sure no beta is selected.
+- **A CPU stands still and a message says it is restarting**: wait a few seconds, it usually comes back by itself. If
+  it happens all the time, another program may be using the same connection numbers (ports). Start the mod with
+  other numbers, for example `"Start Brotato BotPlayer.bat" -Port 48000` (Linux: `./start_botplayer.sh --port 48000`).
+- **Anything else**: start the mod with `-Log` (Linux: `--log`), play until the problem happens, then open an issue on
+  [GitHub](https://github.com/devdo-eu/Brotato-BotPlayer/issues) and attach the newest folder from
+  `%LOCALAPPDATA%\BrotatoBotPlayer\runs` (Linux: `~/BrotatoBotPlayer/runs`).
+
+For the curious: how it works, test results, all launch options and building from source are in
+[docs](docs/README.md).
 
 ## License
 
-MIT, see `LICENSE`. Brotato is a game by Blobfish; this project is not affiliated with or endorsed by its
-developers and ships none of its files. You need your own copy of the game.
+MIT, see `LICENSE`. Brotato is a game by Blobfish. This project is not made or endorsed by its developers and ships
+none of the game's files; you need your own copy.

@@ -1,11 +1,11 @@
-"""Loads the mlk2 kernel (.so or .dll) through ctypes and the move model weights from an .npz.
+"""Loads the botplayer_nn kernel (.so or .dll) through ctypes and the move model weights from an .npz.
 
-Mlk2(lib, model): model in the mlmodel.save format (fp32 or int8); fp32 is quantized on load the same way as
+NNRef(lib, model): model in the mlmodel.save format (fp32 or int8); fp32 is quantized on load the same way as
 mlmodel.save(fmt="int8") (per-column scale amax/127), so the results match those from the int8 file. The object keeps
 the weight arrays (the kernel gets pointers). forward(feat, cat, typ) takes the encode.encode output and returns 9 logits.
 path / force(p): the kernel's product path (2 AVX-VNNI, 1 AVX2, 0 scalar; force(-1) selects automatically).
 The kernel has global state: one model per process.
-export_bin / python3 mlk2.py export WEIGHTS.npz OUTPUT.mlk2: version 2 .mlk2 weight file (with the v head), code in harness/mlkc.py.
+export_bin / python3 nn_tool.py export WEIGHTS.npz OUTPUT.nn: version 2 .nn weight file (with the v head), code in harness/nn_move.py.
 """
 import ctypes as C
 import os
@@ -13,9 +13,9 @@ import sys
 
 import numpy as np
 
-# quantization and .mlk2 writing live in harness/mlkc.py (one source for RL actors, BotPlayer.exe and tests)
+# quantization and .nn writing live in harness/nn_move.py (one source for RL actors, BotPlayer.exe and tests)
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "harness"))
-from mlkc import export_bin, fl, int8_weights  # noqa: E402,F401
+from nn_move import export_bin, fl, int8_weights  # noqa: E402,F401
 
 _fp, _i8, _i32 = C.POINTER(C.c_float), C.POINTER(C.c_int8), C.POINTER(C.c_int32)
 PATHS = {2: "avxvnni", 1: "avx2", 0: "scalar"}
@@ -25,7 +25,7 @@ def _p(a, t):
     return a.ctypes.data_as(t)
 
 
-class Mlk2:
+class NNRef:
     def __init__(self, lib, model):
         self.lib = C.CDLL(lib)
         self.lib.mlk_forward.restype = C.c_int
@@ -39,7 +39,7 @@ class Mlk2:
             keep.append(a)
             return _p(a, _fp)
 
-        def deq(k):  # embeddings and pi in float (from an fp32 file without quantization, as in mlkc.npz_to_mlk2)
+        def deq(k):  # embeddings and pi in float (from an fp32 file without quantization, as in nn_move.npz_to_nn)
             a = fl(W[k])
             return f32(a), a.shape[0]
 
@@ -85,5 +85,5 @@ if __name__ == "__main__":
     import json
     import sys
     if len(sys.argv) != 4 or sys.argv[1] != "export":
-        raise SystemExit("usage: python3 mlk2.py export WEIGHTS.npz OUTPUT.mlk2")
+        raise SystemExit("usage: python3 nn_tool.py export WEIGHTS.npz OUTPUT.nn")
     print(json.dumps(export_bin(sys.argv[2], sys.argv[3])))

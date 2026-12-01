@@ -11,8 +11,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import run  # noqa: E402
 
-live = collections.Counter({"helper": 10, "heur2: no target": 3})
-base = collections.Counter({"helper": 4, "heur2: no target": 3})
+live = collections.Counter({"helper": 10, "solo: no target": 3})
+base = collections.Counter({"helper": 4, "solo: no target": 3})
 out = run.hc_per_wave({1: {"helper": 2}, 2: {"helper": 2}}, 3, live, base)
 assert out == {"1": {"helper": 2}, "2": {"helper": 2}, "3": {"helper": 6}}, out
 json.dumps(out)

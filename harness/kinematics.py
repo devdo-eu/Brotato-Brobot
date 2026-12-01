@@ -1,8 +1,8 @@
 """Kinematics shared by the heuristic and the model: threats and time to contact for straight-line movement.
 
-Time to contact is computed for a character standing still (BROTATO_IDEAS, point 2), and first_contact
-also for movement in a given direction (the number attached to an option, switch describe.OPTION_CONTACT). There is no
-scoring of directions here; only the heuristic in policies.HeurMove does that.
+Time to contact is computed for a character standing still, and first_contact
+also for movement in a given direction. There is no
+scoring of directions here; only the heuristic in policies.BasicMove does that.
 """
 import math
 
@@ -67,7 +67,7 @@ def threats(s):
         th = {"kind": "projectile", "pos": p["pos"], "vel": p["vel"], "r": p.get("r") or 8.0,
               "sinus": p.get("sinus", False), "arming": p.get("arming", False), "t_active": p.get("t_active")}
         if p.get("t_from") is not None:
-            # predicted projectile (HeurMove2.SHOT_PRED): appears at t_from, pos moved back by vel × t_from
+            # predicted projectile (SoloMove.SHOT_PRED): appears at t_from, pos moved back by vel × t_from
             th["t_from"] = p["t_from"]
         if p.get("laser"):
             th["laser"] = p["laser"]
@@ -79,7 +79,7 @@ def threats(s):
         if p.get("slash"):
             th["slash"] = p["slash"]
         if p.get("w_k") is not None:
-            # contact weight multiplier (lagpred: the zone of a slash fired within the lag window, HeurMove2._contact_w)
+            # contact weight multiplier (lag_predict: the zone of a slash fired within the lag window, SoloMove._contact_w)
             th["w_k"] = p["w_k"]
         if p.get("group") is not None and p.get("center") and p.get("omega") is None:
             # bullet hell group bullet (bridge: GroupOfBullet): orbits the group node; the angular velocity and the radius
@@ -117,7 +117,7 @@ def slash_gap(sl, t, x, y, pr):
 def holes(s):
     """Jungle holes (bridge: s["holes"], capsules a–b, r) as segments in the character pos coordinates with radius
     r + body radius: the body (player["body"] = [centre, r], circle 24 shifted by -12 in y) collides with a hole,
-    while heur2 computes pos positions. Empty list when the state has no holes."""
+    while solo computes pos positions. Empty list when the state has no holes."""
     hs = s.get("holes")
     if not hs:
         return []
@@ -212,7 +212,7 @@ def detour_key(px, py, gx, gy, hl, prefer=None):
     first = [j for j, w in enumerate(cands) if seg_seg_dist((px, py), w, A, B) >= R / 2]
     both = [j for j in first if seg_seg_dist(cands[j], (gx, gy), A, B) >= R - 5.0]
     # without a candidate with a free second segment (the target right behind the edge) the point on the side of the character won by length
-    # and was a local minimum (coop2_z2 s118 wave 4: the helper stood at the edge); then the detour through the capsule's end
+    # and was a local minimum (a 2-player test series s118 wave 4: the helper stood at the edge); then the detour through the capsule's end
     ends = [j for j in first if j < 2] if DETOUR_ENDS else []
     ok = both or ends or first or list(range(4))
     if prefer is not None and prefer[0] == hi and prefer[1] in ok:
@@ -245,7 +245,7 @@ def side_dist(x, y, gx, gy, hl, ctx):
 
 def path_dist(x, y, gx, gy, hl, prefer=None):
     """Path from (x, y) to the target with holes: through the detour point (detour) when the straight segment crosses a hole.
-    The heur2 target cost uses this path instead of the distance to the detour point, because the move end within the horizon passes the point."""
+    The solo target cost uses this path instead of the distance to the detour point, because the move end within the horizon passes the point."""
     wx, wy = detour(x, y, gx, gy, hl, prefer)
     if (wx, wy) == (gx, gy):
         return math.hypot(gx - x, gy - y)
@@ -427,7 +427,7 @@ def pursues(th):
             and th.get("attack") != "shoot" and "border_run" not in th and math.hypot(*th["vel"]) >= 5.0)
 
 
-# Model options with bridge facts (describe.FACTS2, run.py --facts2): in pursuit_facts an enemy in a charge follows the
+# Bridge facts (MODEL_PATHS, off by default): in pursuit_facts an enemy in a charge follows the
 # charge_plan path, and the others walk to the target according to their movement behaviour (move_kind) instead of a guessed pursuit.
 # Off by default: heuristics and existing options compute as before.
 MODEL_PATHS = False
@@ -613,7 +613,7 @@ def pursuit_facts(s, d, horizon=1.0, dt=0.05):
     return out
 
 
-# Move v2 (describe.MOVE_V2): geometry facts for each direction, without scoring. Contact horizon as in HeurMove2
+# Move v2: geometry facts for each direction, without scoring. Contact horizon as in SoloMove
 # (0.6 s), gap and edges at 0.5 s, material and fruit up to the horizon.
 V2_HORIZON = 0.6
 V2_GAP_T = 0.5
@@ -624,7 +624,7 @@ V2_EDGE_NEAR = 100.0
 # Simulation step: a charge (1000 px/s) moves 25 px per step, less than the sum of radii (bruiser 27 + character 21).
 # At 0.05 s, in 14,598 state-direction pairs from mv2 games, 16 contacts were lost between samples (versus 0.005 s), at 0.025 s 2.
 V2_DT = 0.025
-# Contact when the edge-to-edge gap is below a margin, as HeurMove.MARGIN (12 px): in mv2 and mv3d6 games two deaths
+# Contact when the edge-to-edge gap is below a margin, as BasicMove.MARGIN (12 px): in mv2 and mv3d6 games two deaths
 # from a charge occurred at a gap of 1 and 3 px in the last state, with no contact in the simulation. The gap field stays without the margin.
 V2_MARGIN = 12.0
 
@@ -814,9 +814,9 @@ def honest_view(s, view=True, fog=True):
         return R is None or math.hypot(pos[0] - px, pos[1] - py) <= R + r
 
     out = dict(s)
-    # all enemies on the map: the target for looters in heur3 (HeurMove3, user 1.11), heur2 does not read this field
+    # all enemies on the map: all enemies on the map (solo does not read this field)
     out["enemies_all"] = s["enemies"]
-    # targets from the whole map for the helper policy (user 4.11); heur2 and heur3 do not read these fields
+    # targets from the whole map for the helper policy (user 4.11); the solo bot do not read these fields
     out["materials_all"] = s["materials"]
     out["neutrals_all"] = s.get("neutrals", [])
     out["consumables_all"] = s["consumables"]
@@ -844,12 +844,12 @@ def honest_view(s, view=True, fog=True):
     return out
 
 
-# Cutoff of distant threats (run.py --threat-r, default 250 since series d6p_fogr250): after the frame and fog the movement policy
+# Cutoff of distant threats (run.py --threat-r, default 250 since a test series): after the frame and fog the movement policy
 # does not receive enemies and projectiles farther than r from the character. Optionally from wave wave a late radius (--threat-r-late,
-# --threat-r-wave; off by default). Breakdown of d6p_c3petpk3_fog: under fog, edge < 250 px on waves 16–20 dropped
+# --threat-r-wave; off by default). Breakdown of a test series: under fog, edge < 250 px on waves 16–20 dropped
 # from 19.1% to 3.4%, and deaths in fog waves from 5.4% to 3.9%; distant threats pushed movement towards the edge. Versus
-# fogref at 600 pairs wins: fogr350 239/103, fogr250 304/103;
-# fogr200 versus fogr250 at 400: 163/219 (on waves 1–10 a small radius loses).
+# a test series at 600 pairs wins: a test series 239/103, a test series 304/103;
+# a test series versus a test series at 400: 163/219 (on waves 1–10 a small radius loses).
 THREAT_R = 250.0
 
 
@@ -866,7 +866,7 @@ def fast_pursuer(e, p):
             and not e.get("harmless") and (e.get("move_speed") or 0.0) >= FAST_R * (p.get("speed") or 0.0))
 
 
-# Charge from outside the view radius (dump order coop3/coop4 heur2 s101–104): preparation of hitting charges
+# Charge from outside the view radius (dump order coop3/coop4 solo s101–104): preparation of hitting charges
 # starts about 75% of the time farther than 250 px from the one hit, and in the threat_view the enemy was in 35–59% of window states on average.
 # Charges at another player (target ≠ self_index): 4/28 charge hits with 3 players, 14/51 with 4, start 245–941 px.
 # CHG_VIEW (run.py --chg-view): an enemy in preparation or a charge with a known charge_dir stays in view when its lane
@@ -890,7 +890,7 @@ def threat_view(s, r=THREAT_R, late=0.0, wave=0):
         return math.hypot(pos[0] - px, pos[1] - py) <= r + rr
 
     out = dict(s)
-    # enemies in the player view before the cutoff: target selection in heur3 (HeurMove3), heur2 does not read this field
+    # enemies in the player view before the cutoff: (solo does not read this field)
     out["enemies_seen"] = s["enemies"]
     b = bounds(s)
 
