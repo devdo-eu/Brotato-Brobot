@@ -1,6 +1,6 @@
 """Test of lag_predict._shots with proj_speed_step (bridge, field 1.2.0.1 speed_change_after_each_projectile):
 projectile i of a series flies with proj_speed + step x i; without the field all use proj_speed as before.
-Run: python3 test_proj_speed_step.py (in the brotato-botplayer/harness container, harness directory)."""
+Run: python3 test_proj_speed_step.py (in the brotato-brobot/harness container, harness directory)."""
 import math
 import lag_predict
 

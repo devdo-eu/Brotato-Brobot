@@ -1,7 +1,7 @@
 """Test of nn_move.py (.nn weights, no numpy) against NNRef (.npz weights through numpy) on game states.
 
-Container brotato-botplayer/ml, HARNESS pointing at the encode.py that matches the model:
-  HARNESS=/f/harness python3 test_nn_move.py --lib /k/botplayer_nn.so --npz /m/snap.npz --nn-weights /k/move.nn \
+Container brotato-brobot/ml, HARNESS pointing at the encode.py that matches the model:
+  HARNESS=/f/harness python3 test_nn_move.py --lib /k/brobot_nn.so --npz /m/snap.npz --nn-weights /k/move.nn \
     --games '/g/s*/p*' --n 300
 Exit code 0 when logits are bit-identical on every path, logits and V from .nn equal those from loading the .npz, V is close to fp32 and a file with a bad header or size is rejected.
 """

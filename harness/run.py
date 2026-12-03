@@ -233,7 +233,7 @@ def main():
                     help="co-op test: byte comparison of the state with the shared part against a state built from scratch (BRIDGE check-shared)")
     ap.add_argument("--check-fast", action="store_true",
                     help="test: fast bridge paths compared in the same game with the old path (BRIDGE check-fast)")
-    ap.add_argument("--hello-token", default="", help="bridge handshake token (native game: the bridge passes it to BotPlayer.exe)")
+    ap.add_argument("--hello-token", default="", help="bridge handshake token (native game: the bridge passes it to Brobot.exe)")
     ap.add_argument("--hidden-ui", action="store_true",
                     help="hidden UI with _process as in the game (without it the bridge disables _process of hidden layout controls)")
     ap.add_argument("--fast-base", nargs="?", const="all", default="",
@@ -347,7 +347,7 @@ def main():
                          "character); empty field: the character's first weapon or the --start-policy choice")
     ap.add_argument("--log-allies", action="store_true",
                     help="co-op: in every move step an al field with the non-CPU players (humans): [index, x, y, vx, vy, hp, max_hp, "
-                         "distance to the nearest enemy or -1]; native release (botplayer_main), disabled by default in series")
+                         "distance to the nearest enemy or -1]; native release (brobot_main), disabled by default in series")
     ap.add_argument("--coop-policies", default="",
                     help="move policies per player, e.g. helper,helper,solo; defaults to --move-policy")
     # Enemy evolution 1.2.0.1 with primal_dread: solo switches, by default decisions as before
@@ -400,7 +400,7 @@ def main():
         prepare_game(fast_base)
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     if os.name != "nt":
-        # BotPlayer.exe (report from the v1.2.1 zip): on Windows SO_REUSEADDR lets a socket bind a port another program
+        # Brobot.exe (report from the v1.2.1 zip): on Windows SO_REUSEADDR lets a socket bind a port another program
         # listens on, and connections may go to that program; without the option bind on a taken port fails and the
         # exe ends (the bridge takes the next port). SO_EXCLUSIVEADDRUSE under Wine dropped the accepted connection.
         srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -596,7 +596,7 @@ def main():
                 # bridge handshake in the native game: the bridge checks that the solo it started listens on the port
                 # (nonce and the --hello-token token; os.getppid under Wine fails on PssCaptureSnapshot); containers do
                 # not send it
-                send_msg(conn, {"type": "hello", "app": "brotato-botplayer", "nonce": msg.get("nonce"),
+                send_msg(conn, {"type": "hello", "app": "brotato-brobot", "nonce": msg.get("nonce"),
                                 "token": a.hello_token})
                 continue
             if msgs is not None and typ != "move":

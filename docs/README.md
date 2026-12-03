@@ -1,4 +1,4 @@
-# Brotato-BotPlayer: details
+# Brotato-Brobot: details
 
 The main [README](../README.md) covers installing and playing. These pages are for players who want to know how it
 works, and for developers.
@@ -7,15 +7,15 @@ works, and for developers.
 
 The launcher copies the game's executable and `.pck` into the mod folder and starts that copy with a small script,
 the bridge (`godot/bridge.gd`), loaded through `override.cfg`. Your game folder and save files are only read. When you
-add a CPU player, the bridge joins it to the co-op team like a gamepad and starts one `BotPlayer` process for it
-(`BotPlayer.exe` on Windows). The two talk over a local TCP port: many times per second during a wave the bridge sends what the player
+add a CPU player, the bridge joins it to the co-op team like a gamepad and starts one `Brobot` process for it
+(`Brobot.exe` on Windows). The two talk over a local TCP port: many times per second during a wave the bridge sends what the player
 sees (enemies and projectiles inside the screen frame and fog, materials, the team) and gets back a direction to move;
 in the shop and on level-ups it sends the offer and gets back a choice. The weapon aiming is the game's own.
 
 - Helper: hand-written rules for movement (`helper`) and the shop (`helper_shop`).
 - RL: a small transformer for movement, first copied from Helper's choices and then trained further with
   reinforcement learning (PPO) in headless co-op games, and a learned shop model; both run on the CPU through a small C
-  kernel (`botplayer_nn`, AVX-VNNI, AVX2 or a plain fallback), about 2 ms per decision with AVX2.
+  kernel (`brobot_nn`, AVX-VNNI, AVX2 or a plain fallback), about 2 ms per decision with AVX2.
 
 ## Pages
 
@@ -25,7 +25,7 @@ in the shop and on level-ups it sends the offer and gets back a choice. The weap
 - [RESULTS.md](RESULTS.md): all test series, statistics and weight checksums
 - [COOP_SCALING.md](COOP_SCALING.md): how the game scales with 1–4 players and what the CPUs do about it
 - [HARNESS.md](HARNESS.md): headless games in Docker, policies, training
-- [BUILDING.md](BUILDING.md): building `BotPlayer.exe`, the Linux binary and the release packages from source,
+- [BUILDING.md](BUILDING.md): building `Brobot.exe`, the Linux binary and the release packages from source,
   repository layout, tests
 
 ## Results in short

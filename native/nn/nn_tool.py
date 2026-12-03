@@ -1,4 +1,4 @@
-"""Loads the botplayer_nn kernel (.so or .dll) through ctypes and the move model weights from an .npz.
+"""Loads the brobot_nn kernel (.so or .dll) through ctypes and the move model weights from an .npz.
 
 NNRef(lib, model): model in the mlmodel.save format (fp32 or int8); fp32 is quantized on load the same way as
 mlmodel.save(fmt="int8") (per-column scale amax/127), so the results match those from the int8 file. The object keeps
@@ -13,7 +13,7 @@ import sys
 
 import numpy as np
 
-# quantization and .nn writing live in harness/nn_move.py (one source for RL actors, BotPlayer.exe and tests)
+# quantization and .nn writing live in harness/nn_move.py (one source for RL actors, Brobot.exe and tests)
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "harness"))
 from nn_move import export_bin, fl, int8_weights  # noqa: E402,F401
 

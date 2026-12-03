@@ -1,4 +1,4 @@
-# S3 data preparation: docker run brotato-botplayer/train, /w = harness, /x = ml (shop_dag.py), /h = series directory, /o = output; env DAG_SERIES, NPROC.
+# S3 data preparation: docker run brotato-brobot/train, /w = harness, /x = ml (shop_dag.py), /h = series directory, /o = output; env DAG_SERIES, NPROC.
 """S3 (shop DAgger, round 1): shop_encode ver 3 encoder (weapon families and sets).
 Sources: m1_teach (states of the older teacher 75864a7, label from the current HelperShop, v from the record when the action matches)
 and model game states (DAG_SERIES, default s2_ml s101–200) with the label of HelperShop queried on those states

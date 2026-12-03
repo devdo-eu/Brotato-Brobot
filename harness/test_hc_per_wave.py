@@ -1,4 +1,4 @@
-"""Test of the h_count_per_wave field in the summary (run.hc_per_wave): python3 harness/test_hc_per_wave.py in brotato-botplayer/harness.
+"""Test of the h_count_per_wave field in the summary (run.hc_per_wave): python3 harness/test_hc_per_wave.py in brotato-brobot/harness.
 
 Until 8.11 the expression dict(hc_waves, **{wave: ...}) with an int wave raised TypeError at the end of every helper game
 (summary.json was not created). Covers finished waves, the current one, string keys, JSON and a policy without the counter.

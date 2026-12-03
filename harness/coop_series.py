@@ -13,7 +13,7 @@ import subprocess
 import sys
 import time
 
-# names from the co-op menu (BotPlayer.exe --policy): solo is solo
+# names from the co-op menu (Brobot.exe --policy): solo is solo
 ALIAS = {"solo": "solo"}
 CELL = 100  # px, map cell for the "visited map"
 NEAR = 200  # px, CPU–CPU proximity threshold
@@ -165,7 +165,7 @@ def team_summary(team_out, pols, t0):
     p0 = ok[0] if ok else {}
     won = any(s.get("won") for s in ok)
     ends = [s.get("end_reason") for s in ok]
-    # resource exists only on Unix; BotPlayer.exe (Windows) imports run.py, and with it this module, so the import here
+    # resource exists only on Unix; Brobot.exe (Windows) imports run.py, and with it this module, so the import here
     import resource
     ru = resource.getrusage(resource.RUSAGE_CHILDREN), resource.getrusage(resource.RUSAGE_SELF)
     cpu_s = sum(r.ru_utime + r.ru_stime for r in ru)

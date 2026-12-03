@@ -1,21 +1,21 @@
-"""BotPlayer: the CPU player process for the game (bridge --bridge-cpu=1, CPU player in co-op); BotPlayer.exe on Windows,
-BotPlayer on Linux.
+"""Brobot: the CPU player process for the game (bridge --bridge-cpu=1, CPU player in co-op); Brobot.exe on Windows,
+Brobot on Linux.
 
 Without arguments run.py --external-game with the Helper settings (helper + helper_shop, weapon from choose_start, fog,
 camera frame, threat radius 250, puddles without cost); danger comes from meta (the human's menu choice). Command-line
 arguments go after the defaults, so they override them (e.g. --port).
 
-No files by default: without --log (and without --out) BotPlayer.exe writes nothing (run.py --no-files, output to devnull).
---log writes the game result and botplayer.log to %LOCALAPPDATA%\\BrotatoBotPlayer\\runs\\<time>_p<port>_<pid>
-(run_dir_name; on Linux ~/BrotatoBotPlayer/runs), for bug reports.
+No files by default: without --log (and without --out) Brobot.exe writes nothing (run.py --no-files, output to devnull).
+--log writes the game result and brobot.log to %LOCALAPPDATA%\\BrotatoBrobot\\runs\\<time>_p<port>_<pid>
+(run_dir_name; on Linux ~/BrotatoBrobot/runs), for bug reports.
 
 --policy helper|rl (first argument, default helper): the CPU player type. helper moves and buys by the Helper rules
 (policies.HelperMove, helper_shop). rl moves with the RL model (policies.RLMove, move_rl.nn next to the exe; the exe
-must be built with the network kernel, build_botplayer.sh with ML=...) and buys with the RL shop model (policies.RLShop,
+must be built with the network kernel, build_brobot.sh with ML=...) and buys with the RL shop model (policies.RLShop,
 shop_rl.npz next to the exe; without it helper_shop).
 
 --replay OUTPUT GAME...: movement decisions on saved states (states.jsonl.gz from --dump-states 1) on the same path
-as run.py (honest_view, threat_view, decide), one JSON line per state; for comparing BotPlayer.exe with the harness in Docker.
+as run.py (honest_view, threat_view, decide), one JSON line per state; for comparing Brobot.exe with the harness in Docker.
 With --policy before --replay it computes the chosen policy.
 
 --shop-replay OUTPUT SHOP GAME...: answers of a shop policy (policies.SHOP key, e.g. rl or helper_shop) to the shop,
@@ -67,7 +67,7 @@ DEFAULTS = ["--external-game", "--move-policy", "helper", "--shop-policy", "help
 # v1.2.13: ball_and_chain pricing in the Helper shop (policies.HelperShop.BALL_CHAIN_PRICE) and its ban in the RL shop
 # (policies.NNShop.RL_BAN_BALL_CHAIN) are on by default in policies.py
 # v1.2.15: a separate RL net for zone 2 (policies.RLMove.ZONE_W) from move_rl_z<zone>.nn next to move_rl.nn when the
-# file is in the release (sha256 in move_rl.txt, line botplayer_nn_z2); without the file the base weights as in v1.2.14.
+# file is in the release (sha256 in move_rl.txt, line brobot_nn_z2); without the file the base weights as in v1.2.14.
 # The Helper skips silesaurus as a target in zone 2 (policies.HelperMove.SIL_SKIP, by zone in policies.py).
 RELEASE_SETTINGS = {"helper": {"MECA_FRUIT": 1, "CELERY_BAN": 2, "NEXT_WAVE_PEACOCK": 1, "NEXT_WAVE_PENALTY": 3, "EARLY_RISKY_BAN": 9},
               "rl": {"RL_FRUIT": 1, "RL_BAN_RISKY": 1, "FAR_FROM_VIEW": 1, "FAR_MAX": 48, "ZONE_W": 1}}
@@ -135,7 +135,7 @@ def shop_replay(out, shop_name, games, policy=None):
 
 
 def run_dir_name(argv, now=None, pid=None):
-    """Result directory in runs: start second, port and pid. The bridge launches a separate BotPlayer.exe on the port of each CPU
+    """Result directory in runs: start second, port and pid. The bridge launches a separate Brobot.exe on the port of each CPU
     (7777 + k); after "New run" all start at once, and with only the second in the name (until 8.11) two CPUs wrote to
     one directory (one summary lost, steps.jsonl.gz interleaved). The beginning of the name as before, it sorts
     by time."""
@@ -151,7 +151,7 @@ KEEP_AGE_S = 24 * 3600  # never deletes a directory younger than this
 
 def prune_runs(base, current, keep=KEEP_RUNS, age_s=KEEP_AGE_S, now=None):
     """Deletes the oldest result directories in base beyond keep; only names from run_dir_name (or the old ones, a bare second),
-    never current or a directory modified in the last age_s. Several BotPlayer.exe at once (CPUs after "New run") may delete
+    never current or a directory modified in the last age_s. Several Brobot.exe at once (CPUs after "New run") may delete
     the same one: deletion errors are skipped. Returns the list of deleted names."""
     now = now or time.time()
     try:
@@ -192,12 +192,12 @@ def main():
     # policy settings of the exe only (RELEASE_SETTINGS); a --move-set on the command line comes later and wins
     for k, v in RELEASE_SETTINGS.get(policy, {}).items():
         argv = ["--move-set", f"{k}={v}"] + argv
-    # code commit from build_botplayer.sh (file in the PyInstaller bundle), into summary.json harness_commit
-    cf = os.path.join(getattr(sys, "_MEIPASS", ""), "botplayer_commit.txt")
+    # code commit from build_brobot.sh (file in the PyInstaller bundle), into summary.json harness_commit
+    cf = os.path.join(getattr(sys, "_MEIPASS", ""), "brobot_commit.txt")
     if "--commit" not in argv and os.path.exists(cf):
-        argv += ["--commit", "botplayer_" + open(cf, encoding="utf-8").read().strip()]
+        argv += ["--commit", "brobot_" + open(cf, encoding="utf-8").read().strip()]
     logging = "--log" in argv
-    # --game-pid (from the bridge): BotPlayer ends by itself when the game process is gone (Quit, the window's X, a crash,
+    # --game-pid (from the bridge): Brobot ends by itself when the game process is gone (Quit, the window's X, a crash,
     # killed in Task Manager); an argument of the exe only, run.py does not know it
     game_pid = 0
     if "--game-pid" in argv[:-1]:
@@ -218,17 +218,17 @@ def main():
         return
     pruned = []
     if "--out" not in argv:
-        base = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "BrotatoBotPlayer", "runs")
+        base = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "BrotatoBrobot", "runs")
         argv += ["--out", os.path.join(base, run_dir_name(argv))]
         pruned = prune_runs(base, argv[-1])
-    # harness output always to botplayer.log (utf-8) in the result directory: an exe without a console (--noconsole) has stdout None,
+    # harness output always to brobot.log (utf-8) in the result directory: an exe without a console (--noconsole) has stdout None,
     # and a pipe or file under Windows/Wine has cp1252 or an invalid handle (UnicodeEncodeError on Polish characters)
     i = argv.index("--out") + 1
     log = open_log(argv[i])
     if log is None:
         # no space, no write permission or the path occupied by a file (bug hunt 8.11): a directory in TEMP, and without it
         # the game without saving the result; an unhandled exception would open a PyInstaller window
-        alt = os.path.join(tempfile.gettempdir(), "BrotatoBotPlayer", "runs", os.path.basename(os.path.normpath(argv[i])))
+        alt = os.path.join(tempfile.gettempdir(), "BrotatoBrobot", "runs", os.path.basename(os.path.normpath(argv[i])))
         log = open_log(alt)
         if log is not None:
             argv[i] = alt
@@ -236,15 +236,15 @@ def main():
     if game_pid > 0:
         watch_game(game_pid)
     if pruned:
-        say(f"BotPlayer: removed old runs directories: {len(pruned)} ({pruned[0]} … {pruned[-1]})")
+        say(f"Brobot: removed old runs directories: {len(pruned)} ({pruned[0]} … {pruned[-1]})")
     sys.argv = [sys.argv[0]] + DEFAULTS + argv
     # an exe without a console: an unhandled exception opens a PyInstaller window and blocks coop.ps1, so everything goes to the log
     try:
         run.main()
-        say("BotPlayer: end")
+        say("Brobot: end")
     except TimeoutError:
         # no game in --accept-s (warm-up in coop.ps1 or the game did not add the CPU): normal exit
-        say('BotPlayer: the game did not connect, exiting')
+        say('Brobot: the game did not connect, exiting')
         sys.exit(0)
     except Exception:
         # writing to the log can also fail (full disk), and an exception here would again open the window
@@ -276,9 +276,9 @@ def watch_game(pid):
     h = k32.OpenProcess(0x00100000, 0, pid)  # SYNCHRONIZE
 
     def gone(why):
-        say(f"BotPlayer: game (pid {pid}) ended ({why}), exiting in {GAME_GONE_GRACE_S} s")
+        say(f"Brobot: game (pid {pid}) ended ({why}), exiting in {GAME_GONE_GRACE_S} s")
         time.sleep(GAME_GONE_GRACE_S)
-        say("BotPlayer: exit after the game closed")
+        say("Brobot: exit after the game closed")
         try:
             sys.stdout.flush()
         except Exception:
@@ -288,7 +288,7 @@ def watch_game(pid):
     if not h:
         threading.Thread(target=gone, args=(f"no handle, error {ctypes.get_last_error()}",), daemon=True).start()
         return
-    say(f"BotPlayer: watching the game process pid {pid}")
+    say(f"Brobot: watching the game process pid {pid}")
 
     def wait():
         r = k32.WaitForSingleObject(h, 0xFFFFFFFF)
@@ -298,10 +298,10 @@ def watch_game(pid):
 
 
 def open_log(out):
-    """botplayer.log in the result directory (utf-8, line buffered) or None when the directory or file cannot be created."""
+    """brobot.log in the result directory (utf-8, line buffered) or None when the directory or file cannot be created."""
     try:
         os.makedirs(out, exist_ok=True)
-        return open(os.path.join(out, "botplayer.log"), "w", encoding="utf-8", buffering=1)
+        return open(os.path.join(out, "brobot.log"), "w", encoding="utf-8", buffering=1)
     except OSError:
         return None
 

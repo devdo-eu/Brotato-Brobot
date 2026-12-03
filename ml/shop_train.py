@@ -1,4 +1,4 @@
-# S3 training: docker run brotato-botplayer/train, /w = harness, /x = ml, /o = directory with shop_*.npz from shop_prep.py; env EPOCHS, W_RG, W_DAG, NTH.
+# S3 training: docker run brotato-brobot/train, /w = harness, /x = ml, /o = directory with shop_*.npz from shop_prep.py; env EPOCHS, W_RG, W_DAG, NTH.
 """S3 shop DAgger: like train.py (S1), prep3 data (shop_encode ver 3), CE weight W_RG for reroll/go labels, valp set (model states), model selection by mean of val and valp."""
 import json, os, sys, time
 import numpy as np

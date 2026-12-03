@@ -1,12 +1,12 @@
 #!/bin/bash
-# Mod zip for Godot Mod Loader: mods-unpacked/Brotato-BotPlayer/{manifest.json, mod_main.gd, bridge.gd}.
-# Usage (from the repo directory): bash mod/build_mod.sh [output file, default dist/Brotato-BotPlayer.zip]
-# The zip goes to <game directory>/mods/, BotPlayer.exe next to Brotato.exe or into the same mods/ directory.
+# Mod zip for Godot Mod Loader: mods-unpacked/Brotato-Brobot/{manifest.json, mod_main.gd, bridge.gd}.
+# Usage (from the repo directory): bash mod/build_mod.sh [output file, default dist/Brotato-Brobot.zip]
+# The zip goes to <game directory>/mods/, Brobot.exe next to Brotato.exe or into the same mods/ directory.
 set -eu
 R=$(cd "$(dirname "$0")/.." && pwd)
-OUT=${1:-$R/dist/Brotato-BotPlayer.zip}
+OUT=${1:-$R/dist/Brotato-Brobot.zip}
 T=$(mktemp -d)
-D=$T/mods-unpacked/Brotato-BotPlayer
+D=$T/mods-unpacked/Brotato-Brobot
 mkdir -p "$D" "$(dirname "$OUT")"
 # BRIDGE: the bridge.gd to pack (package_release.sh passes its copy with the package version stamp)
 cp "$R/mod/manifest.json" "$R/mod/mod_main.gd" "${BRIDGE:-$R/godot/bridge.gd}" "$D/"

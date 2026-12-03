@@ -1,4 +1,4 @@
 # Weights of the shop model S4d (--shop-policy ml --model shop_rl_v2_int8.npz), not in the repository; the RL CPU in
-# BotPlayer.exe uses the same file as shop_rl.npz (native/move_rl.txt). S4d decides the shop loop, level-ups and crates.
+# Brobot.exe uses the same file as shop_rl.npz (native/move_rl.txt). S4d decides the shop loop, level-ups and crates.
 # Format: shop_model.py .npz, weight matrices int8 with a per-row fp32 scale, biases and LayerNorm fp32; shop_encode version 4.
 npz 1742fcc6d86e1fd2e9b64e8e2c5272f7b9e7765c732f4701705b3720e9594443

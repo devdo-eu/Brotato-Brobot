@@ -1,7 +1,7 @@
-# Training image (brotato-botplayer/train): PyTorch with CUDA 12.8 for ml/train_bc.py, ml/train_rl.py and the
+# Training image (brotato-brobot/train): PyTorch with CUDA 12.8 for ml/train_bc.py, ml/train_rl.py and the
 # shop model scripts, plus gcc for the ctypes kernel ml/mlk.c.
-#   docker build -f Dockerfile.train -t brotato-botplayer/train .
-#   docker run --rm --gpus all -v "$PWD:/w" -w /w brotato-botplayer/train ml/train_bc.py --help
+#   docker build -f Dockerfile.train -t brotato-brobot/train .
+#   docker run --rm --gpus all -v "$PWD:/w" -w /w brotato-brobot/train ml/train_bc.py --help
 FROM python:3.12-slim
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates gcc libc6-dev \

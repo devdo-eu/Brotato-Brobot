@@ -1,7 +1,7 @@
-"""Icon of BotPlayer.exe (native/botplayer.ico): a simple robot head, no Brotato artwork.
+"""Icon of Brobot.exe (native/brobot.ico): a simple robot head, no Brotato artwork.
 Plain Python (zlib, struct): vector drawing with 4x supersampling for each size, a PNG of each size and an ICO
 with the PNGs inside (16, 24, 32, 48, 64, 128, 256), plus a preview on a light and a dark background.
-Usage: python3 botplayer_icon.py OUTPUT_DIR (copy botplayer.ico from that directory to native/ by hand)"""
+Usage: python3 brobot_icon.py OUTPUT_DIR (copy brobot.ico from that directory to native/ by hand)"""
 import os
 import struct
 import sys
@@ -89,7 +89,7 @@ def main():
     imgs = {}
     for n in sizes:
         imgs[n] = png(render(n), n)
-        open(os.path.join(out, f"botplayer_{n}.png"), "wb").write(imgs[n])
+        open(os.path.join(out, f"brobot_{n}.png"), "wb").write(imgs[n])
     hdr = struct.pack("<HHH", 0, 1, len(sizes))
     off = 6 + 16 * len(sizes)
     dirs, data = b"", b""
@@ -97,7 +97,7 @@ def main():
         d = imgs[n]
         dirs += struct.pack("<BBBBHHII", n % 256, n % 256, 0, 0, 1, 32, len(d), off + len(data))
         data += d
-    open(os.path.join(out, "botplayer.ico"), "wb").write(hdr + dirs + data)
+    open(os.path.join(out, "brobot.ico"), "wb").write(hdr + dirs + data)
     # preview: all sizes side by side on a light and a dark background (256 + 128 + ... in one 2x PNG)
     W = sum(sizes) + 10 * (len(sizes) + 1)
     H = 256 + 20

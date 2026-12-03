@@ -836,7 +836,7 @@ class HelperMove(SoloMoveCharge):
     # accidental fruit touches under EVO_AVOID/EVO_GEOM. A meca fruit is a movement target like a material when the game
     # lets the player eat it (no mutant_only, v >= -EVO_LOCK; the dual side unchanged) and v <= MF_HI; the target is
     # the fruit point + (0, 24), because the touch uses ItemPickupArea centred at pos + (0, -24). The mutant fruit veto
-    # stays. 0 = unchanged (BotPlayer.exe sets 1 for Helper since v1.2.9).
+    # stays. 0 = unchanged (Brobot.exe sets 1 for Helper since v1.2.9).
     MECA_FRUIT, MF_HI = 0, 2
 
     def _meca_fruit_ok(self, evo):
@@ -1350,7 +1350,7 @@ class NNMoveNumpy:
     """Movement model from a weights file (--model path .npz, mlmodel.py) computed in-process on the CPU.
 
     Input from encode.encode on the same view as the helper, choice by argmax of the logits (deterministic, seed pairs).
-    numpy is imported only here, so the other policies and BotPlayer.exe do not need it.
+    numpy is imported only here, so the other policies and Brobot.exe do not need it.
     """
 
     # DAgger (M3): with --dump-teacher the helper computes in shadow on the same view, and its choice (hdir) and
@@ -1409,11 +1409,11 @@ class NNMoveNumpy:
 
 
 class NNMove:
-    """ml movement model through the C kernel botplayer_nn (nn_move.py): BotPlayer.exe --policy ml (no numpy) and RL actors.
+    """ml movement model through the C kernel brobot_nn (nn_move.py): Brobot.exe --policy ml (no numpy) and RL actors.
 
     Without SAMPLE the same choice as NNMoveNumpy (argmax of the logits, previous direction in encode), int8 weights. --model:
     a .nn file or .npz (train_rl --export; quantized on load, needs numpy); without it the file and library bundled in
-    BotPlayer.exe (nn_move.default_weights, default_lib). argmax agrees with NNMoveNumpy fp32 about 98% of the time (int8 activations).
+    Brobot.exe (nn_move.default_weights, default_lib). argmax agrees with NNMoveNumpy fp32 about 98% of the time (int8 activations).
     SAMPLE=1 (--move-set, RL actors like NNMoveNumpy): direction from softmax(logits / TEMP) with a numpy generator seeded with
     seed and pid, and a model field {lp, v} in the step (logp of the sampled direction and the value V, both from the int8
     weights), read by ml/train_rl.py; prev_dir in encode is the sampled direction.
@@ -1422,7 +1422,7 @@ class NNMove:
     SAMPLE, TEMP = 0, 1.0
     # FAR_FROM_VIEW=1: enemy_far only from the player's view (screen frame and fog, enemies_seen); FAR_MAX > 0: limit of
     # enemy_far tokens (encode). Weights trained with these settings need the same ones in the game (the RL movement model v3
-    # weights since v1.2.13: --move-set FAR_FROM_VIEW=1 FAR_MAX=48, set by BotPlayer.exe for rl)
+    # weights since v1.2.13: --move-set FAR_FROM_VIEW=1 FAR_MAX=48, set by Brobot.exe for rl)
     FAR_FROM_VIEW, FAR_MAX = 0, 0
 
     def __init__(self, seed, model=None, **_):
@@ -1432,7 +1432,7 @@ class NNMove:
         if (self.k.F, self.k.n_cat, self.k.n_typ) != (encode.F, len(encode.CATS), encode.N_TYPES):
             raise ValueError(f"model {self.k.weights_path}: F={self.k.F}, categories {self.k.n_cat}, types {self.k.n_typ}; "
                              f"encode v{getattr(encode, 'VERSION', 1)}: F={encode.F}, {len(encode.CATS)}, {encode.N_TYPES}")
-        # ASCII only: in --replay mode BotPlayer.exe on Windows writes to a cp1252 console
+        # ASCII only: in --replay mode Brobot.exe on Windows writes to a cp1252 console
         print(f"NNMove: {self.k.weights_path} d={self.k.d} L={self.k.L} path={self.k.path} value={self.k.has_value}",
               flush=True)
         self.seed, self.rng = seed, None
@@ -1486,8 +1486,8 @@ class RLFruitHelper(HelperMove):
 
 
 class RLMove:
-    """BotPlayer.exe policy rl: NNMove movement with the RL model v2 (nn_move.rl_weights, move_rl.nn next to the exe), solo
-    shop as in the series. It plays the model with any number of players. Without the weights or botplayer_nn (OSError,
+    """Brobot.exe policy rl: NNMove movement with the RL model v2 (nn_move.rl_weights, move_rl.nn next to the exe), solo
+    shop as in the series. It plays the model with any number of players. Without the weights or brobot_nn (OSError,
     ValueError) it moves like helper for the whole run and logs it (NOTE). --move-set and the zone (set_zone) go to
     helper, as with the NNMoveNumpy shadow.
     """
@@ -1497,7 +1497,7 @@ class RLMove:
     # (-EVO_LOCK <= v <= MF_HI, no mutant_only, not the dual side), is the movement target of the shadow helper with its
     # vetoes (threats, acid, mutant fruit, edge); when the helper does not go to the fruit (veto, low HP, defence), the
     # model decides. The executed direction goes to the model's prev_dir. 0 = decisions unchanged bit for bit
-    # (BotPlayer.exe sets 1 since v1.2.9).
+    # (Brobot.exe sets 1 since v1.2.9).
     RL_FRUIT, RF_R = 0, 300.0
     # ZONE_W (v1.2.15, a separate jungle net): on set_zone(z) the model from <weights>_z<z><ext> next to the base weights
     # (e.g. move_rl_z2.nn next to move_rl.nn) when that file exists, otherwise the base weights. NNMove settings from
@@ -1510,7 +1510,7 @@ class RLMove:
         self.shadow = self.helper
         self._seed, self._base = seed, model or nn_move.rl_weights()
         self._ml_path = self._base
-        # missing or broken weights or botplayer_nn.dll (antivirus, BotPlayer.exe copied alone): helper movement for the whole run
+        # missing or broken weights or brobot_nn.dll (antivirus, Brobot.exe copied alone): helper movement for the whole run
         # instead of an exception, after which the exe exits with code 1 and the bridge restarts it without end
         try:
             self.ml = NNMove(seed, model=self._base)
@@ -3056,7 +3056,7 @@ class NNShop(HelperShop):
     from shop_encode. Upgrade and crate from the model with weights enc >= 4 (S4), with older weights from HelperShop; starting
     weapon from HelperShop. The loop always ends: reroll at most
     MAX_REROLLS per shop, lock at most ML_LOCKS, discard at most ML_DISC, after ML_STEPS decisions in the shop go.
-    numpy is imported only here (image brotato-botplayer/ml)."""
+    numpy is imported only here (image brotato-brobot/ml)."""
 
     ML_LOCKS, ML_DISC, ML_STEPS = 6, 2, 60
     # ML_MECA: S4 has no meca action (shop_prep4 drops those rows), so the RL CPU did not spend the meca parts of the
@@ -3085,7 +3085,7 @@ class NNShop(HelperShop):
     def _ban_ball_chain(self, o, inv):
         return self._ball_chain_pen(o.get("effects") or [], inv) > 0
 
-    BACKEND = "shop_model"  # module with load and forward: shop_model (numpy) or nn_shop (C kernel in botplayer_nn.dll, BotPlayer.exe)
+    BACKEND = "shop_model"  # module with load and forward: shop_model (numpy) or nn_shop (C kernel in brobot_nn.dll, Brobot.exe)
 
     def __init__(self, seed, model=None, **kw):
         super().__init__(seed, **kw)
@@ -3193,14 +3193,14 @@ class NNShop(HelperShop):
 
 
 class NNShopKernel(NNShop):
-    """NNShop through the C kernel (nn_shop, botplayer_nn.dll) without numpy; --shop-policy mlc --model weights .npz."""
+    """NNShop through the C kernel (nn_shop, brobot_nn.dll) without numpy; --shop-policy mlc --model weights .npz."""
 
     BACKEND = "nn_shop"
 
 
 class RLShop(NNShop):
-    """Shop of the RL CPU type in BotPlayer.exe: the S3 shop model through the C kernel with the weights shop_rl.npz next to
-    the exe (nn_shop.shop_weights). Without the weights or botplayer_nn.dll it uses helper_shop (HelperShop) for the whole run,
+    """Shop of the RL CPU type in Brobot.exe: the S3 shop model through the C kernel with the weights shop_rl.npz next to
+    the exe (nn_shop.shop_weights). Without the weights or brobot_nn.dll it uses helper_shop (HelperShop) for the whole run,
     with one log line and no exception; then upgrade and crate come from HelperShop too."""
 
     BACKEND = "nn_shop"

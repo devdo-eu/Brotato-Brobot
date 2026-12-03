@@ -1,7 +1,7 @@
 #!/bin/bash
 # One Brotato game in a container.
 # Usage: run.sh <output directory under runs/> [run.py arguments, e.g. --seed 3 --move-policy heur]
-# Image: docker build -f Dockerfile -t brotato-botplayer/harness . (from the repo root)
+# Image: docker build -f Dockerfile -t brotato-brobot/harness . (from the repo root)
 # BROTATO_GAME: directory with Brotato.pck from your own copy of the game; BROTATO_GODOT: directory with Godot_v3.7-dev1_linux_server.64;
 # BROTATO_SAVE (optional): directory with your save_v3_*.json (e.g. %APPDATA%\Brotato\<id>). Games play only what that
 # save has unlocked; without it the game starts from a fresh profile (danger 0, base zone, default characters).
@@ -20,4 +20,4 @@ NET=(--network none)
 MSYS_NO_PATHCONV=1 docker run --rm "${NET[@]}" --name "bro_${NAME//\//_}" \
   -e HARNESS_COMMIT="$COMMIT" \
   -v "$GAME:/game:ro" -v "$GODOT:/godot:ro" "${SAVE[@]}" -v "$OUT:/out" \
-  brotato-botplayer/harness --out /out "$@"
+  brotato-brobot/harness --out /out "$@"

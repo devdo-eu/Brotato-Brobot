@@ -1,5 +1,5 @@
-# Image that builds BotPlayer.exe: Wine + Windows Python 3.12.3 (the same version as python3 in brotato-botplayer/harness)
-# + PyInstaller. Build: native/build_botplayer.sh.
+# Image that builds Brobot.exe: Wine + Windows Python 3.12.3 (the same version as python3 in brotato-brobot/harness)
+# + PyInstaller. Build: native/build_brobot.sh.
 FROM ubuntu:24.04
 RUN dpkg --add-architecture i386 && apt-get update \
  && apt-get install -y --no-install-recommends wine wine64 wine32:i386 xvfb xauth curl ca-certificates \

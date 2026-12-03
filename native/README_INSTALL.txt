@@ -1,18 +1,20 @@
-Brotato-BotPlayer: CPU teammates for Brotato co-op (Windows; Linux and Steam Deck experimental)
+Brotato-Brobot: CPU teammates for Brotato co-op (Windows; Linux and Steam Deck experimental)
+Until v1.2.15 this project was called Brotato-BotPlayer (BotPlayer.exe). After an update from that version unpack
+this package into a new folder; the old folder can be deleted.
 
 You need your own copy of Brotato, version 1.2.x (tested with 1.2.0.1 and 1.2.0.5). The bridge does not load in older versions
 such as 1.1.13.2; on Steam update the game and leave any beta (Properties > Betas: None). This package contains no
 game files.
 
 Contents
-  BotPlayer.exe                 the CPU player process (one per CPU, started by the game)
-  move_rl.nn                  movement weights of the RL CPU (must stay next to BotPlayer.exe)
-  move_rl_z2.nn               movement weights of the RL CPU in the jungle, zone 2 (next to BotPlayer.exe)
-  shop_rl.npz                   shop weights of the RL CPU (must stay next to BotPlayer.exe)
-  Start Brotato BotPlayer.bat   double-click to start (runs start_botplayer.ps1)
-  start_botplayer.ps1           the launcher
+  Brobot.exe                    the CPU player process (one per CPU, started by the game)
+  move_rl.nn                    movement weights of the RL CPU (must stay next to Brobot.exe)
+  move_rl_z2.nn                 movement weights of the RL CPU in the jungle, zone 2 (next to Brobot.exe)
+  shop_rl.npz                   shop weights of the RL CPU (must stay next to Brobot.exe)
+  Start Brotato Brobot.bat      double-click to start (runs start_brobot.ps1)
+  start_brobot.ps1              the launcher
   godot\bridge.gd               the bridge (loaded by the game started from the launcher)
-  mod\Brotato-BotPlayer.zip     the same bridge as a Godot Mod Loader mod (see "Mod" below)
+  mod\Brotato-Brobot.zip        the same bridge as a Godot Mod Loader mod (see "Mod" below)
   VERSION                       the package version (for the update check of the launcher)
   MANIFEST.sha256               sha256 of every file; the launcher checks them before the start and asks you to unpack
                                 the package again when files of two versions are mixed (e.g. an interrupted unpack
@@ -20,30 +22,30 @@ Contents
   LICENSE                       MIT
 
 Install
-  1. Unpack this archive into a folder of your choice, for example C:\Games\BrotatoBotPlayer.
-  2. Double-click "Start Brotato BotPlayer.bat" in that folder. Windows may ask once before it runs a file from the
+  1. Unpack this archive into a folder of your choice, for example C:\Games\BrotatoBrobot.
+  2. Double-click "Start Brotato Brobot.bat" in that folder. Windows may ask once before it runs a file from the
      internet. After a start error the window stays open with the message.
      Steam version: you must own the game. Steam recommended (uses your Steam profile and its saves); the mod also
      starts without Steam, with a separate save profile. The launcher finds Brotato in your Steam libraries.
      Advanced: the launcher itself, with options (also after the .bat name in a command prompt):
-       powershell -ExecutionPolicy Bypass -File start_botplayer.ps1 [-Port 47770] [-NoUpdateCheck] [-Log]
+       powershell -ExecutionPolicy Bypass -File start_brobot.ps1 [-Port 47770] [-NoUpdateCheck] [-Log]
      For a copy from another store:
-       powershell -ExecutionPolicy Bypass -File start_botplayer.ps1 -GameDir "<directory with Brotato.exe and Brotato.pck>" -NoSteam
+       powershell -ExecutionPolicy Bypass -File start_brobot.ps1 -GameDir "<directory with Brotato.exe and Brotato.pck>" -NoSteam
   3. On the co-op character selection screen add a CPU with the "+ CPU Helper" or "+ CPU RL" button, or with F9 or
      View on a gamepad (these add Helper; start the launcher with -CpuPolicy rl to make them add RL). R3 or
      Shift+F9 add the other variant (since v1.2.12).
      L3 removes the last added CPU. A team has at most 4 players.
 
 Linux and Steam Deck (experimental; the -linux.tar.gz package)
-  The Linux package has BotPlayer and start_botplayer.sh in place of BotPlayer.exe and the Windows launcher; the
+  The Linux package has Brobot and start_brobot.sh in place of Brobot.exe and the Windows launcher; the
   rest is the same. It needs the native Linux version of Brotato (in Steam: Properties > Compatibility, the forced
   compatibility tool switched off). On the Steam Deck use Desktop Mode, unpack the package, open a terminal in its
-  folder and run ./start_botplayer.sh. Options: --game-dir DIR, --no-steam, --port N, --cpu-policy rl, --log
-  (logs in ~/BrotatoBotPlayer/runs), --no-update-check. Not yet tested on a real Steam Deck.
+  folder and run ./start_brobot.sh. Options: --game-dir DIR, --no-steam, --port N, --cpu-policy rl, --log
+  (logs in ~/BrotatoBrobot/runs), --no-update-check. Not yet tested on a real Steam Deck.
 
 Update check
   Before the start the launcher asks GitHub once for the latest release (api.github.com, User-Agent
-  Brotato-BotPlayer-update-check, no other data, at most about 3 s). If it is newer than VERSION, a dialog shows the
+  Brotato-Brobot-update-check, no other data, at most about 3 s). If it is newer than VERSION, a dialog shows the
   release page; nothing is downloaded. Without an answer the game starts as usual. -NoUpdateCheck turns it off.
 
 CPU types
@@ -86,14 +88,16 @@ directory. The game plays on your normal profile: nothing is unlocked, save file
 CPU teammates count toward your progress.
 
 Logs
-  BotPlayer.exe writes no files by default. For a bug report start the launcher with -Log; each CPU then writes its log
-  to %LOCALAPPDATA%\BrotatoBotPlayer\runs (the oldest directories beyond 100 are removed,
-  except those younger than 24 hours). BotPlayer.exe is a PyInstaller
+  Brobot.exe writes no files by default. For a bug report start the launcher with -Log; each CPU then writes its log
+  to %LOCALAPPDATA%\BrotatoBrobot\runs (the oldest directories beyond 100 are removed,
+  except those younger than 24 hours). Brobot.exe is a PyInstaller
   onefile program: while it runs, Windows holds its unpacked copy in %TEMP%\_MEI*, and it is removed when the CPU
   process exits.
 
 Mod
-  mod\Brotato-BotPlayer.zip goes to <game directory>\mods\ for games started through Godot Mod Loader; BotPlayer.exe,
+  mod\Brotato-Brobot.zip goes to <game directory>\mods\ for games started through Godot Mod Loader; Brobot.exe,
   move_rl.nn, move_rl_z2.nn and shop_rl.npz go next to Brotato.exe. The launcher above does not need it.
+  The mod id changed in v1.2.16 to Brotato-Brobot: remove an older mods\Brotato-BotPlayer.zip, or the game loads
+  both bridges.
 
-Source, results and issues: https://github.com/devdo-eu/Brotato-BotPlayer
+Source, results and issues: https://github.com/devdo-eu/Brotato-Brobot

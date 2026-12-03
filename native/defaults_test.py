@@ -1,4 +1,4 @@
-"""BotPlayer.exe agreement with the reference series: run.py arguments from botplayer_main.DEFAULTS (after --policy) against the series
+"""Brobot.exe agreement with the reference series: run.py arguments from brobot_main.DEFAULTS (after --policy) against the series
 arguments in the container (a 2-player test series and a 4-player test series on eb6a391). run.py fields that change the decisions of the
 movement or shop policy must be equal; harness and bridge fields (the native game takes them from the menu and the game) are in the
 HARNESS list. A series --move-set entry matches when the native policy already has that value by default.
@@ -11,7 +11,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "harness"))
-import botplayer_main  # noqa: E402
+import brobot_main  # noqa: E402
 import policies  # noqa: E402
 import run  # noqa: E402
 
@@ -58,8 +58,8 @@ def move_set_diffs(ns, policy):
 
 
 def check(menu):
-    policy = botplayer_main.POLICIES[menu]
-    nat = parse(botplayer_main.DEFAULTS + ["--move-policy", policy])
+    policy = brobot_main.POLICIES[menu]
+    nat = parse(brobot_main.DEFAULTS + ["--move-policy", policy])
     ser = parse(SERIES + ["--move-policy", policy])
     diffs = [(k, getattr(ser, k), getattr(nat, k)) for k in sorted(vars(ser))
              if k not in HARNESS and getattr(ser, k) != getattr(nat, k)]

@@ -1,4 +1,4 @@
-"""S3 shop model through the C kernel (native/nn/nn_shop.c in botplayer_nn.dll) without numpy: for BotPlayer.exe, the RL CPU type.
+"""S3 shop model through the C kernel (native/nn/nn_shop.c in brobot_nn.dll) without numpy: for Brobot.exe, the RL CPU type.
 Same interface as shop_model.py: load(path) -> W, forward(W, cat, ids, X, tm) -> (16 logits, None).
 
 The weights are the same .npz file as for shop_model.load (fp32, or int8 with a scale per output row), read with zipfile
@@ -30,7 +30,7 @@ def order(L):
 
 
 def shop_weights():
-    """Shop weights of the RL CPU: shop_rl.npz next to BotPlayer.exe (outside the exe next to this module);
+    """Shop weights of the RL CPU: shop_rl.npz next to Brobot.exe (outside the exe next to this module);
     MLSHOP_RL_WEIGHTS takes precedence. The file can be replaced without rebuilding the exe."""
     if os.environ.get("MLSHOP_RL_WEIGHTS"):
         return os.environ["MLSHOP_RL_WEIGHTS"]
