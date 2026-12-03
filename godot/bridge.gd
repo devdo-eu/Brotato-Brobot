@@ -48,7 +48,7 @@ var quit_frame := 0
 # selection screen in co-op every free slot gets the buttons "+ CPU helper", a CPU slot gets a "Remove" button (mouse
 # and player 0's focus emulator, i.e. pad and keyboard like the rest of the menu; F9 adds a helper). Each CPU plays on its own
 # virtual device from CPU_DEVS (outside pads 0–7 and debug devices 8–11, so humans can join freely), with its
-# own BotPlayer.exe --policy <variant> on port --bridge-port + (device − 12). The CPU character is Well Rounded, the weapon is
+# own Brobot.exe --policy <variant> on port --bridge-port + (device − 12). The CPU character is Well Rounded, the weapon is
 # chosen by the policy ("start" message), the rest (difficulty, zone) by the human in the menu. The state of each CPU (BOT_VARS) lives
 # in bots and is loaded into the script fields for the duration of its step (_bot_load / _bot_store), so the rest of the bridge works on
 # a single player B as before. Without the flag B = 0 and the bridge works as before.
@@ -86,7 +86,7 @@ var shop_fail := 0
 # (in co-op one bridge serves several CPU players)
 var meca_pending := {}
 const SHOP_FAIL_MAX := 3
-# BotPlayer.exe after "end": [pid, kill time] (_cpu_proc_release)
+# Brobot.exe after "end": [pid, kill time] (_cpu_proc_release)
 var cpu_proc_reap := []
 # --bridge-cpu-test-abort: wave 2 frames in main and a marker of the abort having been performed
 var test_main_frames := 0
@@ -130,7 +130,7 @@ var test_lost_ms := 0
 var test_kill_resumed := false
 var meta_sent := false
 var ask_us := []
-# BotPlayer.exe next to the game (--bridge-BotPlayer=path, "none" to not launch): the bridge launches it when a CPU joins, connects
+# Brobot.exe next to the game (--bridge-Brobot=path, "none" to not launch): the bridge launches it when a CPU joins, connects
 # to it without blocking the menu and closes it after the game ends (with a margin for writing the result) and when the game exits.
 const CPU_PROC_WAIT_MS := 60000  # first onefile start on the host 26.9 s (Defender, unpacking), later ones about 1.2 s
 var cpu_proc_pid := 0
@@ -139,25 +139,25 @@ var cpu_proc_kill_at := 0
 var cpu_connecting := false
 var cpu_retry_at := 0
 var holes_n := 0  # number of Jungle holes in the last state (logged on change)
-var run_starts := 0  # failed BotPlayer.exe starts in a row during a run (after losing the harness)
+var run_starts := 0  # failed Brobot.exe starts in a row during a run (after losing the harness)
 # Native game (report from the v1.2.1 zip: another program listened on a CPU port, the bridge connected to it and
-# waited for a reply without a limit, the game stood still): a CPU connects only to its own BotPlayer.exe, started on a port
+# waited for a reply without a limit, the game stood still): a CPU connects only to its own Brobot.exe, started on a port
 # checked with TCP_Server, and the connection becomes tcp only after a handshake (hello with a nonce, a reply with app,
-# nonce and the token given to BotPlayer.exe in --hello-token) on a separate bot socket (hs); replies are read with the
+# nonce and the token given to Brobot.exe in --hello-token) on a separate bot socket (hs); replies are read with the
 # RECV_MS limit. The handshake state lives only in the bot dictionary (bots[cur]), without _bot_load/_bot_store.
 # join window after a CPU that completed all picks: end time of the window (ms) or 0
 const CPU_JOIN_GRACE_MS := 3000
 var join_grace_until := 0
 var test_retries := 0  # --bridge-cpu-test-retry: how many wave replay windows the stand-in humans closed with Retry
-# Containers and series (--bridge-BotPlayer=none or without --bridge-cpu) are unchanged.
+# Containers and series (--bridge-Brobot=none or without --bridge-cpu) are unchanged.
 var cpu_native := false
 const HELLO_MS := 3000  # reply to hello after connecting
-const RECV_MS := 10000  # BotPlayer reply to a game message; longer: connection lost, the CPU stands, a new BotPlayer.exe
+const RECV_MS := 10000  # Brobot reply to a game message; longer: connection lost, the CPU stands, a new Brobot.exe
 const CPU_TRIES := 4  # starts on the next ports in one attempt (wrong reply, exe ended before connecting)
 # Start retries in a run without a limit: the first CPU_RUN_STARTS attempts every 1 s, then every CPU_RETRY_SLOW_MS.
 const CPU_RUN_STARTS := 3
 const CPU_RETRY_SLOW_MS := 5000
-# A CPU without BotPlayer for longer than CPU_AUTO_MS in the shop or on the upgrade screen confirms by itself (Go, first upgrade, crate
+# A CPU without Brobot for longer than CPU_AUTO_MS in the shop or on the upgrade screen confirms by itself (Go, first upgrade, crate
 # taken), so the game does not wait for it; reconnecting under Wine takes 2–2.6 s
 const CPU_AUTO_MS := 5000
 var test_fail_left := -1  # --bridge-cpu-test-cpu_fail=N: N starts after the loss in the robustness test end with an error
@@ -455,7 +455,7 @@ func _prof_flush(w: int) -> void:
 
 # --bridge-cpu-test-cpu_kill=wave|shop|upgrade (robustness test, release_smoke.sh option kill=...): the first CPU once per
 # process prints a marker at 10 s of wave 1, in the shop after wave 1 or on the first upgrade screen, and the smoke test then kills
-# its BotPlayer.exe. In the shop and upgrade the CPU holds the query for 2 s so that it hits an already dead process.
+# its Brobot.exe. In the shop and upgrade the CPU holds the query for 2 s so that it hits an already dead process.
 func _test_h2kill(at: String) -> bool:
 	if not cpu_test or cur != 0 or _arg("cpu-test-cpu_kill", "") != at or not _cpu_active():
 		return false
@@ -485,7 +485,7 @@ func _ask(msg: Dictionary) -> Dictionary:
 
 
 # --bridge-async-q=1 (ASYNC_Q, co-op): the movement state is sent in the decision-step frame, the reply is received in this bot's next physics
-# frame, so waiting for the harness does not fall into the sending frame (BotPlayer computes in the rest of the frame time); the direction
+# frame, so waiting for the harness does not fall into the sending frame (Brobot computes in the rest of the frame time); the direction
 # takes effect 1 frame later. Without the flag the query blocks as before. The pending state lives in the bot dictionary (q_pending,
 # q_us), with no new bridge fields: merely adding fields changes the memory layout and the course of the det game (cf 9.11 divergence at frame 2059).
 func _q_pending() -> bool:
@@ -525,7 +525,7 @@ func _recv(msg: Dictionary) -> Dictionary:
 		printerr("BRIDGE harness gone")
 		if coop:
 			# the game goes on, the CPU player stands still
-			_cpu_lost("Harness BotPlayer disconnected: the CPU player stands still.")
+			_cpu_lost("Harness Brobot disconnected: the CPU player stands still.")
 			return {}
 		get_tree().quit(4)
 		return {}
@@ -687,7 +687,7 @@ func _ensure_actions(d: int) -> void:
 
 # CPU state: text for the log; user_pl/user_en (non-empty only on error) is the on-screen message for the player in the game's language
 # (_tr at display time), without ports and paths. The message is removed only by a successful connection (_cpu_note_clear); the next
-# start attempt ("starting BotPlayer...") leaves it.
+# start attempt ("starting Brobot...") leaves it.
 func _cpu_say(text: String, user_pl := "", user_en := "") -> void:
 	cpu_msg = user_en
 	var t := text if dev < 0 else "CPU %s: %s" % [variant, text]
@@ -701,7 +701,7 @@ func _cpu_say(text: String, user_pl := "", user_en := "") -> void:
 		print("BRIDGE cpu note dev=", dev, " ", _tr(cpu_notes[dev]["pl"], cpu_notes[dev]["en"]))
 
 
-# Failed BotPlayer.exe start during a run: the bridge retries by itself (no limit), and the shop and upgrade are confirmed by the CPU itself after
+# Failed Brobot.exe start during a run: the bridge retries by itself (no limit), and the shop and upgrade are confirmed by the CPU itself after
 # CPU_AUTO_MS, so the message does not tell the player to add the CPU again.
 func _cpu_say_retry(text: String) -> void:
 	_cpu_say(text + ", retrying start", "nie wystartował, ponawiam; sklep i awans wybiera sam",
@@ -730,7 +730,7 @@ func _cpu_notes_text() -> String:
 	return PoolStringArray(lines).join("\n")
 
 
-# The harness vanished during the game: the CPU stands still, and after 1 s the bridge connects it to a new BotPlayer.exe; the run is counted from scratch (meta at the
+# The harness vanished during the game: the CPU stands still, and after 1 s the bridge connects it to a new Brobot.exe; the run is counted from scratch (meta at the
 # start of the next wave in _in_main, waves from zero).
 func _cpu_lost(text: String) -> void:
 	_q_set(false)
@@ -753,7 +753,7 @@ func _cpu_lost(text: String) -> void:
 	waves = []
 	frame = 0
 	wave_stats = {}
-	# first attempt of the new BotPlayer.exe immediately (resume 3.4–3.8 s under Wine with a 1 s wait, test limit 3 s)
+	# first attempt of the new Brobot.exe immediately (resume 3.4–3.8 s under Wine with a 1 s wait, test limit 3 s)
 	cpu_retry_at = OS.get_ticks_msec()
 
 
@@ -805,7 +805,7 @@ func _cpu_slot_ui(cs) -> void:
 			var b: Dictionary = bots[k]
 			var st := "connecting"
 			if not b["cpu_connecting"]:
-				st = "ready" if b["tcp"].get_status() == StreamPeerTCP.STATUS_CONNECTED else "no BotPlayer"
+				st = "ready" if b["tcp"].get_status() == StreamPeerTCP.STATUS_CONNECTED else "no Brobot"
 			pb.get_node("Info").text = "CPU %s (%s)" % [b["variant"], st] if _arg("cpu-variants", "0") == "1" else "CPU %d %s" % [_cpu_no(k) + 1, _cpu_label(b["variant"])]
 			pb.get_node("Info").add_color_override("font_color", _cpu_color(k))
 	# player 0's focus on a CPU button that has just disappeared (slot taken or freed): onto a player 0 character grid element
@@ -814,7 +814,7 @@ func _cpu_slot_ui(cs) -> void:
 	if fe == null or fe.focused_control == null or not is_instance_valid(fe.focused_control):
 		return
 	var fc = fe.focused_control
-	if fc.get_parent() == null or fc.get_parent().name != "BotPlayerCpu" or fc.is_visible_in_tree():
+	if fc.get_parent() == null or fc.get_parent().name != "BrobotCpu" or fc.is_visible_in_tree():
 		return
 	var target = null
 	var c0 = cs._player_characters[0] if "_player_characters" in cs and not cs._player_characters.empty() else null
@@ -829,11 +829,11 @@ func _cpu_slot_ui(cs) -> void:
 
 
 func _cpu_box(cs, panel, i: int, join: bool):
-	var box = panel.get_node_or_null("BotPlayerCpu")
+	var box = panel.get_node_or_null("BrobotCpu")
 	if box != null:
 		return box
 	box = VBoxContainer.new()
-	box.name = "BotPlayerCpu"
+	box.name = "BrobotCpu"
 	box.alignment = BoxContainer.ALIGN_END
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.add_child(box)
@@ -978,10 +978,10 @@ func _cpu_slots_path() -> String:
 		return p
 	var la := OS.get_environment("LOCALAPPDATA")
 	if la == "":
-		la = OS.get_environment("HOME")  # Linux: ~/BrotatoBotPlayer/cpu_slots.json
+		la = OS.get_environment("HOME")  # Linux: ~/BrotatoBrobot/cpu_slots.json
 	if la == "":
 		return ""
-	return la.replace("\\", "/").plus_file("BrotatoBotPlayer").plus_file("cpu_slots.json")
+	return la.replace("\\", "/").plus_file("BrotatoBrobot").plus_file("cpu_slots.json")
 
 
 func _cpu_run_chars() -> Array:
@@ -1015,6 +1015,12 @@ func _cpu_slots_save() -> void:
 func _cpu_slots_load() -> Dictionary:
 	var p := _cpu_slots_path()
 	var f := File.new()
+	# v1.2.16 renamed the project from Brotato-BotPlayer: a run saved by v1.2.15 or older has its CPU slot map in the old
+	# BrotatoBotPlayer folder; it is read from there when the new folder has none (saves always go to BrotatoBrobot)
+	if p != "" and not f.file_exists(p) and _arg("cpu-slots", "") == "":
+		var old := p.get_base_dir().get_base_dir().plus_file("BrotatoBotPlayer").plus_file("cpu_slots.json")
+		if f.file_exists(old):
+			p = old
 	if p == "" or not f.file_exists(p) or f.open(p, File.READ) != OK:
 		return {}
 	var r := JSON.parse(f.get_as_text())
@@ -1046,7 +1052,7 @@ func _cpu_resume_screen(cs) -> void:
 		_cpu_resume_join(str(v), "map")
 
 
-# A CPU joins the slot the resume screen waits for: the player with weapons and items from the save, BotPlayer at once
+# A CPU joins the slot the resume screen waits for: the player with weapons and items from the save, Brobot at once
 # (meta before the first shop, _in_shop); the resume screen moves to the next slot after connected_players_updated.
 func _cpu_resume_join(v: String, why: String) -> void:
 	if not v in CPU_VARIANTS:
@@ -1072,7 +1078,7 @@ func _cpu_resume_join(v: String, why: String) -> void:
 	var ok := _cpu_connect_start()
 	_bot_store()
 	if not ok:
-		print("BRIDGE cpu resume: BotPlayer did not start, the CPU stands until the next attempt in the shop")
+		print("BRIDGE cpu resume: Brobot did not start, the CPU stands until the next attempt in the shop")
 
 
 # --bridge-cpu-test on the resume screen: the human (keyboard) joins in frame 5, CPUs from the map by themselves; without
@@ -1137,7 +1143,7 @@ func _input(event: InputEvent) -> void:
 
 
 # Joining a CPU with variant v: a player on a free device from CPU_DEVS right away (slot taken, character chosen), then the
-# harness: already listening (Docker) or BotPlayer.exe and connecting in the background (_cpu_poll_connect).
+# harness: already listening (Docker) or Brobot.exe and connecting in the background (_cpu_poll_connect).
 func _cpu_join(v: String) -> void:
 	if not _in_char_selection():
 		return
@@ -1195,7 +1201,7 @@ func _cpu_select_char(cs, i: int) -> void:
 	cs._set_selected_element(i)
 
 
-# Removing CPU no. k: harness and BotPlayer.exe closed, the player leaves CoopService. During a run (exit to the main
+# Removing CPU no. k: harness and Brobot.exe closed, the player leaves CoopService. During a run (exit to the main
 # menu from pause) the harness first gets the end of the interrupted run (_finish with aborted), and the exe is closed after 5 s.
 # At character selection the game shifts player indices after _remove_player, and the selection arrays (_has_player_selected,
 # _player_characters in base_selection.gd and character_selection.gd clears only at 0 players): a player behind the CPU would get
@@ -1237,9 +1243,9 @@ func _cpu_remove(k: int) -> void:
 		seen_devs.append(p[0])
 
 
-# Connection to the current CPU's harness: immediately if it is already listening (Docker, test in a container), otherwise BotPlayer.exe
+# Connection to the current CPU's harness: immediately if it is already listening (Docker, test in a container), otherwise Brobot.exe
 # --policy <variant> --port <port> and connecting in _cpu_poll_connect. Also after a run, when the CPU stays in the team.
-# false: no harness and no BotPlayer.exe.
+# false: no harness and no Brobot.exe.
 func _cpu_connect_start() -> bool:
 	if cpu_connecting:
 		return true
@@ -1253,7 +1259,7 @@ func _cpu_connect_start() -> bool:
 		return true
 	var exe := _cpu_exe_path()
 	if cpu_test and test_lost_ms > 0 and test_fail_left > 0 and cur == 0:
-		# robustness test: a start after the loss ends as if the BotPlayer.exe file were missing
+		# robustness test: a start after the loss ends as if the Brobot.exe file were missing
 		test_fail_left -= 1
 		printerr("BRIDGE cpu test cpu_fail start failed dev=", dev, " left=", test_fail_left)
 		exe = ""
@@ -1267,19 +1273,19 @@ func _cpu_connect_start() -> bool:
 	if _arg("cpu-log", "0") == "1":
 		cpu_args.append("--log")
 	cpu_proc_pid = OS.execute(exe, PoolStringArray(cpu_args), false)
-	print("BRIDGE BotPlayer pid=", cpu_proc_pid, " dev=", dev, " policy=", variant, " port=", port)
+	print("BRIDGE Brobot pid=", cpu_proc_pid, " dev=", dev, " policy=", variant, " port=", port)
 	cpu_proc_t0 = OS.get_ticks_msec()
 	cpu_retry_at = 0
 	cpu_connecting = true
-	_cpu_say("uruchamiam BotPlayer...")
+	_cpu_say("starting Brobot...")
 	return true
 
 
-# CPU player process next to the game: BotPlayer.exe on Windows, BotPlayer (no extension) on Linux and Steam Deck
+# CPU player process next to the game: Brobot.exe on Windows, Brobot (no extension) on Linux and Steam Deck
 # (OS.get_name() "X11"; experimental). An archive or a Workshop copy may drop the executable bit, so on Linux the bridge
 # sets it (chmod u+x) once before the first start.
-const CPU_EXE_WIN := "BotPlayer.exe"
-const CPU_EXE_LINUX := "BotPlayer"
+const CPU_EXE_WIN := "Brobot.exe"
+const CPU_EXE_LINUX := "Brobot"
 var cpu_exe_chmod := false
 
 
@@ -1323,9 +1329,9 @@ func _apply_danger() -> void:
 		effect.apply(0)
 
 
-# Closing a CPU's BotPlayer.exe (removal, no reply, game exit). BotPlayer.exe is a PyInstaller onefile: OS.kill on
+# Closing a CPU's Brobot.exe (removal, no reply, game exit). Brobot.exe is a PyInstaller onefile: OS.kill on
 # the launcher process skips cleanup of the unpacked _MEI directory in %TEMP%, and the child process ends only on its own.
-# So first the connection is dropped (BotPlayer ends by itself: bridge_closed, and without a connection after accept_s), and OS.kill
+# So first the connection is dropped (Brobot ends by itself: bridge_closed, and without a connection after accept_s), and OS.kill
 # only after CPU_PROC_GRACE_MS and only for a process that is still running (OS.is_process_running), no kill on a pid that the
 # system may have already given to another process.
 const CPU_PROC_GRACE_MS := 3000
@@ -1337,7 +1343,7 @@ func _cpu_proc_kill() -> void:
 	var was: bool = tcp.get_status() == StreamPeerTCP.STATUS_CONNECTED
 	tcp.disconnect_from_host()
 	if cpu_proc_pid > 0:
-		# an unconnected BotPlayer waits in accept for up to 60 s: a short connect and disconnect ends it at once (bridge_closed,
+		# an unconnected Brobot waits in accept for up to 60 s: a short connect and disconnect ends it at once (bridge_closed,
 		# c7); attempts every 250 ms, because the exe may still be unpacking (not listening yet)
 		_cpu_proc_reap_add(cpu_proc_pid, CPU_PROC_GRACE_MS, was, 0)
 	cpu_proc_pid = 0
@@ -1345,13 +1351,13 @@ func _cpu_proc_kill() -> void:
 
 
 # cpu_proc_reap list entry: [pid, kill deadline, port, connection succeeded, connection attempt deadline, StreamPeerTCP or null].
-# done: BotPlayer already knows about the drop (there was a connection), no attempts; poke_ms: time until the first connection attempt.
+# done: Brobot already knows about the drop (there was a connection), no attempts; poke_ms: time until the first connection attempt.
 func _cpu_proc_reap_add(pid: int, kill_ms: int, done: bool, poke_ms: int) -> void:
 	var now := OS.get_ticks_msec()
 	cpu_proc_reap.append([pid, now + kill_ms, port, done, now + poke_ms, null])
 
 
-# After "end" BotPlayer.exe writes the summary and exits by itself; the bridge kills it after 5 s in case it hangs (cpu_proc_reap list,
+# After "end" Brobot.exe writes the summary and exits by itself; the bridge kills it after 5 s in case it hangs (cpu_proc_reap list,
 # independent of the CPU, because the CPU may already be gone or may have started a new exe).
 func _cpu_proc_release() -> void:
 	if cpu_proc_pid > 0:
@@ -1361,8 +1367,8 @@ func _cpu_proc_release() -> void:
 
 
 # Every frame: processes that finished by themselves drop out of the list. An entry without a successful connection connects from the attempt deadline
-# to the BotPlayer port without blocking (up to 300 ms per attempt, then the next after 250 ms); a successful connect and disconnect ends
-# BotPlayer, which then gets CPU_PROC_GRACE_MS to exit and clean up _MEI. OS.kill after the deadline, when no attempt
+# to the Brobot port without blocking (up to 300 ms per attempt, then the next after 250 ms); a successful connect and disconnect ends
+# Brobot, which then gets CPU_PROC_GRACE_MS to exit and clean up _MEI. OS.kill after the deadline, when no attempt
 # is in progress; with all, OS.kill immediately.
 func _cpu_proc_reap_due(all: bool) -> void:
 	var keep := []
@@ -1373,20 +1379,20 @@ func _cpu_proc_reap_due(all: bool) -> void:
 			r[5].disconnect_from_host()
 			r[5] = null
 		if gone:
-			print("BRIDGE BotPlayer exited pid=", r[0])
+			print("BRIDGE Brobot exited pid=", r[0])
 		elif all:
-			print("BRIDGE BotPlayer kill pid=", r[0], " poked=", r[3], " ", OS.kill(r[0]))
+			print("BRIDGE Brobot kill pid=", r[0], " poked=", r[3], " ", OS.kill(r[0]))
 		else:
 			if not r[3]:
 				if r[5] != null:
 					var st: int = r[5].get_status()
 					if st == StreamPeerTCP.STATUS_CONNECTED:
-						# BotPlayer accepted the connection: after the disconnect it ends by itself and cleans up _MEI; time for that before the kill
+						# Brobot accepted the connection: after the disconnect it ends by itself and cleans up _MEI; time for that before the kill
 						r[5].disconnect_from_host()
 						r[5] = null
 						r[3] = true
 						r[1] = int(max(r[1], now + CPU_PROC_GRACE_MS))
-						print("BRIDGE BotPlayer poke port=", r[2], " connected pid=", r[0])
+						print("BRIDGE Brobot poke port=", r[2], " connected pid=", r[0])
 					elif st != StreamPeerTCP.STATUS_CONNECTING or now >= r[4]:
 						r[5].disconnect_from_host()
 						r[5] = null
@@ -1399,7 +1405,7 @@ func _cpu_proc_reap_due(all: bool) -> void:
 					else:
 						r[4] = now + 250
 			if r[5] == null and now >= r[1]:
-				print("BRIDGE BotPlayer kill pid=", r[0], " poked=", r[3], " ", OS.kill(r[0]))
+				print("BRIDGE Brobot kill pid=", r[0], " poked=", r[3], " ", OS.kill(r[0]))
 			else:
 				keep.append(r)
 	cpu_proc_reap = keep
@@ -1410,7 +1416,7 @@ func _in_run() -> bool:
 	return phase in ["wave", "wave_end", "upgrades", "shop", "leaving_shop"]
 
 
-# Every frame while connecting to a launched BotPlayer.exe: an attempt every 250 ms up to CPU_PROC_WAIT_MS. false: the limit passed at
+# Every frame while connecting to a launched Brobot.exe: an attempt every 250 ms up to CPU_PROC_WAIT_MS. false: the limit passed at
 # character selection (CPU to be removed); further in the menu the CPU stays and stands still.
 func _cpu_poll_connect() -> bool:
 	if cpu_native:
@@ -1419,7 +1425,7 @@ func _cpu_poll_connect() -> bool:
 	if st == StreamPeerTCP.STATUS_CONNECTED:
 		cpu_connecting = false
 		tcp.set_no_delay(true)
-		print("BRIDGE connected BotPlayer dev=", dev, " after ms=", OS.get_ticks_msec() - cpu_proc_t0)
+		print("BRIDGE connected Brobot dev=", dev, " after ms=", OS.get_ticks_msec() - cpu_proc_t0)
 		if cpu_test and test_lost_ms > 0:
 			printerr("BRIDGE cpu test cpu_kill reconnected dev=", dev, " ms=", OS.get_ticks_msec() - test_lost_ms)
 		_cpu_say("connected (port %d)" % port)
@@ -1430,7 +1436,7 @@ func _cpu_poll_connect() -> bool:
 		tcp.disconnect_from_host()
 		_cpu_proc_kill()
 		if _in_char_selection() or B < 0:
-			_cpu_say("%s is not responding on 127.0.0.1:%d (log in the BrotatoBotPlayer/runs folder)" % [_cpu_exe(), port],
+			_cpu_say("%s is not responding on 127.0.0.1:%d (log in the BrotatoBrobot/runs folder)" % [_cpu_exe(), port],
 				"nie wystartował w %d s, spróbuj dodać go jeszcze raz" % (CPU_PROC_WAIT_MS / 1000),
 				"did not start within %d s, try adding it again" % (CPU_PROC_WAIT_MS / 1000))
 		else:
@@ -1445,7 +1451,7 @@ func _cpu_poll_connect() -> bool:
 
 
 # Game exit: CPUs in the middle of a run send the end of an interrupted run, the bridge waits 1.5 s for the summary to be written, then drops
-# the connections and waits up to CPU_PROC_GRACE_MS for BotPlayer.exe to end by itself, and OS.kill closes the rest.
+# the connections and waits up to CPU_PROC_GRACE_MS for Brobot.exe to end by itself, and OS.kill closes the rest.
 func _notification(what: int) -> void:
 	if coop and (what == NOTIFICATION_WM_QUIT_REQUEST or what == NOTIFICATION_PREDELETE):
 		_bot_store()
@@ -1561,7 +1567,7 @@ func _cpu_menu() -> void:
 		if cpu_test:
 			_test_coop_resume(cs)
 	if fn.ends_with("title_screen.tscn"):
-		# exit to the main menu (CoopService.clear): CPUs leave together with the humans, BotPlayer.exe closed
+		# exit to the main menu (CoopService.clear): CPUs leave together with the humans, Brobot.exe closed
 		while not bots.empty():
 			_cpu_remove(0)
 		if cpu_test and cpu_frames == 10 and test_aborted and _arg("cpu-test-abort", "").begins_with("resume") 				and not test_resumed:
@@ -1618,7 +1624,7 @@ func _cpu_menu() -> void:
 				cs._on_element_pressed(pick, 0)
 
 
-# Menu step of the current CPU. false: the CPU is to be removed (BotPlayer.exe did not come up at character selection).
+# Menu step of the current CPU. false: the CPU is to be removed (Brobot.exe did not come up at character selection).
 func _bot_menu(cs, new_scene: bool) -> bool:
 	if new_scene:
 		cpu_weapon_done = false
@@ -1636,7 +1642,7 @@ func _bot_menu(cs, new_scene: bool) -> bool:
 	# the in-run start counter counts only consecutive failed attempts (a restart from pause reconnects from scratch in every run)
 	if _cpu_active() or fn.ends_with("character_selection.tscn"):
 		run_starts = 0
-	# run after a restart from pause or after losing the harness: a new BotPlayer.exe in main or the shop, an attempt every 1 s (the CPU stands still
+	# run after a restart from pause or after losing the harness: a new Brobot.exe in main or the shop, an attempt every 1 s (the CPU stands still
 	# until connected, meta at the start of the next wave)
 	if (fn.ends_with("main.tscn") or fn.ends_with("shop.tscn")) and B >= 0 and not meta_sent and not _cpu_active() \
 			and not cpu_connecting and phase != "ended" and OS.get_ticks_msec() >= cpu_retry_at:
@@ -1654,7 +1660,7 @@ func _bot_menu(cs, new_scene: bool) -> bool:
 		if new_scene and B >= 0:
 			_cpu_select_char(cs, B)
 			print("BRIDGE cpu dev=", dev, " char reselected slot=", B)
-		# the CPU from the previous run returns to the team behind the first human and connects at once to a new BotPlayer.exe
+		# the CPU from the previous run returns to the team behind the first human and connects at once to a new Brobot.exe
 		if B < 0 and RunData.is_coop_run and not _humans().empty() \
 				and CoopService.connected_players.size() < CoopService.get_max_players():
 			_cpu_seat(cs)
@@ -1665,7 +1671,7 @@ func _bot_menu(cs, new_scene: bool) -> bool:
 				and not cpu_connecting:
 			var _ok2 := _cpu_connect_start()
 	elif fn.ends_with("weapon_selection.tscn"):
-		# weapon from the policy after connecting; without a harness (BotPlayer.exe did not come up) the first weapon, so the menu does not stand still
+		# weapon from the policy after connecting; without a harness (Brobot.exe did not come up) the first weapon, so the menu does not stand still
 		if B >= 0 and not cpu_weapon_done and OS.get_ticks_msec() - cpu_scene_ms >= 83 and not cpu_connecting:
 			cpu_weapon_done = true
 			_cpu_pick_weapon(cs)
@@ -1673,7 +1679,7 @@ func _bot_menu(cs, new_scene: bool) -> bool:
 
 
 # --bridge-cpu-test: humans (keyboard 7, with --bridge-cpu-test-humans=2 also debug 8) join in frames 10–12, CPUs
-# from --bridge-cpu-test-cpus (comma-separated variants, BotPlayer by default) every 4 frames from 20; with --bridge-cpu-test-remove=1
+# from --bridge-cpu-test-cpus (comma-separated variants, Brobot by default) every 4 frames from 20; with --bridge-cpu-test-remove=1
 # the second CPU then leaves and after 3 s rejoins with the same variant (index shift, new harness on the
 # port); human characters in frame 60 (with --bridge-cpu-test-remove=1 in frame 300).
 func _test_char_selection(cs) -> void:
@@ -2526,7 +2532,7 @@ func _set_move(dir: int, player = null) -> void:
 		# one frame of movement plus a margin: the character stops before the wall and never touches it
 		# Jungle holes (Hole) without axis cutting: the axis toward a hole within reach was dropped, so a direction along the edge
 		# (e.g. right 4 px below the end of the capsule) zeroed the movement and the CPU stood still (release 10, Wine: 1.9–5.2 s); the game
-		# itself stops and slides the character at a hole (unit.gd test_motion), and BotPlayer knows the holes from the state
+		# itself stops and slides the character at a hole (unit.gd test_motion), and Brobot knows the holes from the state
 		var reach: float = player.current_stats.speed / Engine.iterations_per_second + 4.0
 		var tm := Physics2DTestMotionResult.new()
 		for a in want.duplicate():
@@ -2587,7 +2593,7 @@ func _physics_real() -> void:
 
 
 # Co-op: each CPU's step in turn on its state (_bot_load). The run end screen (coop_end_run.tscn, also after the death of
-# all characters) ends each CPU's run, also without a harness (closing BotPlayer.exe).
+# all characters) ends each CPU's run, also without a harness (closing Brobot.exe).
 func _coop_physics() -> void:
 	var cs = get_tree().current_scene
 	if cs == null or bots.empty():
@@ -2682,7 +2688,7 @@ func _coop_physics() -> void:
 			# in the shop and a wave waits for not meta_sent, so without this the CPU stood to the end of the run with no message
 			# (meta_sent: once per loss; _cpu_lost zeroes it, and the end-of-wave and upgrade phase stays)
 			printerr("BRIDGE harness gone dev=", dev, " status=", tcp.get_status(), " phase=", phase)
-			_cpu_lost("Harness BotPlayer disconnected: the CPU player stands still.")
+			_cpu_lost("Harness Brobot disconnected: the CPU player stands still.")
 		elif B >= 0 and not phase in ["ended", "done"] and (shop or fn.ends_with("main.tscn")):
 			_cpu_offline_auto(cs, shop, k)
 		if _cpu_active():
@@ -2707,7 +2713,7 @@ func _coop_physics() -> void:
 				_bot_store()
 
 
-# A CPU without BotPlayer in a run (start fails or takes long): after CPU_AUTO_MS without a connection in the shop Go, on the upgrade screen
+# A CPU without Brobot in a run (start fails or takes long): after CPU_AUTO_MS without a connection in the shop Go, on the upgrade screen
 # the first upgrade and taking the crate (_in_shop and _upgrades with an empty _ask reply), so humans do not wait; the CPU phase
 # stays, reconnecting continues. Time without a connection in bots[k]["off_ms"], zeroed on connect.
 func _cpu_offline_auto(cs, shop: bool, k: int) -> void:
@@ -2796,7 +2802,7 @@ func _test_cpu_labels(cs, tag: String) -> void:
 	for i in CoopService.connected_players.size():
 		var d: int = CoopService.connected_players[i][0]
 		if _bot_of_dev(d) >= 0:
-			var info = panels[i].get_node_or_null("BotPlayerCpu/Info")
+			var info = panels[i].get_node_or_null("BrobotCpu/Info")
 			r.append([d, info.text if info != null else "?"])
 	printerr("BRIDGE cpu test labels ", tag, " ", r)
 
@@ -4621,7 +4627,7 @@ func _test_human_upgrade(ui, h: int) -> void:
 
 func _in_shop(cs) -> void:
 	if cpu_native and coop and not meta_sent:
-		# without meta BotPlayer would price the shop with the default danger and zone (a resumed run, a new BotPlayer in the shop)
+		# without meta Brobot would price the shop with the default danger and zone (a resumed run, a new Brobot in the shop)
 		_cpu_meta()
 	if phase != "shop":
 		phase = "shop"
@@ -4905,7 +4911,7 @@ func _finish(cs, died: bool, aborted: bool = false) -> void:
 		_set_move(0)
 		tcp.disconnect_from_host()
 		# the CPU stays in bots (removing it at the end screen left RunData with 2 players and the character selection lost
-		# the focus emulator); at character selection the bridge puts it back and connects it to a new BotPlayer.exe.
+		# the focus emulator); at character selection the bridge puts it back and connects it to a new Brobot.exe.
 		_cpu_proc_release()
 		B = -1
 		phase = "ended"
@@ -5794,7 +5800,7 @@ func _cpu_test_shots(cs, fn: String) -> void:
 		shot_up_n += 1
 		if shot_up_n == 8:
 			key = "5_upgrade_w%d" % RunData.current_wave
-	# resilience test: the screen 0.5 s after losing BotPlayer.exe (the CPU message bar as seen by a human)
+	# resilience test: the screen 0.5 s after losing Brobot.exe (the CPU message bar as seen by a human)
 	# shop: the first frame with the CPU sign visible on the character portrait (icon in the CPU column's inventory)
 	if key == "" and fn.ends_with("shop.tscn") and _icon_mark_shown() \
 			and not shot_done.has("s25_%d_%d" % [shot_run, RunData.current_wave]):
@@ -5966,7 +5972,7 @@ func _shot_player(cs, fn: String, i: int) -> Dictionary:
 			p["panel_item"] = panel.item_data.my_id
 		var ch = panel.get_node_or_null("%Character") if panel != null else null
 		p["mark"] = ch != null and ch.has_node("CpuMark")
-		var box = panel.get_node_or_null("BotPlayerCpu") if panel != null else null
+		var box = panel.get_node_or_null("BrobotCpu") if panel != null else null
 		if box != null and box.visible and box.has_node("Info"):
 			p["label"] = box.get_node("Info").text
 	if fn.ends_with("main.tscn") and "_players" in cs and i < cs._players.size() and is_instance_valid(cs._players[i]):
@@ -6090,10 +6096,10 @@ func _cpu_human_first(cs) -> void:
 		printerr("BRIDGE cpu test human first players=", CoopService.connected_players)
 
 
-# Old _MEI* directories left by BotPlayer.exe in %TEMP% (a PyInstaller onefile killed by OS.kill or on a crash does not clean up,
-# about 16 MB each). Once at game start with a CPU, Windows only. A BotPlayer directory is recognized by the file
-# botplayer_commit.txt in the root (build_botplayer.sh --add-data), other PyInstaller programs are left untouched. Before
-# deleting, a rename to _MEIdel_*: Windows refuses it when any file in the directory is open (a live BotPlayer.exe),
+# Old _MEI* directories left by Brobot.exe in %TEMP% (a PyInstaller onefile killed by OS.kill or on a crash does not clean up,
+# about 16 MB each). Once at game start with a CPU, Windows only. A Brobot directory is recognized by the file
+# brobot_commit.txt in the root (build_brobot.sh --add-data), other PyInstaller programs are left untouched. Before
+# deleting, a rename to _MEIdel_*: Windows refuses it when any file in the directory is open (a live Brobot.exe),
 # so the running process's directory stays.
 func _mei_cleanup() -> void:
 	if OS.get_name() != "Windows":
@@ -6108,8 +6114,9 @@ func _mei_cleanup() -> void:
 	while n != "":
 		if d.current_is_dir() and n.begins_with("_MEIdel_"):
 			cands.append(n)
-		elif d.current_is_dir() and n.begins_with("_MEI") and (d.file_exists(tmp.plus_file(n).plus_file("botplayer_commit.txt"))
-				or d.file_exists(tmp.plus_file(n).plus_file("heur2_commit.txt"))):  # heur2_commit.txt: BotPlayer up to v1.2.13
+		elif d.current_is_dir() and n.begins_with("_MEI") and (d.file_exists(tmp.plus_file(n).plus_file("brobot_commit.txt"))
+				or d.file_exists(tmp.plus_file(n).plus_file("botplayer_commit.txt"))  # BotPlayer.exe v1.2.14–v1.2.15 (old name)
+				or d.file_exists(tmp.plus_file(n).plus_file("heur2_commit.txt"))):  # heur2_commit.txt: the CPU exe up to v1.2.13
 			cands.append(n)
 		n = d.get_next()
 	d.list_dir_end()
@@ -6370,7 +6377,7 @@ func _test_pad_steps(n: int) -> void:
 		printerr("BRIDGE cpu test pad ok=", test_pad_ok, " players=", CoopService.connected_players)
 
 
-# The current CPU's port free of a BotPlayer.exe being closed (cpu_proc_reap) and of other CPUs. A CPU removed while its exe
+# The current CPU's port free of a Brobot.exe being closed (cpu_proc_reap) and of other CPUs. A CPU removed while its exe
 # was still unpacking and immediately added again (View after L3, pad test 8.11) got the same port: the old exe
 # occupied it later, the bridge connected to the old one, the closing control connection hit the new one, and OS.kill hit the old one's
 # bootstrap process (_MEI was left behind). Then the first free port from --bridge-port upward.
@@ -6386,7 +6393,7 @@ func _cpu_free_port() -> void:
 	var base := _port_base()
 	for p in range(base, base + 32):
 		if not p in busy:
-			print("BRIDGE cpu dev=", dev, " port ", port, " busy (BotPlayer closing or other CPU), using ", p)
+			print("BRIDGE cpu dev=", dev, " port ", port, " busy (Brobot closing or other CPU), using ", p)
 			port = p
 			return
 
@@ -6399,7 +6406,7 @@ func _icon_mark_shown() -> bool:
 	return false
 
 
-# --- native game: own BotPlayer.exe, a free port, handshake, reads with a limit (report from the v1.2.1 zip) ---
+# --- native game: own Brobot.exe, a free port, handshake, reads with a limit (report from the v1.2.1 zip) ---
 # First CPU port: --bridge-port, without it 7777 (containers, tests) or 47770 in the native game (on a user's computer
 # ASUS Armoury Crate listened on 7778; 7777 and up are common ports of games and tools).
 func _port_base() -> int:
@@ -6430,24 +6437,24 @@ func _cpu_native_start(next_port: bool) -> bool:
 	if p != port:
 		print("BRIDGE cpu dev=", dev, " port ", port, " -> ", p)
 	port = p
-	# handshake token: BotPlayer.exe sends it back in its reply to hello (without the game RNG)
+	# handshake token: Brobot.exe sends it back in its reply to hello (without the game RNG)
 	var tok := "%d_%d_%d" % [OS.get_unix_time(), OS.get_ticks_usec() % 1000000007, dev]
 	var cpu_args := ["--policy", variant, "--port", str(port), "--hello-token", tok, "--game-pid", str(OS.get_process_id())]
 	# --bridge-cpu-log=1 (launcher -Log): every co-op CPU writes its run log, as in _cpu_connect_start
 	if _arg("cpu-log", "0") == "1":
 		cpu_args.append("--log")
 	cpu_proc_pid = OS.execute(exe, PoolStringArray(cpu_args), false)
-	print("BRIDGE BotPlayer pid=", cpu_proc_pid, " dev=", dev, " policy=", variant, " port=", port)
+	print("BRIDGE Brobot pid=", cpu_proc_pid, " dev=", dev, " policy=", variant, " port=", port)
 	cpu_proc_t0 = OS.get_ticks_msec()
 	cpu_retry_at = 0
 	cpu_connecting = true
 	bots[cur]["hs_at"] = 0
 	bots[cur]["hs_token"] = tok
-	_cpu_say("uruchamiam BotPlayer...")
+	_cpu_say("starting Brobot...")
 	return true
 
 
-# First port from p0 (cycling base..base+31) not held by another CPU or a closing BotPlayer and on which a listener on
+# First port from p0 (cycling base..base+31) not held by another CPU or a closing Brobot and on which a listener on
 # 127.0.0.1 can be opened (held by another program: skipped); -1 when there is none.
 func _cpu_port_probe(p0: int) -> int:
 	var busy := []
@@ -6461,7 +6468,7 @@ func _cpu_port_probe(p0: int) -> int:
 		var p := base + posmod(p0 - base + k, 32)
 		if p in busy:
 			continue
-		# smoke test (noprobe option): no listener check, BotPlayer.exe on a taken port, the handshake path works
+		# smoke test (noprobe option): no listener check, Brobot.exe on a taken port, the handshake path works
 		if cpu_test and _arg("cpu-test-noprobe", "0") == "1":
 			return p
 		var srv := TCP_Server.new()
@@ -6480,9 +6487,9 @@ func _hs_close(b: Dictionary) -> void:
 	b["hs_at"] = 0
 
 
-# Every frame while connecting: the handshake socket connects to the BotPlayer port (an attempt every 250 ms), sends hello
+# Every frame while connecting: the handshake socket connects to the Brobot port (an attempt every 250 ms), sends hello
 # once connected and checks the reply without blocking (bytes already received). A good reply: the socket becomes the
-# CPU's tcp. A wrong reply, none within HELLO_MS or BotPlayer.exe ended before connecting: the next port and a new BotPlayer.exe
+# CPU's tcp. A wrong reply, none within HELLO_MS or Brobot.exe ended before connecting: the next port and a new Brobot.exe
 # (up to CPU_TRIES).
 func _cpu_native_poll() -> bool:
 	var b: Dictionary = bots[cur]
@@ -6498,7 +6505,7 @@ func _cpu_native_poll() -> bool:
 		b["hs_buf"] = buf
 		var r := _hs_parse(buf)
 		if not r.empty():
-			if r.get("type", "") == "hello" and r.get("app", "") == "brotato-botplayer" \
+			if r.get("type", "") == "hello" and r.get("app", "") == "brotato-brobot" \
 					and int(r.get("nonce", -1)) == b["hs_nonce"] \
 					and str(r.get("token", "")) == b["hs_token"]:
 				tcp = hs
@@ -6506,7 +6513,7 @@ func _cpu_native_poll() -> bool:
 				b["hs_at"] = 0
 				b["cpu_tries"] = 0
 				cpu_connecting = false
-				print("BRIDGE connected BotPlayer dev=", dev, " after ms=", now - cpu_proc_t0, " hello ok")
+				print("BRIDGE connected Brobot dev=", dev, " after ms=", now - cpu_proc_t0, " hello ok")
 				_cpu_say("connected (port %d)" % port)
 				_cpu_note_clear()
 				return true
@@ -6576,7 +6583,7 @@ func _cpu_native_fail(text: String) -> bool:
 	cpu_connecting = false
 	_cpu_proc_kill()
 	if _in_char_selection() or B < 0:
-		_cpu_say(text + " (log in the BrotatoBotPlayer/runs folder)",
+		_cpu_say(text + " (log in the BrotatoBrobot/runs folder)",
 			"nie wystartował w %d s, spróbuj dodać go jeszcze raz" % (CPU_PROC_WAIT_MS / 1000),
 			"did not start within %d s, try adding it again" % (CPU_PROC_WAIT_MS / 1000))
 	else:
@@ -6601,7 +6608,7 @@ func _read_exact(nbytes: int, t: int):
 	return out
 
 
-# _recv of the native game: the BotPlayer reply within RECV_MS; longer counts as a lost connection (the game goes on,
+# _recv of the native game: the Brobot reply within RECV_MS; longer counts as a lost connection (the game goes on,
 # the CPU stands).
 func _recv_native(msg: Dictionary) -> Dictionary:
 	var t0 := OS.get_ticks_usec() if prof_on else 0
@@ -6615,7 +6622,7 @@ func _recv_native(msg: Dictionary) -> Dictionary:
 		_pa("wait", t0)
 	if data == null:
 		printerr("BRIDGE harness gone", " (no reply in %d ms)" % RECV_MS if OS.get_ticks_msec() >= t else "")
-		_cpu_lost("Harness BotPlayer disconnected: the CPU player stands still.")
+		_cpu_lost("Harness Brobot disconnected: the CPU player stands still.")
 		return {}
 	var p = parse_json(data.get_string_from_utf8())
 	if cpu_test and test_lost_ms > 0 and not test_kill_resumed and cur == 0 and str(msg.get("type", "")) != "meta":

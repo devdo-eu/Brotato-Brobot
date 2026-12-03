@@ -1,5 +1,5 @@
 """S4 shop (enc 4: shop, upgrade, crate) in the C kernel against numpy: python3 native/test_shop_s4.py WEIGHTS.npz GAME...
-in the brotato-botplayer/ml image, with BOTPLAYER_NN_LIB pointing at an botplayer_nn.so built with nn_shop.c (native/nn/build_nn.sh).
+in the brotato-brobot/ml image, with BROBOT_NN_LIB pointing at an brobot_nn.so built with nn_shop.c (native/nn/build_nn.sh).
 
 GAME is the directory of a CPU player with teacher.jsonl.gz (records t shop/upgrade/item_box with msg and reply) and
 meta.json. On every state: shop_model.forward (numpy) logits against nn_shop.forward on the input of shop_encode.encode /

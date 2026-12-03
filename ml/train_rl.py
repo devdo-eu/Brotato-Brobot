@@ -11,7 +11,7 @@ Reward (agreed with the user): −lost HP / max HP (a drop, healing is not rewar
 moving to the next wave, +1 for a win (passing wave 20 onward in endless or the end of a won game), the end of the
 trajectory at player death or game end.
 
-Usage (container brotato-botplayer/train):
+Usage (container brotato-brobot/train):
   python train_rl.py --games '/r/m1_rl/s*/p*' --init /o/r4/net.pt --export /rl/current_fp32.npz --out /o/rl1 \
       --device cuda --min-games 16 --loop
   smoke test: --once (one update on the games that exist) and --device cpu.

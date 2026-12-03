@@ -1,15 +1,15 @@
 {
-	"name": "BotPlayer",
+	"name": "Brobot",
 	"namespace": "Brotato",
 	"version_number": "0.1.0",
-	"description": "CPU teammates for co-op: up to three CPU players on the co-op character screen, each driven by a local BotPlayer.exe process.",
-	"website_url": "https://github.com/devdo-eu/Brotato-BotPlayer",
+	"description": "CPU teammates for co-op: up to three CPU players on the co-op character screen, each driven by a local Brobot.exe process.",
+	"website_url": "https://github.com/devdo-eu/Brotato-Brobot",
 	"dependencies": [],
 	"extra": {
 		"godot": {
-			"authors": ["Brotato-BotPlayer contributors"],
+			"authors": ["Brotato-Brobot contributors"],
 			"compatible_mod_loader_version": ["6.3.0"],
-			"compatible_game_version": ["1.2.0.1", "1.2.0.3"],
+			"compatible_game_version": ["1.2.0.1", "1.2.0.3", "1.2.0.5"],
 			"incompatibilities": [],
 			"load_before": [],
 			"tags": ["Utilities"],

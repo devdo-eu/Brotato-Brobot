@@ -10,7 +10,7 @@ Encoding is expensive (about 4 ms per state), so every game goes to the --cache 
 n_tok, every and the encode.py hash) and is encoded in parallel in --workers processes. Tokens are stored flat (without
 padding), padding to the longest state in a batch is done by gather on the device.
 
-Usage (container brotato-botplayer/train, harness in /w/harness):
+Usage (container brotato-brobot/train, harness in /w/harness):
   python train_bc.py --games '/r/m1_teach/s*/p*' --test-seeds s1061,...,s1070 --every 12 --n-tok 128 \
       --cache /c --workers 8 --device cuda --out /o/m1_128
 """

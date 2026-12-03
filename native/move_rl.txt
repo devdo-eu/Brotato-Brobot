@@ -1,11 +1,11 @@
-# Weights of the BotPlayer.exe rl policy: RL movement model v3 since v1.2.13 (v2 up to v1.2.12), the file move_rl.nn
-# next to BotPlayer.exe. RL movement model v3 needs FAR_FROM_VIEW=1 FAR_MAX=48 (RELEASE_SETTINGS in botplayer_main.py).
-# Export: python3 harness/nn_move.py export move_rl.npz move_rl.nn (int8, botplayer_nn kernel). package_release.sh checks the botplayer_nn line.
+# Weights of the Brobot.exe rl policy: RL movement model v3 since v1.2.13 (v2 up to v1.2.12), the file move_rl.nn
+# next to Brobot.exe. RL movement model v3 needs FAR_FROM_VIEW=1 FAR_MAX=48 (RELEASE_SETTINGS in brobot_main.py).
+# Export: python3 harness/nn_move.py export move_rl.npz move_rl.nn (int8, brobot_nn kernel). package_release.sh checks the brobot_nn line.
 npz cd314f74f54e650f5a47de5a210cea9abc570cfa41ea2853e4a1635fd0cc8d9b
-botplayer_nn 211960e9ab016676052f1bef40e0116ea35b819a57b217dbec2fe7c2c4d37974
+brobot_nn 211960e9ab016676052f1bef40e0116ea35b819a57b217dbec2fe7c2c4d37974
 # Shop of the RL CPU since v1.2.6: the S4d shop model (shop, level-ups, crates; ml/shop_rl_v2.txt, shop_rl_v2_int8.npz)
-# as shop_rl.npz next to BotPlayer.exe. package_release.sh checks the shop line.
+# as shop_rl.npz next to Brobot.exe. package_release.sh checks the shop line.
 shop 1742fcc6d86e1fd2e9b64e8e2c5272f7b9e7765c732f4701705b3720e9594443
 # Zone 2 (jungle) RL movement net since v1.2.15: a PPO snapshot trained on Brotato 1.2.0.5 in zone 2, the file move_rl_z2.nn
-# next to BotPlayer.exe (policies.RLMove.ZONE_W=1 in RELEASE_SETTINGS). package_release.sh checks the botplayer_nn_z2 line.
-botplayer_nn_z2 91d1689d5f439d99def1567d4033c8ce11dfa888a504a2be5464b2edfc440559
+# next to Brobot.exe (policies.RLMove.ZONE_W=1 in RELEASE_SETTINGS). package_release.sh checks the brobot_nn_z2 line.
+brobot_nn_z2 91d1689d5f439d99def1567d4033c8ce11dfa888a504a2be5464b2edfc440559

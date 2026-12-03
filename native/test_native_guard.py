@@ -1,11 +1,11 @@
-"""Test of native game safeguards (bug hunt 8.11): python3 native/test_native_guard.py in brotato-botplayer/harness.
+"""Test of native game safeguards (bug hunt 8.11): python3 native/test_native_guard.py in brotato-brobot/harness.
 
 1. run.native_call: in the native game an exception gives a fallback reply and a counter, in a series it propagates up.
 2. run.SafeWriter: a write error (OSError) disables the file without an exception.
 3. run.py --external-game with a fake bridge (socket, frames like recv_msg/send_msg): meta, start without a weapon, shop
    and upgrade without inv, movement with a bad enemy, correct movement, end. Fallback replies, game to end, summary with
    policy_errors.
-4. botplayer_main.py when LOCALAPPDATA is a file (the result directory cannot be created): log in TEMP, code 0 when
+4. brobot_main.py when LOCALAPPDATA is a file (the result directory cannot be created): log in TEMP, code 0 when
    there is no game, nothing on stderr (an exe without a console would open a PyInstaller window); open_log on such a path gives None.
 """
 import json
@@ -103,24 +103,24 @@ with tempfile.TemporaryDirectory() as d:
     tmp = os.path.join(d, "tmp")
     os.makedirs(tmp)
     env = dict(os.environ, LOCALAPPDATA=blocker, TMPDIR=tmp, TEMP=tmp, TMP=tmp)
-    r = subprocess.run([sys.executable, os.path.join(HERE, "botplayer_main.py"), "--port", "7792", "--accept-s", "1", "--log"],
+    r = subprocess.run([sys.executable, os.path.join(HERE, "brobot_main.py"), "--port", "7792", "--accept-s", "1", "--log"],
                        env=env, capture_output=True, timeout=120)
     assert r.returncode == 0 and not r.stderr and not r.stdout, (r.returncode, r.stderr[-500:])
-    runs = os.listdir(os.path.join(tmp, "BrotatoBotPlayer", "runs"))
+    runs = os.listdir(os.path.join(tmp, "BrotatoBrobot", "runs"))
     assert len(runs) == 1, runs
-    assert "the game did not connect" in open(os.path.join(tmp, "BrotatoBotPlayer", "runs", runs[0], "botplayer.log"), encoding="utf-8").read()
+    assert "the game did not connect" in open(os.path.join(tmp, "BrotatoBrobot", "runs", runs[0], "brobot.log"), encoding="utf-8").read()
     sys.path.insert(0, HERE)
-    import botplayer_main  # noqa: E402
-    assert botplayer_main.open_log(os.path.join(blocker, "x")) is None
+    import brobot_main  # noqa: E402
+    assert brobot_main.open_log(os.path.join(blocker, "x")) is None
     print("result directory OK")
 
-# 5. default BotPlayer.exe (no --log): a whole game through a fake bridge creates no file anywhere
+# 5. default Brobot.exe (no --log): a whole game through a fake bridge creates no file anywhere
 with tempfile.TemporaryDirectory() as d:
     la, tmp, cwd = (os.path.join(d, n) for n in ("la", "tmp", "cwd"))
     for x in (la, tmp, cwd):
         os.makedirs(x)
     env = dict(os.environ, LOCALAPPDATA=la, TMPDIR=tmp, TEMP=tmp, TMP=tmp)
-    p = subprocess.Popen([sys.executable, os.path.join(HERE, "botplayer_main.py"), "--port", "7793", "--accept-s", "20"],
+    p = subprocess.Popen([sys.executable, os.path.join(HERE, "brobot_main.py"), "--port", "7793", "--accept-s", "20"],
                          env=env, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     c = None
     for _ in range(150):
@@ -129,7 +129,7 @@ with tempfile.TemporaryDirectory() as d:
             break
         except OSError:
             time.sleep(0.2)
-    assert c is not None, "botplayer_main is not listening"
+    assert c is not None, "brobot_main is not listening"
 
     def ask2(m):
         run.send_msg(c, m)
@@ -149,11 +149,11 @@ with tempfile.TemporaryDirectory() as d:
     made = [os.path.join(r_, f) for x in (la, tmp, cwd) for r_, ds, fs in os.walk(x) for f in fs + ds]
     assert not made, made
     print("no files by default OK")
-# 6. old result directories: without --log BotPlayer.exe neither creates nor deletes anything in runs (no rotation);
+# 6. old result directories: without --log Brobot.exe neither creates nor deletes anything in runs (no rotation);
 # with --log it writes its own directory and removes the oldest ones so that 100 old ones stay next to its own
 with tempfile.TemporaryDirectory() as d:
     la, tmp = os.path.join(d, "la"), os.path.join(d, "tmp")
-    runs = os.path.join(la, "BrotatoBotPlayer", "runs")
+    runs = os.path.join(la, "BrotatoBrobot", "runs")
     old = time.time() - 3 * 24 * 3600
     for k in range(105):
         x = os.path.join(runs, "20260101_%06d_p7777_1" % k)
@@ -164,12 +164,12 @@ with tempfile.TemporaryDirectory() as d:
     before = sorted(os.listdir(runs))
 
     def h2(*extra):
-        return subprocess.run([sys.executable, os.path.join(HERE, "botplayer_main.py"), "--port", "7794", "--accept-s", "1",
+        return subprocess.run([sys.executable, os.path.join(HERE, "brobot_main.py"), "--port", "7794", "--accept-s", "1",
                                *extra], env=env, cwd=tmp, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120)
     r = h2()
     assert r.returncode == 0 and not r.stdout and not r.stderr, (r.returncode, r.stderr[-300:])
     assert sorted(os.listdir(runs)) == before, "runs changed without --log"
-    assert os.listdir(tmp) == [] and sorted(os.listdir(la)) == ["BrotatoBotPlayer"], (os.listdir(tmp), os.listdir(la))
+    assert os.listdir(tmp) == [] and sorted(os.listdir(la)) == ["BrotatoBrobot"], (os.listdir(tmp), os.listdir(la))
     r = h2("--log")
     after = sorted(os.listdir(runs))
     new = [n for n in after if n not in before]

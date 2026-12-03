@@ -1,7 +1,7 @@
 /* C kernel of the S3 shop model: the same computation as harness/shop_model.forward (numpy float32) without numpy, for
- * BotPlayer.exe (the RL CPU type buys with the shop model). The caller passes the dequantized weights (float32, as
+ * Brobot.exe (the RL CPU type buys with the shop model). The caller passes the dequantized weights (float32, as
  * shop_model.load) as one contiguous buffer in the order of nn_shop.order; the function has no global state shared with
- * the movement model in nn_move.c (same library botplayer_nn.dll).
+ * the movement model in nn_move.c (same library brobot_nn.dll).
  * Dot products are summed in double and rounded to float once per result; bias additions, LayerNorm and softmax in
  * float in the order of shop_model.forward. numpy (sgemm) sums in float32 in another order, so the logits differ by about
  * 1e-6 relative; the decision (argmax after the mask) can differ only on a tie at that level. */

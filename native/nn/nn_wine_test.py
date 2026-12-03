@@ -1,12 +1,12 @@
-"""Test of botplayer_nn.dll under Wine against botplayer_nn.so.
+"""Test of brobot_nn.dll under Wine against brobot_nn.so.
 
-1. export (Linux, brotato-botplayer/ml with numpy): int8 weights as in NNRef, game states (encode.encode) and logits
-   from botplayer_nn.so on every path into one file (JSON header + raw arrays):
-     HARNESS=/f/harness python3 nn_wine_test.py export --lib /k/botplayer_nn.so --model /m/snap.npz \
+1. export (Linux, brotato-brobot/ml with numpy): int8 weights as in NNRef, game states (encode.encode) and logits
+   from brobot_nn.so on every path into one file (JSON header + raw arrays):
+     HARNESS=/f/harness python3 nn_wine_test.py export --lib /k/brobot_nn.so --model /m/snap.npz \
        --games '/g/s*/p*' --n 300 --out /k/nn_case.bin
-2. check (Windows Python under Wine in brotato-botplayer/botplayer-win, no numpy, ctypes only):
-     wine C:/Python312/python.exe nn_wine_test.py check --lib Z:/k/botplayer_nn.dll --case Z:/k/nn_case.bin
-   DLL loaded as in BotPlayer.exe (ctypes.CDLL), detected path, logits of every available path against the .so:
+2. check (Windows Python under Wine in brotato-brobot/brobot-win, no numpy, ctypes only):
+     wine C:/Python312/python.exe nn_wine_test.py check --lib Z:/k/brobot_nn.dll --case Z:/k/nn_case.bin
+   DLL loaded as in Brobot.exe (ctypes.CDLL), detected path, logits of every available path against the .so:
    max absolute difference and argmax agreement. Exit code 0 with difference <= --tol (default 1e-3) and matching argmax.
 """
 import argparse

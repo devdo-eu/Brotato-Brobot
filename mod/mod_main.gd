@@ -1,6 +1,6 @@
 extends Node
 
-# Brotato-BotPlayer mod for Godot Mod Loader (6.3.0 in game 1.2.0.1): adds the bridge (bridge.gd) as the node /root/Bridge,
+# Brotato-Brobot mod for Godot Mod Loader (6.3.0 in game 1.2.0.1): adds the bridge (bridge.gd) as the node /root/Bridge,
 # like an autoload in override.cfg. The bot_player_mod meta enables in the bridge the native co-op settings with CPU
 # (the game from Steam starts without --bridge-* options). Platform and DLC ownership stay with the game (Steam).
 

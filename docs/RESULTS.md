@@ -26,7 +26,7 @@ and no loss in the other team sizes.
 ## RL jungle net (zone 2)
 
 Shipped since v1.2.15 as `move_rl_z2.nn`. In the jungle (Primal Dread zone, zone 2) the RL CPU loads this net in
-place of RL movement model v3 (`policies.RLMove.ZONE_W`, set by `BotPlayer.exe`); in zones 0 and 1 it plays v3 as before.
+place of RL movement model v3 (`policies.RLMove.ZONE_W`, set by `Brobot.exe`); in zones 0 and 1 it plays v3 as before.
 The net is v3 fine-tuned with PPO in zone 2 on game build 27087826 (1.2.0.5), with the same far view
 (`FAR_FROM_VIEW=1 FAR_MAX=48`). Series in zone 2 on build 27087826, seeds 101–200, RL CPUs with the jungle net against
 the same teams with v3:
@@ -48,7 +48,7 @@ against 63 with 4 CPUs (McNemar p 0.023), capped difference +0.36. Zones 0 and 1
 Shipped since v1.2.13. RL movement model v3 is v2 fine-tuned with PPO for 40 updates (rewards as for v2) with an honest far
 view: the `enemy_far` tokens come only from the enemies the player sees (screen frame and fog, `enemies_seen`), at most
 48 of them (`encode.encode(far_from_view=True, far_max=48)`, `--move-set FAR_FROM_VIEW=1 FAR_MAX=48`; v2 took them from the
-whole map). These weights need those settings; `BotPlayer.exe --policy rl` sets them.
+whole map). These weights need those settings; `Brobot.exe --policy rl` sets them.
 
 RL movement model v3 against v2, both as the RL CPU of v1.2.12 (S4d shop, meca fruit, next-wave ban, ball_and_chain ban), in
 teams of the `human` stand-in and the RL CPU (2 players: one of each; 4 players: two of each), seeds 101–500, paired:
@@ -116,7 +116,7 @@ Over all 440 pairs Δ is +0.07 (p 0.69).
 The v2 weights (`move_rl.npz`, 12 737 649 bytes, sha256
 `76e76de61e25c8fcf7beefb2d193377009f4e90936b7c7e483581e5c5d3bfc35`) are not in the repository; they are attached
 to the GitHub release. The Docker harness plays them with `--move-policy ml --model <path>` (`Dockerfile.ml`).
-`BotPlayer.exe --policy rl` plays them after `harness/nn_move.py export` as `move_rl.nn` (4 302 912 bytes, sha256
+`Brobot.exe --policy rl` plays them after `harness/nn_move.py export` as `move_rl.nn` (4 302 912 bytes, sha256
 `229a262be7319b3078db14cf3f6ef25b59fd333ead903d5691ed0b7441141ac0`, int8). On the 14 703 states of one recorded game
 the exe chose the same direction as the Python kernel in every state; the int8 kernel differs from the fp32 numpy
 model in 77 states (0.52%).
@@ -126,7 +126,7 @@ model in 77 states (0.52%).
 The default shop is `helper_shop`. `--shop-policy ml --model shop_rl_v1_int8.npz` lets a small set-transformer (2 layers,
 d 64, `harness/shop_model.py`, numpy, `Dockerfile.ml`) make the shop-loop decisions (buy, lock, reroll, go, discard);
 level-ups, crates and the starting weapon stay with `helper_shop`. It was trained by behaviour cloning on `helper_shop` with a
-DAgger relabel (`ml/shop_prep.py`, `ml/shop_train.py`, `ml/shop_dag.py`). The RL CPU in `BotPlayer.exe` buys with it
+DAgger relabel (`ml/shop_prep.py`, `ml/shop_train.py`, `ml/shop_dag.py`). The RL CPU in `Brobot.exe` buys with it
 through the C kernel (`harness/nn_shop.py`, `native/nn/nn_shop.c`, weights `shop_rl.npz`); the Helper CPU keeps
 `helper_shop`. On 1116 shop, level-up and crate messages from 64 native games the C kernel gave the same answers as the
 numpy model (largest logit difference 1.1e-5, about 3.6 ms per decision; `native/test_shop_s3.py`).
@@ -142,7 +142,7 @@ The uncapped last wave differed by +0.22 with 2 CPU (p 0.56) and −0.33 with 4 
 The model matches `helper_shop` within these thresholds (wins and DPS at least 0.95 of `helper_shop`); it does not beat it.
 These series use `helper` movement; the v2 results above use `helper_shop`.
 
-The RL CPU type with the earlier movement model v1 and the S3 shop (`BotPlayer.exe --policy rl` with those weights)
+The RL CPU type with the earlier movement model v1 and the S3 shop (`Brobot.exe --policy rl` with those weights)
 was measured with 2 CPU, seeds 6001–6200, 200 pairs:
 
 | Against | Last wave, uncapped, RL vs the other | Wins RL / the other | Losses before wave 20 |
@@ -159,7 +159,7 @@ repository; they are attached to the GitHub release (`ml/shop_rl_v1.txt`); up to
 
 ## Shop model S4d
 
-Since v1.2.6 the RL CPU in `BotPlayer.exe` uses the shop model S4d (`shop_rl.npz`) for the shop loop, level-ups
+Since v1.2.6 the RL CPU in `Brobot.exe` uses the shop model S4d (`shop_rl.npz`) for the shop loop, level-ups
 (the pick and whether to reroll the offer, at most once per level-up) and crates (take or recycle). The network,
 tokens and 16 actions are those of S3; encoder version 4 (`harness/shop_encode.py`: `encode_up`, `encode_box`) marks a
 level-up or crate state in the player token and puts the options in the offer slots. `NNShop` and `RLShop` use the

@@ -1,14 +1,14 @@
 #!/bin/bash
-# CPU mode test (co-op from the menu) in the brotato-botplayer/harness container, no human: the bridge with --bridge-cpu-test=1 walks through
+# CPU mode test (co-op from the menu) in the brotato-brobot/harness container, no human: the bridge with --bridge-cpu-test=1 walks through
 # the menu by itself (co-op, human players stand still, CPUs from the CPUS list, danger 6), and the run ends after WAVES waves. With RUNS > 1 the bridge
 # returns to character selection like "New run", the CPUs stay in the team and connect to the following harnesses. Each CPU k (k from 0,
 # device 12+k) has its own harness on port 7777+k with the variant's movement policy (helper = helper, rl = rl), in a
-# loop: when a run ends or the connection drops (CPU removed), the next one starts. Settings as in BotPlayer.exe (helper + helper_shop,
-# --fog-honest, --view-honest, R 250, --puddle-k 0; native/botplayer_main.py DEFAULTS) via run.py --external-game; the game runs without --fixed-fps (real time).
+# loop: when a run ends or the connection drops (CPU removed), the next one starts. Settings as in Brobot.exe (helper + helper_shop,
+# --fog-honest, --view-honest, R 250, --puddle-k 0; native/brobot_main.py DEFAULTS) via run.py --external-game; the game runs without --fixed-fps (real time).
 # Results in /out/cpu<k>/run<i>, harness logs in /out/cpu<k>/harness<i>.log, game log in /out/godot.log.
 # Usage (host):
 # MSYS_NO_PATHCONV=1 docker run --rm --network none --cpus 4 --entrypoint bash \
-# -v <game>:/game:ro -v <godot bin>:/godot:ro -v <save dir>:/save:ro -v <result>:/out -v <repo>:/b:ro brotato-botplayer/harness \
+# -v <game>:/game:ro -v <godot bin>:/godot:ro -v <save dir>:/save:ro -v <result>:/out -v <repo>:/b:ro brotato-brobot/harness \
 # /b/coop_test.sh [WAVES=3] [RUNS=1] [ZONE=""] [CPUS=helper] [HUMANS=1] [REMOVE=0] [KILL=-1] [ABORT=""]
 # /save: directory with your save_v3_*.json; the menu offers only what it has unlocked (danger 6 and the DLC zones need it).
 # ZONE: zone from the menu (1 = abyss, 2 = jungle), CPUS: comma-separated variants (1–3), HUMANS: 1 or 2
@@ -42,7 +42,7 @@ mkdir -p $W/data/Brotato/user
 cp /b/godot/override.cfg $W/override.cfg
 IFS=, read -ra V <<< "$CPUS"
 for k in "${!V[@]}"; do
-  # rl: policies.RLMove through botplayer_nn; in the container -e BOTPLAYER_NN_LIB=... and -e BOTPLAYER_NN_RL_WEIGHTS=...
+  # rl: policies.RLMove through brobot_nn; in the container -e BROBOT_NN_LIB=... and -e BROBOT_NN_RL_WEIGHTS=...
   case "${V[$k]}" in rl) MP=rl ;; *) MP=helper ;; esac
   mkdir -p /out/cpu$k
   (

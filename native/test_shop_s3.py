@@ -1,5 +1,5 @@
 """S3 shop in the C kernel against numpy: python3 native/test_shop_s3.py WEIGHTS.npz RUN_DIR... in the
-brotato-botplayer/ml image, with BOTPLAYER_NN_LIB pointing at an botplayer_nn.so built with nn_shop.c (native/nn/build_nn.sh).
+brotato-brobot/ml image, with BROBOT_NN_LIB pointing at an brobot_nn.so built with nn_shop.c (native/nn/build_nn.sh).
 
 On the shop messages of games (msgs.jsonl.gz from --dump-msgs) two fresh policies, NNShop (shop_model.py, numpy) and NNShopKernel
 (nn_shop.py, C kernel), get the same shop, upgrade and item_box messages in order; it counts different answers and the

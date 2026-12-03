@@ -1,7 +1,10 @@
-# Brotato-BotPlayer
+# Brotato-Brobot
 
 Play Brotato co-op with computer teammates. This mod adds up to three CPU players to your team: they walk, fight,
 shop and level up on their own, so you can play a co-op run alone.
+
+Until v1.2.15 this project was called Brotato-BotPlayer, and its CPU program BotPlayer.exe. Coming from that version,
+unpack the new package into a new folder (see below); old links to Brotato-BotPlayer lead here.
 
 ![The shop with a human player (left) and two CPU teammates: RL with the robot skull (middle), Helper with the small screen (right)](docs/shop.png)
 
@@ -19,10 +22,10 @@ On Steam, keep the game up to date and do not use a beta branch (right-click Bro
 
 ## Install on Windows
 
-1. Download `Brotato-BotPlayer-1.2.15.zip` from the
-   [latest release](https://github.com/devdo-eu/Brotato-BotPlayer/releases/latest).
-2. Unpack it into a new, empty folder, for example `C:\Games\BrotatoBotPlayer`.
-3. Double-click `Start Brotato BotPlayer.bat` in that folder. The first time, Windows may ask whether to run a file
+1. Download `Brotato-Brobot-1.2.16.zip` from the
+   [latest release](https://github.com/devdo-eu/Brotato-Brobot/releases/latest).
+2. Unpack it into a new, empty folder, for example `C:\Games\BrotatoBrobot`.
+3. Double-click `Start Brotato Brobot.bat` in that folder. The first time, Windows may ask whether to run a file
    from the internet; allow it.
 4. The game starts. Choose co-op and add CPU players (see below).
 
@@ -33,8 +36,8 @@ Where your game comes from decides how you start it:
 
 | Store | What to do | Notes |
 | --- | --- | --- |
-| Steam | Double-click `Start Brotato BotPlayer.bat`. The mod finds the game by itself. | Recommended. Uses your Steam profile and saves. Tested. |
-| GOG | Open a command prompt in the mod folder and type `"Start Brotato BotPlayer.bat" -GameDir "C:\path\to\Brotato" -NoSteam` (the folder that has `Brotato.exe`). | Separate saves. Not tested yet. |
+| Steam | Double-click `Start Brotato Brobot.bat`. The mod finds the game by itself. | Recommended. Uses your Steam profile and saves. Tested. |
+| GOG | Open a command prompt in the mod folder and type `"Start Brotato Brobot.bat" -GameDir "C:\path\to\Brotato" -NoSteam` (the folder that has `Brotato.exe`). | Separate saves. Not tested yet. |
 | Epic | The same as GOG, with the folder where Epic installed Brotato. | Separate saves. Not tested yet. |
 | Steam, but Steam is closed | Double-click as usual. | The game starts, but uses a separate save profile. |
 
@@ -48,12 +51,12 @@ please tell us how it went (see "Something went wrong" below).
    With that switch on, Steam installs the Windows version of the game (it then runs through Proton), and the mod
    cannot use it.
 2. On the Steam Deck, switch to Desktop Mode (Steam button > Power > Switch to Desktop).
-3. Download `Brotato-BotPlayer-1.2.15-linux.tar.gz` from the
-   [latest release](https://github.com/devdo-eu/Brotato-BotPlayer/releases/latest).
-4. Right-click the file > Extract > Extract archive here. You get a folder `Brotato-BotPlayer-1.2.15-linux`.
-5. Open that folder, right-click an empty spot > Open Terminal Here, type `./start_botplayer.sh` and press Enter.
+3. Download `Brotato-Brobot-1.2.16-linux.tar.gz` from the
+   [latest release](https://github.com/devdo-eu/Brotato-Brobot/releases/latest).
+4. Right-click the file > Extract > Extract archive here. You get a folder `Brotato-Brobot-1.2.16-linux`.
+5. Open that folder, right-click an empty spot > Open Terminal Here, type `./start_brobot.sh` and press Enter.
 6. To play from Game Mode later: in Steam (still in Desktop Mode) choose Games > Add a Non-Steam Game to My Library >
-   Browse, switch the file type to "All files" and pick `start_botplayer.sh`. From then on start it from your library.
+   Browse, switch the file type to "All files" and pick `start_brobot.sh`. From then on start it from your library.
 
 The Windows zip does not work through Proton. On Linux and the Steam Deck use the Linux version.
 
@@ -78,10 +81,10 @@ Dread) RL uses a model trained there on Brotato 1.2.0.5. Both play well; pick th
 - **The launcher says the game is too old**: update Brotato in Steam and make sure no beta is selected.
 - **A CPU stands still and a message says it is restarting**: wait a few seconds, it usually comes back by itself. If
   it happens all the time, another program may be using the same connection numbers (ports). Start the mod with
-  other numbers, for example `"Start Brotato BotPlayer.bat" -Port 48000` (Linux: `./start_botplayer.sh --port 48000`).
+  other numbers, for example `"Start Brotato Brobot.bat" -Port 48000` (Linux: `./start_brobot.sh --port 48000`).
 - **Anything else**: start the mod with `-Log` (Linux: `--log`), play until the problem happens, then open an issue on
-  [GitHub](https://github.com/devdo-eu/Brotato-BotPlayer/issues) and attach the newest folder from
-  `%LOCALAPPDATA%\BrotatoBotPlayer\runs` (Linux: `~/BrotatoBotPlayer/runs`).
+  [GitHub](https://github.com/devdo-eu/Brotato-Brobot/issues) and attach the newest folder from
+  `%LOCALAPPDATA%\BrotatoBrobot\runs` (Linux: `~/BrotatoBrobot/runs`).
 
 For the curious: how it works, test results, all launch options and building from source are in
 [docs](docs/README.md).

@@ -1,6 +1,6 @@
-"""ml move model through the botplayer_nn C kernel (native/nn) without numpy: for BotPlayer.exe in the native game and RL actors.
+"""ml move model through the brobot_nn C kernel (native/nn) without numpy: for Brobot.exe in the native game and RL actors.
 
-Mlkc(lib, weights): the botplayer_nn.dll or botplayer_nn.so library (ctypes) and weights: a .nn file (npz_to_nn / native/nn/nn_tool.py
+Mlkc(lib, weights): the brobot_nn.dll or brobot_nn.so library (ctypes) and weights: a .nn file (npz_to_nn / native/nn/nn_tool.py
 export) or an .npz from mlmodel.save / train_rl --export (int8 quantization on load, needs numpy; this is how RL actors
 play without a separate conversion step). Weights go to the kernel as a buffer (the kernel makes a copy), so a path with
 non-ASCII characters never reaches fopen in C. forward(feat, cat, typ) takes the lists from encode.encode and returns
@@ -29,22 +29,22 @@ def bundle_dir():
 
 
 def default_lib():
-    return os.environ.get("BOTPLAYER_NN_LIB") or os.path.join(bundle_dir(), "botplayer_nn.dll" if os.name == "nt" else "botplayer_nn.so")
+    return os.environ.get("BROBOT_NN_LIB") or os.path.join(bundle_dir(), "brobot_nn.dll" if os.name == "nt" else "brobot_nn.so")
 
 
 def default_weights():
-    return os.environ.get("BOTPLAYER_NN_WEIGHTS") or os.path.join(bundle_dir(), "move.nn")
+    return os.environ.get("BROBOT_NN_WEIGHTS") or os.path.join(bundle_dir(), "move.nn")
 
 
 RL_FILE = "move_rl.nn"
 
 
 def rl_weights():
-    """Weights of the rl policy: move_rl.nn next to BotPlayer.exe (directory of sys.executable in a PyInstaller package),
-    outside the exe next to this module; BOTPLAYER_NN_RL_WEIGHTS takes precedence. The file can be replaced without rebuilding
+    """Weights of the rl policy: move_rl.nn next to Brobot.exe (directory of sys.executable in a PyInstaller package),
+    outside the exe next to this module; BROBOT_NN_RL_WEIGHTS takes precedence. The file can be replaced without rebuilding
     the exe."""
-    if os.environ.get("BOTPLAYER_NN_RL_WEIGHTS"):
-        return os.environ["BOTPLAYER_NN_RL_WEIGHTS"]
+    if os.environ.get("BROBOT_NN_RL_WEIGHTS"):
+        return os.environ["BROBOT_NN_RL_WEIGHTS"]
     d = os.path.dirname(os.path.abspath(sys.executable)) if getattr(sys, "frozen", False) else os.path.dirname(os.path.abspath(__file__))
     return os.path.join(d, RL_FILE)
 
@@ -73,7 +73,7 @@ def int8_weights(path):
         if k.endswith(".q"):
             n = k[:-2]
             if fmt != "int8":
-                raise ValueError(f"{path}: format {fmt}, botplayer_nn takes fp32 or int8")
+                raise ValueError(f"{path}: format {fmt}, brobot_nn takes fp32 or int8")
             out[n] = (z[k].reshape(tuple(z[n + ".shape"])).astype(np.int8), z[n + ".s"].astype(np.float32))
             continue
         v = z[k].astype(np.float32)
@@ -123,9 +123,9 @@ class Mlkc:
         self.lib_path, self.weights_path = lib or default_lib(), weights or default_weights()
         for f in (self.lib_path, self.weights_path):
             if not os.path.isfile(f):
-                raise FileNotFoundError(f"nn_move: missing {f} (BotPlayer.exe without the model kernel: build_botplayer.sh with "
+                raise FileNotFoundError(f"nn_move: missing {f} (Brobot.exe without the model kernel: build_brobot.sh with "
                                         f"ML=...; --policy rl needs move_rl.nn next to the exe; outside the exe "
-                                        f"BOTPLAYER_NN_LIB and BOTPLAYER_NN_WEIGHTS or --model)")
+                                        f"BROBOT_NN_LIB and BROBOT_NN_WEIGHTS or --model)")
         self.lib = C.CDLL(self.lib_path)
         self.lib.mlk_load_mem.restype = C.c_int
         self.lib.mlk_load_mem.argtypes = [C.c_char_p, C.c_size_t]
@@ -142,11 +142,11 @@ class Mlkc:
         self.lib.mlk_dims(dims)
         self.d, self.L, self.H, self.F, self.n_cat, self.n_typ = list(dims)
         self.has_value = bool(self.lib.mlk_has_value())
-        # BOTPLAYER_NN_FORCE_PATH (tests, timing): 1 = AVX2 without VNNI (as on the Steam Deck CPU), 0 = scalar; a path
+        # BROBOT_NN_FORCE_PATH (tests, timing): 1 = AVX2 without VNNI (as on the Steam Deck CPU), 0 = scalar; a path
         # the CPU lacks cannot be forced (mlk_force). The path is shared by the library in the process, so the RL shop
         # (nn_shop loads the same file) follows it. Without the variable the kernel picks the best path.
-        if os.environ.get("BOTPLAYER_NN_FORCE_PATH", "") != "":
-            self.lib.mlk_force(int(os.environ["BOTPLAYER_NN_FORCE_PATH"]))
+        if os.environ.get("BROBOT_NN_FORCE_PATH", "") != "":
+            self.lib.mlk_force(int(os.environ["BROBOT_NN_FORCE_PATH"]))
         self.path = PATHS.get(self.lib.mlk_path(), "?")
         self._lg, self._v = (C.c_float * 9)(), C.c_float(0.0)
 
