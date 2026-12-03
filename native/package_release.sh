@@ -1,8 +1,8 @@
 #!/bin/bash
-# GitHub Release package: Brotato-BotPlayer-<version>.zip with BotPlayer.exe, the RL weights move_rl.nn and shop_rl.npz,
+# GitHub Release package: Brotato-BotPlayer-<version>.zip with BotPlayer.exe, the RL weights move_rl.nn, move_rl_z2.nn and shop_rl.npz,
 # the launcher (start_botplayer.ps1 and Start Brotato BotPlayer.bat), the bridge, the mod zip, README_INSTALL.txt and
-# LICENSE, plus SHA256SUMS.txt (zip, the exe, the two RL weight files and the training weights asset when given).
-# move_rl.nn and shop_rl.npz must be next to the exe and match the sha256 pinned in native/move_rl.txt.
+# LICENSE, plus SHA256SUMS.txt (zip, the exe, the RL weight files and the training weights asset when given).
+# move_rl.nn, shop_rl.npz (and move_rl_z2.nn with a botplayer_nn_z2 line) must be next to the exe and match the sha256 pinned in native/move_rl.txt.
 # Usage (Git Bash, from the repo root, after ML=... native/build_botplayer.sh):
 #   native/package_release.sh <version> <directory with BotPlayer.exe or BotPlayer.exe> [move_rl.npz]
 # The package goes to the same directory as the exe. The training weights (.npz) are a separate asset, never inside the zip.
@@ -23,11 +23,18 @@ GOT=$( [ -f "$B/move_rl.nn" ] && sha256sum < "$B/move_rl.nn" | cut -c1-64 || ech
 PIN=$(sed -n 's/^shop //p' "$R/native/move_rl.txt")
 GOT=$( [ -f "$B/shop_rl.npz" ] && sha256sum < "$B/shop_rl.npz" | cut -c1-64 || echo missing)
 [ "$GOT" = "$PIN" ] || { echo "shop_rl.npz in $B: sha256 $GOT, pinned $PIN" >&2; exit 1; }
+# zone 2 RL net (v1.2.15, policies.RLMove.ZONE_W): move_rl_z2.nn next to the exe when move_rl.txt has a botplayer_nn_z2 line
+Z2=$(sed -n 's/^botplayer_nn_z2 //p' "$R/native/move_rl.txt")
+if [ -n "$Z2" ]; then
+  GOT=$( [ -f "$B/move_rl_z2.nn" ] && sha256sum < "$B/move_rl_z2.nn" | cut -c1-64 || echo missing)
+  [ "$GOT" = "$Z2" ] || { echo "move_rl_z2.nn in $B: sha256 $GOT, pinned $Z2" >&2; exit 1; }
+fi
 N=Brotato-BotPlayer-$V
 T=$(mktemp -d)
 P=$T/$N
 mkdir -p "$P/godot" "$P/mod"
 cp "$B/$EXE" "$B/move_rl.nn" "$B/shop_rl.npz" "$P/"
+[ -z "$Z2" ] || cp "$B/move_rl_z2.nn" "$P/"
 cp "$R/native/start_botplayer.ps1" "$R/native/Start Brotato BotPlayer.bat" "$P/"
 cp "$R/godot/bridge.gd" "$P/godot/"
 # package version stamp in the bridge (the launcher compares it with VERSION: mixed package check)
@@ -45,6 +52,7 @@ for f in README_INSTALL.txt LICENSE start_botplayer.ps1 "Start Brotato BotPlayer
 rm -f "$B/$N.zip"
 (cd "$T" && python3 -m zipfile -c "$B/$N.zip" "$N" 2>/dev/null || python -m zipfile -c "$B/$N.zip" "$N")
 files=("$N.zip" "$EXE" move_rl.nn shop_rl.npz)
+[ -z "$Z2" ] || files+=(move_rl_z2.nn)
 if [ -n "$LINUX" ]; then
   # Linux package: the same tree with BotPlayer and start_botplayer.sh (LF) in place of the exe and the Windows launcher
   L=$T/$N-linux

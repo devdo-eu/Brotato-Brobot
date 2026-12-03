@@ -9,6 +9,7 @@ import collections
 import hashlib
 import json
 import math
+import os
 import statistics
 import time
 import random
@@ -897,6 +898,11 @@ class HelperMove(SoloMoveCharge):
     # cf on a 2-player test series: the elite is the target in 29% of states of waves >= 18 with an elite, EL_SKIP changes 14.6% of directions there
     # (1.1% of the total), step end < 100 px from an hc 2.33% → 2.42%, edge unchanged.
     EL_SKIP, EL_FROM, EL_R = False, 18, 0.0
+    # SIL_SKIP (v1.2.15): in zone 2 silesaurus projectiles were the top helper killer (120 deaths in 400 test games, the
+    # silesaurus was the helper's target in 112 of them). With SIL_SKIP, enemies of a type in SIL_TYPES are never a target.
+    # On by zone (SIL_ZONES, set_zone): 200 pairs per team size, c2 81/88 and c4 63/75 wins (McNemar p 0.023).
+    # Silesaurus lives only in zone 2, so zones 0 and 1 are unchanged. --move-set SIL_SKIP wins over the zone.
+    SIL_SKIP, SIL_TYPES, SIL_ZONES = 0, ("silesaurus_stats",), (2,)
     # Waves 16-20 (after det2; breakdown on a 2-player test series, helper replay b0e0076, 94 thousand steps,
     # 15.6 thousand HP): full veto is 4.8% of steps and 39.7% of HP (in the last 3 s before death 48.5%), HP/fruit 1.3% of steps
     # and 10.1% of HP (45.9%). With full veto solo chooses a direction with a predicted contact (hit within HIT_H) in 1128
@@ -955,6 +961,9 @@ class HelperMove(SoloMoveCharge):
             key = ("e", e.get("id"), t)
             d = math.hypot(e["pos"][0] - px, e["pos"][1] - py)
             if els and (e.get("elite") or any(math.hypot(e["pos"][0] - qx, e["pos"][1] - qy) < self.EL_R for qx, qy in els)):
+                continue
+            if self.SIL_SKIP and t in self.SIL_TYPES:
+                self.h_count["helper: silesaurus not a target"] += 1
                 continue
             dino = self.JUNGLE_EGG and t in self.DINO_EGGS
             if t in self.EGGS or dino:
@@ -1149,6 +1158,9 @@ class HelperMove(SoloMoveCharge):
 
     def set_zone(self, zone):
         self.SHOT_PRED = 1 if zone in self.SP_ZONES else 0
+        # SIL_SKIP by zone, unless --move-set set it (an instance attribute before the first set_zone)
+        if "SIL_SKIP" not in vars(self) or getattr(self, "_sil_by_zone", False):
+            self.SIL_SKIP, self._sil_by_zone = (1 if zone in self.SIL_ZONES else 0), True
 
     def _decide_fast(self, s):
         out = self._decide_core(s)
@@ -1487,15 +1499,21 @@ class RLMove:
     # model decides. The executed direction goes to the model's prev_dir. 0 = decisions unchanged bit for bit
     # (BotPlayer.exe sets 1 since v1.2.9).
     RL_FRUIT, RF_R = 0, 300.0
+    # ZONE_W (v1.2.15, a separate jungle net): on set_zone(z) the model from <weights>_z<z><ext> next to the base weights
+    # (e.g. move_rl_z2.nn next to move_rl.nn) when that file exists, otherwise the base weights. NNMove settings from
+    # --move-set (FAR_FROM_VIEW, FAR_MAX, SAMPLE, TEMP) and the previous direction carry over to the new model. 0 = unchanged.
+    ZONE_W = 0
 
     def __init__(self, seed, model=None, **_):
         import nn_move
         self.helper = RLFruitHelper(seed)
         self.shadow = self.helper
+        self._seed, self._base = seed, model or nn_move.rl_weights()
+        self._ml_path = self._base
         # missing or broken weights or botplayer_nn.dll (antivirus, BotPlayer.exe copied alone): helper movement for the whole run
         # instead of an exception, after which the exe exits with code 1 and the bridge restarts it without end
         try:
-            self.ml = NNMove(seed, model=model or nn_move.rl_weights())
+            self.ml = NNMove(seed, model=self._base)
             self.use = "rl"
         except (OSError, ValueError) as e:
             self.ml = None
@@ -1529,6 +1547,31 @@ class RLMove:
 
     def set_zone(self, z):
         self.helper.set_zone(z)
+        if self.ZONE_W and self.ml is not None:
+            self._zone_model(z)
+
+    def zone_path(self, z):
+        """Weights for zone z (ZONE_W): <weights>_z<z><ext> when the file exists, otherwise the base weights."""
+        root, ext = os.path.splitext(self._base)
+        p = f"{root}_z{z}{ext}" if z is not None else self._base
+        return p if os.path.exists(p) else self._base
+
+    def _zone_model(self, z):
+        p = self.zone_path(z)
+        if p == self._ml_path:
+            return
+        old = self.ml
+        try:
+            new = NNMove(self._seed, model=p)
+        except (OSError, ValueError) as e:
+            print(f"{self.NOTE}: zone {z} model unavailable ({ascii(e)}), keep {os.path.basename(self._ml_path)}", flush=True)
+            return
+        for k in ("FAR_FROM_VIEW", "FAR_MAX", "SAMPLE", "TEMP"):  # --move-set settings on the instance
+            if k in vars(old):
+                setattr(new, k, vars(old)[k])
+        new.prev_dir = old.prev_dir
+        self.ml, self._ml_path = new, p
+        print(f"{self.NOTE}: zone {z} model {os.path.basename(p)}", flush=True)
 
     def coop_index(self, k):
         if hasattr(self.helper, "coop_index"):
