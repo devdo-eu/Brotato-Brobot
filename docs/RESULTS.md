@@ -1,7 +1,8 @@
 # Results
 
 All series here were played headless in Docker at danger 6 (Nightmare), base zone, endless mode, with the full
-shop pool and both DLC (Abyssal Terrors, Primal Dread), game build 26406319 (1.2.0.1). Each game is a whole co-op
+shop pool and both DLC (Abyssal Terrors, Primal Dread), game build 26406319 (1.2.0.1), unless a section names another
+zone or build. Each game is a whole co-op
 team of the same policy. The Docker harness of this repository owns no DLC (see [HARNESS.md](HARNESS.md)), so these
 numbers cannot be reproduced with it; they are kept here as the record of how the shipped policies were chosen.
 
@@ -21,6 +22,26 @@ and no loss in the other team sizes.
 | 2 CPU | 101–200 | 100 | 26.60 | 95/100 |
 | 3 CPU | 1101–1200 | 100 | 26.04 | 94/100 |
 | 4 CPU | 1101–1200 | 100 | 25.29 | 90/100 |
+
+## RL jungle net (zone 2)
+
+Shipped since v1.2.15 as `move_rl_z2.nn`. In the jungle (Primal Dread zone, zone 2) the RL CPU loads this net in
+place of RL movement model v3 (`policies.RLMove.ZONE_W`, set by `BotPlayer.exe`); in zones 0 and 1 it plays v3 as before.
+The net is v3 fine-tuned with PPO in zone 2 on game build 27087826 (1.2.0.5), with the same far view
+(`FAR_FROM_VIEW=1 FAR_MAX=48`). Series in zone 2 on build 27087826, seeds 101–200, RL CPUs with the jungle net against
+the same teams with v3:
+
+| Team | Pairs | Last wave, capped at 20 | Last wave, uncapped | Wins |
+| --- | --- | --- | --- | --- |
+| 2 players | 100 | 16.59 vs 12.17 (+4.42, p < 0.001) | 18.26 vs 12.33 (+5.93, p < 0.001) | 19 vs 2 (McNemar p < 0.001) |
+| 4 players | 100 | 16.39 vs 11.90 (+4.49, p < 0.001) | 16.64 vs 12.07 (+4.57, p < 0.001) | 4 vs 2 (p 0.69) |
+
+## Helper in the jungle: silesaurus skip
+
+Since v1.2.15 Helper does not pick a silesaurus as its target in zone 2 (`policies.HelperMove.SIL_SKIP`, on by zone).
+In 400 zone 2 test games silesaurus projectiles killed a Helper 120 times, and in 112 of those deaths the silesaurus
+was its target. Zone 2 series on build 26406319, 200 pairs per team size: wins 88 against 81 with 2 CPUs and 75
+against 63 with 4 CPUs (McNemar p 0.023), capped difference +0.36. Zones 0 and 1 have no silesaurus and are unchanged.
 
 ## RL movement model v3
 

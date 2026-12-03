@@ -66,8 +66,11 @@ DEFAULTS = ["--external-game", "--move-policy", "helper", "--shop-policy", "help
 # play with FAR_FROM_VIEW=0 FAR_MAX=0. --move-set on the command line wins over RELEASE_SETTINGS.
 # v1.2.13: ball_and_chain pricing in the Helper shop (policies.HelperShop.BALL_CHAIN_PRICE) and its ban in the RL shop
 # (policies.NNShop.RL_BAN_BALL_CHAIN) are on by default in policies.py
+# v1.2.15: a separate RL net for zone 2 (policies.RLMove.ZONE_W) from move_rl_z<zone>.nn next to move_rl.nn when the
+# file is in the release (sha256 in move_rl.txt, line botplayer_nn_z2); without the file the base weights as in v1.2.14.
+# The Helper skips silesaurus as a target in zone 2 (policies.HelperMove.SIL_SKIP, by zone in policies.py).
 RELEASE_SETTINGS = {"helper": {"MECA_FRUIT": 1, "CELERY_BAN": 2, "NEXT_WAVE_PEACOCK": 1, "NEXT_WAVE_PENALTY": 3, "EARLY_RISKY_BAN": 9},
-              "rl": {"RL_FRUIT": 1, "RL_BAN_RISKY": 1, "FAR_FROM_VIEW": 1, "FAR_MAX": 48}}
+              "rl": {"RL_FRUIT": 1, "RL_BAN_RISKY": 1, "FAR_FROM_VIEW": 1, "FAR_MAX": 48, "ZONE_W": 1}}
 POLICIES = {"helper": "helper", "rl": "rl"}
 
 
@@ -83,6 +86,17 @@ def replay(out, games, view=True, fog=True, policy="helper"):
                         move = policies.MOVE[policy](row["seed"])
                         for k, v in RELEASE_SETTINGS.get(policy, {}).items():
                             setattr(move, k, v)
+                        # zone and CPU index from the game's meta.json (as run.py with meta from the bridge): SHOT_PRED,
+                        # SIL_SKIP and the zone net by zone; exe check data without meta.json plays as before
+                        mp = os.path.join(g, "meta.json")
+                        if os.path.exists(mp):
+                            meta = json.load(open(mp, encoding="utf-8"))
+                            if meta.get("zone") is not None and hasattr(move, "set_zone"):
+                                move.set_zone(meta["zone"])
+                            if meta.get("cpu_index") is not None and hasattr(move, "coop_index"):
+                                move.coop_index(meta["cpu_index"])
+                            print(f"replay: {os.path.basename(os.path.normpath(g))} zone {meta.get('zone')} cpu {meta.get('cpu_index')} "
+                                  f"SHOT_PRED {getattr(move, 'SHOT_PRED', None)} SIL_SKIP {getattr(move, 'SIL_SKIP', None)}", file=sys.stderr, flush=True)
                     s = row["state"]
                     v = kinematics.threat_view(kinematics.honest_view(s, view, fog), kinematics.THREAT_R)
                     f.write(json.dumps({"g": os.path.basename(os.path.normpath(g)), "f": s["f"],

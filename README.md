@@ -19,7 +19,7 @@ On Steam, keep the game up to date and do not use a beta branch (right-click Bro
 
 ## Install on Windows
 
-1. Download `Brotato-BotPlayer-1.2.14.zip` from the
+1. Download `Brotato-BotPlayer-1.2.15.zip` from the
    [latest release](https://github.com/devdo-eu/Brotato-BotPlayer/releases/latest).
 2. Unpack it into a new, empty folder, for example `C:\Games\BrotatoBotPlayer`.
 3. Double-click `Start Brotato BotPlayer.bat` in that folder. The first time, Windows may ask whether to run a file
@@ -48,9 +48,9 @@ please tell us how it went (see "Something went wrong" below).
    With that switch on, Steam installs the Windows version of the game (it then runs through Proton), and the mod
    cannot use it.
 2. On the Steam Deck, switch to Desktop Mode (Steam button > Power > Switch to Desktop).
-3. Download `Brotato-BotPlayer-1.2.14-linux.tar.gz` from the
+3. Download `Brotato-BotPlayer-1.2.15-linux.tar.gz` from the
    [latest release](https://github.com/devdo-eu/Brotato-BotPlayer/releases/latest).
-4. Right-click the file > Extract > Extract archive here. You get a folder `Brotato-BotPlayer-1.2.14-linux`.
+4. Right-click the file > Extract > Extract archive here. You get a folder `Brotato-BotPlayer-1.2.15-linux`.
 5. Open that folder, right-click an empty spot > Open Terminal Here, type `./start_botplayer.sh` and press Enter.
 6. To play from Game Mode later: in Steam (still in Desktop Mode) choose Games > Add a Non-Steam Game to My Library >
    Browse, switch the file type to "All files" and pick `start_botplayer.sh`. From then on start it from your library.
@@ -68,8 +68,8 @@ The Windows zip does not work through Proton. On Linux and the Steam Deck use th
 ## Helper or RL?
 
 Helper plays by rules we wrote by hand: keep away from danger, collect materials, buy what fits its weapons. RL
-learned to play by itself, by practising over many games, and moves and shops in its own way. Both play well; pick the
-one you like, or mix both in one team.
+learned to play by itself, by practising over many games, and moves and shops in its own way. In the jungle (Primal
+Dread) RL uses a model trained there on Brotato 1.2.0.5. Both play well; pick the one you like, or mix both in one team.
 
 ## Something went wrong
 

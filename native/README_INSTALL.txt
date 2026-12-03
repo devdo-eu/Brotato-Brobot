@@ -1,12 +1,13 @@
 Brotato-BotPlayer: CPU teammates for Brotato co-op (Windows; Linux and Steam Deck experimental)
 
-You need your own copy of Brotato, version 1.2.x (tested with 1.2.0.1). The bridge does not load in older versions
+You need your own copy of Brotato, version 1.2.x (tested with 1.2.0.1 and 1.2.0.5). The bridge does not load in older versions
 such as 1.1.13.2; on Steam update the game and leave any beta (Properties > Betas: None). This package contains no
 game files.
 
 Contents
   BotPlayer.exe                 the CPU player process (one per CPU, started by the game)
   move_rl.nn                  movement weights of the RL CPU (must stay next to BotPlayer.exe)
+  move_rl_z2.nn               movement weights of the RL CPU in the jungle, zone 2 (next to BotPlayer.exe)
   shop_rl.npz                   shop weights of the RL CPU (must stay next to BotPlayer.exe)
   Start Brotato BotPlayer.bat   double-click to start (runs start_botplayer.ps1)
   start_botplayer.ps1           the launcher
@@ -60,6 +61,8 @@ CPU types
           waves 1-9.
           Since v1.2.13 Helper prices ball_and_chain by the team DPS it costs (its weapon cooldown floor slows
           fast weapons) and usually skips it.
+          Since v1.2.15 in the jungle (Primal Dread zone) Helper does not pick a silesaurus as its target
+          (its projectiles were the main cause of Helper deaths there; more wins in test series of 200 pairs).
   RL     movement from a model trained with reinforcement learning; shop, level-ups and crates from a learned
           shop model (S4d since v1.2.6); since v1.2.8 it spends Primal Dread meca parts with the Helper rule
           (more wins in co-op test series: 42 against 17 differing pairs). Since v1.2.9 it walks to a meca
@@ -70,7 +73,9 @@ CPU types
           enemies on screen and outside the fog (level with v2 in test series of 800 pairs). It wears a
           chrome robot skull with red glowing eyes. In the test series the v2 movement beat Helper in teams of
           2 and was level with it in teams of 4; the RL CPU of release v1.2 was level with Helper in teams of 3
-          (see docs/RESULTS.md on GitHub). Without move_rl.nn it moves like Helper; without shop_rl.npz it buys, levels up
+          (see docs/RESULTS.md on GitHub). Since v1.2.15 it moves in the jungle (Primal Dread zone) with a
+          separate model trained there on Brotato 1.2.0.5 (move_rl_z2.nn); in the other zones as before.
+          Without move_rl.nn it moves like Helper; without shop_rl.npz it buys, levels up
           and opens crates like Helper.
           Known issue: in a big crowd an RL CPU can get stuck for a few seconds in a map corner, pushing
           into the wall (movement model, unchanged since v1.2).
@@ -89,6 +94,6 @@ Logs
 
 Mod
   mod\Brotato-BotPlayer.zip goes to <game directory>\mods\ for games started through Godot Mod Loader; BotPlayer.exe,
-  move_rl.nn and shop_rl.npz go next to Brotato.exe. The launcher above does not need it.
+  move_rl.nn, move_rl_z2.nn and shop_rl.npz go next to Brotato.exe. The launcher above does not need it.
 
 Source, results and issues: https://github.com/devdo-eu/Brotato-BotPlayer
