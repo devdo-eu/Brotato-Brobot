@@ -1,6 +1,4 @@
 Brotato-Brobot: CPU teammates for Brotato co-op (Windows; Linux and Steam Deck experimental)
-Until v1.2.15 this project was called Brotato-BotPlayer (BotPlayer.exe). After an update from that version unpack
-this package into a new folder; the old folder can be deleted.
 
 You need your own copy of Brotato, version 1.2.x (tested with 1.2.0.1 and 1.2.0.5). The bridge does not load in older versions
 such as 1.1.13.2; on Steam update the game and leave any beta (Properties > Betas: None). This package contains no
@@ -97,7 +95,5 @@ Logs
 Mod
   mod\Brotato-Brobot.zip goes to <game directory>\mods\ for games started through Godot Mod Loader; Brobot.exe,
   move_rl.nn, move_rl_z2.nn and shop_rl.npz go next to Brotato.exe. The launcher above does not need it.
-  The mod id changed in v1.2.16 to Brotato-Brobot: remove an older mods\Brotato-BotPlayer.zip, or the game loads
-  both bridges.
 
 Source, results and issues: https://github.com/devdo-eu/Brotato-Brobot

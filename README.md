@@ -3,9 +3,6 @@
 Play Brotato co-op with computer teammates. This mod adds up to three CPU players to your team: they walk, fight,
 shop and level up on their own, so you can play a co-op run alone.
 
-Until v1.2.15 this project was called Brotato-BotPlayer, and its CPU program BotPlayer.exe. Coming from that version,
-unpack the new package into a new folder (see below); old links to Brotato-BotPlayer lead here.
-
 ![The shop with a human player (left) and two CPU teammates: RL with the robot skull (middle), Helper with the small screen (right)](docs/shop.png)
 
 You can tell the CPU players apart from humans at a glance: a Helper CPU wears a small screen over its eyes, an RL CPU
