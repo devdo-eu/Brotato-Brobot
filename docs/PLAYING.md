@@ -40,8 +40,8 @@ store. The modded Steam build also starts when Steam is not running, but then th
 Steam, and the other way round.
 
 The game must be version 1.2.x: in older versions such as 1.1.13.2 the bridge does not load, and the launcher stops
-with a message when it finds an older version in the game's `.pck`. The bridge was tested with game version 1.2.0.1
-(Steam); 1.2.0.3 checked by code review, live test pending. Other
+with a message when it finds an older version in the game's `.pck`. The bridge was tested with game versions 1.2.0.1
+and 1.2.0.5 (Steam); 1.2.0.3 checked by code review. Other
 stores (GOG, Epic) should work, since the bridge does not depend on the platform, but they have not been tested.
 
 ## Install on Linux and Steam Deck (experimental)
