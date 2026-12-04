@@ -1015,12 +1015,6 @@ func _cpu_slots_save() -> void:
 func _cpu_slots_load() -> Dictionary:
 	var p := _cpu_slots_path()
 	var f := File.new()
-	# v1.2.16 renamed the project from Brotato-BotPlayer: a run saved by v1.2.15 or older has its CPU slot map in the old
-	# BrotatoBotPlayer folder; it is read from there when the new folder has none (saves always go to BrotatoBrobot)
-	if p != "" and not f.file_exists(p) and _arg("cpu-slots", "") == "":
-		var old := p.get_base_dir().get_base_dir().plus_file("BrotatoBotPlayer").plus_file("cpu_slots.json")
-		if f.file_exists(old):
-			p = old
 	if p == "" or not f.file_exists(p) or f.open(p, File.READ) != OK:
 		return {}
 	var r := JSON.parse(f.get_as_text())
@@ -6114,9 +6108,7 @@ func _mei_cleanup() -> void:
 	while n != "":
 		if d.current_is_dir() and n.begins_with("_MEIdel_"):
 			cands.append(n)
-		elif d.current_is_dir() and n.begins_with("_MEI") and (d.file_exists(tmp.plus_file(n).plus_file("brobot_commit.txt"))
-				or d.file_exists(tmp.plus_file(n).plus_file("botplayer_commit.txt"))  # BotPlayer.exe v1.2.14–v1.2.15 (old name)
-				or d.file_exists(tmp.plus_file(n).plus_file("heur2_commit.txt"))):  # heur2_commit.txt: the CPU exe up to v1.2.13
+		elif d.current_is_dir() and n.begins_with("_MEI") and d.file_exists(tmp.plus_file(n).plus_file("brobot_commit.txt")):
 			cands.append(n)
 		n = d.get_next()
 	d.list_dir_end()
