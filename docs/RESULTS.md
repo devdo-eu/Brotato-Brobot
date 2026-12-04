@@ -50,6 +50,17 @@ map. Zone 2 series on build 27087826, wins in teams with 2 and 4 players:
 Deaths of the human stand-in in the same team: against the first laser-trained net 0.011 more per wave on the waves
 both teams reached (p 0.14); against the v1.2.15 net 0.019 fewer per wave (p 0.087). Neither difference is significant.
 
+Since v1.2.18 the jungle net is a later PPO snapshot on the same laser encoding. Against the v1.2.17 net, zone 2 on
+build 27087826, seeds 101–300, 200 pairs per team size:
+
+| Team | Wins | Last wave, capped at 20 |
+| --- | --- | --- |
+| 2 players | 102 vs 110 (McNemar p 0.49) | −0.15 |
+| 4 players | 123 vs 89 (p 0.001) | +1.58 |
+
+With 2 players the two nets are level; with 4 players the new net wins clearly more often. Deaths of the human
+stand-in in the same team: 0.004 more per wave on the waves both teams reached (p 0.60, not significant).
+
 ## Helper in the jungle: silesaurus skip
 
 Since v1.2.15 Helper does not pick a silesaurus as its target in zone 2 (`policies.HelperMove.SIL_SKIP`, on by zone).

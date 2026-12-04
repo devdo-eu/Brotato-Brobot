@@ -65,8 +65,9 @@ that zone on Brotato 1.2.0.5 (`move_rl_z2.nn`). Against v3 in the jungle, 100 pa
 and the RL CPU: 2 players last wave capped at 20 +4.42 and wins 19 / 2; 4 players +4.49 and wins 4 / 2. In the other
 zones RL plays v3 as before. Since v1.2.17 the jungle net also sees the tyrannosaurus laser of wave 20 along its beam;
 against the v1.2.15 net (100 pairs) it won 57 against 19 games with 2 players and 49 against 4 with 4 players; the
-human stand-in died about as often (differences not significant). Helper no longer targets silesaurus in the
-jungle (wins 88 / 81 with 2 CPUs and 75 / 63
-with 4 CPUs on 200 pairs). See [RESULTS.md](RESULTS.md#rl-jungle-net-zone-2).
+human stand-in died about as often (differences not significant). Since v1.2.18 a later snapshot of that net wins
+123 against 89 games with 4 players over the v1.2.17 net and is level with it with 2 players (102 / 110).
+Helper no longer targets silesaurus in the jungle (wins 88 / 81 with 2 CPUs and 75 / 63 with 4 CPUs on 200
+pairs). See [RESULTS.md](RESULTS.md#rl-jungle-net-zone-2).
 
 Full tables, tests and weight checksums: [RESULTS.md](RESULTS.md).

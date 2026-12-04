@@ -75,7 +75,8 @@ CPU types
           2 and was level with it in teams of 4; the RL CPU of release v1.2 was level with Helper in teams of 3
           (see docs/RESULTS.md on GitHub). Since v1.2.15 it moves in the jungle (Primal Dread zone) with a
           separate model trained there on Brotato 1.2.0.5 (move_rl_z2.nn); since v1.2.17 that model also sees
-          the laser of the wave 20 tyrannosaurus along its beam. In the other zones as before.
+          the laser of the wave 20 tyrannosaurus along its beam. Since v1.2.18 it uses a later
+          version of that model, stronger in teams of 4. In the other zones as before.
           Without move_rl.nn it moves like Helper; without shop_rl.npz it buys, levels up
           and opens crates like Helper.
           Known issue: in a big crowd an RL CPU can get stuck for a few seconds in a map corner, pushing
