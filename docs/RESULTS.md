@@ -39,15 +39,16 @@ the same teams with v3:
 Since v1.2.17 the jungle net is a newer PPO snapshot trained in zone 2 on 1.2.0.5 with the laser encoding: the
 tyrannosaurus laser of wave 20 is a token at the point of the beam closest to the player, with its direction, half width
 and phase (active, time to switch on and off); up to v1.2.16 the net saw the laser only at its origin, usually off the
-map. Two steps of zone 2 series on build 27087826, wins in teams with 2 and 4 players:
+map. Zone 2 series on build 27087826, wins in teams with 2 and 4 players:
 
 | Comparison | Pairs | 2 players | 4 players |
 | --- | --- | --- | --- |
 | first laser-trained net (not released here) vs the v1.2.15 net | 100 (seeds 101–200) | 38 vs 19 | 34 vs 4 |
 | v1.2.17 net vs that first laser-trained net | 200 (seeds 101–300) | 110 vs 83 (McNemar p 0.011), last wave capped at 20 +0.40 | 89 vs 70 (p 0.061), +0.71 |
+| v1.2.17 net vs the v1.2.15 net, directly | 100 (seeds 101–200) | 57 vs 19 (p < 0.001), last wave capped at 20 +0.88 | 49 vs 4 (p < 0.001), +0.03 |
 
-The cost: with the v1.2.17 net the human stand-in in the same team died 0.011 times more per wave on the waves both
-teams reached (p 0.14, not significant).
+Deaths of the human stand-in in the same team: against the first laser-trained net 0.011 more per wave on the waves
+both teams reached (p 0.14); against the v1.2.15 net 0.019 fewer per wave (p 0.087). Neither difference is significant.
 
 ## Helper in the jungle: silesaurus skip
 
