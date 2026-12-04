@@ -63,6 +63,22 @@ def _f(x, default=0.0):
     return default if x is None else float(x)
 
 
+def _is_laser(q):
+    sl = q.get("slash")
+    return bool(q.get("laser")) and isinstance(sl, dict) and bool(sl.get("seg"))
+
+
+def _laser_pt(q, px, py):
+    """Point of the laser beam slash.seg closest to (px, py), as in kinematics.seg_dist; None for other projectiles."""
+    if not _is_laser(q):
+        return None
+    (ax, ay), (bx, by) = q["slash"]["seg"]
+    vx, vy = bx - ax, by - ay
+    L2 = vx * vx + vy * vy
+    u = 0.0 if L2 <= 0 else min(max(((px - ax) * vx + (py - ay) * vy) / L2, 0.0), 1.0)
+    return ax + u * vx, ay + u * vy
+
+
 def _enemy_row(e, px, py, me):
     dx, dy = _rel(e, px, py)
     vx, vy = e.get("vel") or (0.0, 0.0)
@@ -126,12 +142,21 @@ def encode(s, prev_dir=0, n_tok=N_TOK, far_from_view=False, far_max=0):
         feat.append(_enemy_row(e, px, py, me))
         cat.append(9)
         typ.append(type_id(e.get("type")))
-    for q in _sorted(s.get("projectiles") or [], px, py, cap["projectile"]):
-        dx, dy = _rel(q, px, py)
+    # Laser (the tyrannosaurus of wave 20 in zone 2): the token sits at the point of the beam slash.seg closest to the
+    # player (pos of a laser is its origin, often off the map), projectiles sort by that point, and fields 11-17 carry the
+    # laser features. Other projectiles encode bit for bit as before (fields 11-17 zero).
+    prj = [(_laser_pt(q, px, py) or q["pos"], q) for q in s.get("projectiles") or []]
+    prj = sorted(prj, key=lambda t: (t[0][0] - px) ** 2 + (t[0][1] - py) ** 2)[:cap["projectile"]]
+    for (qx, qy), q in prj:
+        dx, dy = (qx - px) / SCALE, (qy - py) / SCALE
         vx, vy = q.get("vel") or (0.0, 0.0)
+        sl = q["slash"] if _is_laser(q) else None
+        dr = (sl.get("dir") or (0.0, 0.0)) if sl else (0.0, 0.0)
         feat.append(_row(dx, dy, vx / SCALE, vy / SCALE, q.get("r") or 0.0,
                          ((q.get("dmg") or 0) / 50.0, bool(q.get("sinus")), bool(q.get("slash")), bool(q.get("rotating")),
-                          bool(q.get("arming")))))
+                          bool(q.get("arming")))
+                         + ((True, dr[0], dr[1], _f(sl.get("half_w")) / 50.0, bool(sl.get("active")),
+                             min(max(_f(sl.get("t_on")), 0.0), 5.0), min(max(_f(sl.get("t_off")), 0.0), 5.0)) if sl else ())))
         cat.append(2)
         typ.append(0)
     bi = s.get("births_info_all") or s.get("births_info")

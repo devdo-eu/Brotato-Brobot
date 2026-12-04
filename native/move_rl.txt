@@ -6,6 +6,6 @@ brobot_nn 211960e9ab016676052f1bef40e0116ea35b819a57b217dbec2fe7c2c4d37974
 # Shop of the RL CPU since v1.2.6: the S4d shop model (shop, level-ups, crates; ml/shop_rl_v2.txt, shop_rl_v2_int8.npz)
 # as shop_rl.npz next to Brobot.exe. package_release.sh checks the shop line.
 shop 1742fcc6d86e1fd2e9b64e8e2c5272f7b9e7765c732f4701705b3720e9594443
-# Zone 2 (jungle) RL movement net since v1.2.15: a PPO snapshot trained on Brotato 1.2.0.5 in zone 2, the file move_rl_z2.nn
+# Zone 2 (jungle) RL movement net since v1.2.15 (since v1.2.17 a snapshot trained with the laser encoding): the file move_rl_z2.nn
 # next to Brobot.exe (policies.RLMove.ZONE_W=1 in RELEASE_SETTINGS). package_release.sh checks the brobot_nn_z2 line.
-brobot_nn_z2 91d1689d5f439d99def1567d4033c8ce11dfa888a504a2be5464b2edfc440559
+brobot_nn_z2 817dcad45850e02e6be3ee57c1a9f6774f831a7fe1bf71d65dfb8666763b153c

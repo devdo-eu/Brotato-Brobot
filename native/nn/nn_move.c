@@ -53,7 +53,7 @@ static uint8_t *blo; /* with abits 15 the low byte (a + 16384) & 255 for VNNI */
 static int16_t *bq16;
 static int abits = 15; /* activation bits: 15 (int16, default) or 8 (int8, the first version) */
 static float bsa[MAXN];
-static int cap_n = 0;
+static int cap_n = 0, cap_d = 0; /* activation buffers for cap_n tokens at width cap_d */
 static int path = -1; /* 2 VNNI, 1 AVX2, 0 scalar; -1 not selected yet */
 
 static int detect(void) {
@@ -173,7 +173,10 @@ API void mlk_dims(int32_t *out) {
 }
 
 static void ensure(int n) {
-    if (n <= cap_n) return;
+    /* d of the current model: after a wider model is loaded in the same process (e.g. the zone net of RLMove.ZONE_W)
+     * buffers sized for the old d would be too small */
+    if (n <= cap_n && M.d <= cap_d) return;
+    if (n < cap_n) n = cap_n;
     int d = M.d;
     free(bx); free(bh); free(bh2); free(ba); free(bq); free(blo); free(bq16); free(bkt);
     bx = malloc(sizeof(float) * n * d);
@@ -184,7 +187,7 @@ static void ensure(int n) {
     blo = malloc((size_t)n * 4 * d);
     bq16 = malloc(sizeof(int16_t) * (size_t)n * 4 * d);
     bkt = malloc(sizeof(float) * (size_t)d * ((n + 7) & ~7));
-    cap_n = n;
+    cap_n = n; cap_d = d;
 }
 
 static inline __attribute__((always_inline)) void ln(const float *x, float *y, int n, int d, const float *g, const float *b) {

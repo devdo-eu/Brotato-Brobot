@@ -63,7 +63,10 @@ significant gain. See [RESULTS.md](RESULTS.md#rl-movement-model-v3).
 Since v1.2.15 the RL CPU moves in the jungle (Primal Dread zone) with a separate net, v3 trained further with PPO in
 that zone on Brotato 1.2.0.5 (`move_rl_z2.nn`). Against v3 in the jungle, 100 pairs each in teams of a human stand-in
 and the RL CPU: 2 players last wave capped at 20 +4.42 and wins 19 / 2; 4 players +4.49 and wins 4 / 2. In the other
-zones RL plays v3 as before. Helper no longer targets silesaurus in the jungle (wins 88 / 81 with 2 CPUs and 75 / 63
+zones RL plays v3 as before. Since v1.2.17 the jungle net also sees the tyrannosaurus laser of wave 20 along its beam;
+in 200 pairs it won 110 against 83 games with 2 players and 89 against 70 with 4 players over the first laser-trained
+net, at a small, not significant cost in deaths of the human stand-in. Helper no longer targets silesaurus in the
+jungle (wins 88 / 81 with 2 CPUs and 75 / 63
 with 4 CPUs on 200 pairs). See [RESULTS.md](RESULTS.md#rl-jungle-net-zone-2).
 
 Full tables, tests and weight checksums: [RESULTS.md](RESULTS.md).
