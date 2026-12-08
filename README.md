@@ -40,7 +40,7 @@ Where your game comes from decides how you start it:
 
 ## Install on Linux and Steam Deck (experimental)
 
-On 8 December 2026 we tested the mod on a PC with the latest Ubuntu: the CPU players loaded and played correctly.
+On 8 December 2026 we tested the mod on a PC with Ubuntu 26.04 LTS: the CPU players loaded and played correctly.
 Nobody has tried it on a real Steam Deck yet. If you try it, please tell us how it went (see "Something went wrong"
 below).
 

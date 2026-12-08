@@ -6,7 +6,7 @@ launcher `start_brobot.sh` in place of `Brobot.exe` and the PowerShell launcher.
 [README](../README.md#install-on-linux-and-steam-deck-experimental); launcher options:
 [PLAYING.md](PLAYING.md#install-on-linux-and-steam-deck-experimental).
 
-On 8 December 2026 the mod was tested on a PC with the latest Ubuntu: the CPU players loaded and played correctly.
+On 8 December 2026 the mod was tested on a PC with Ubuntu 26.04 LTS: the CPU players loaded and played correctly.
 Nobody has run it on a real Steam Deck yet. Reports are welcome in the issues.
 
 ## Requirements
