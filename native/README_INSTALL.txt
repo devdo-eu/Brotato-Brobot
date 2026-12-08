@@ -39,7 +39,8 @@ Linux and Steam Deck (experimental; the -linux.tar.gz package)
   rest is the same. It needs the native Linux version of Brotato (in Steam: Properties > Compatibility, the forced
   compatibility tool switched off). On the Steam Deck use Desktop Mode, unpack the package, open a terminal in its
   folder and run ./start_brobot.sh. Options: --game-dir DIR, --no-steam, --port N, --cpu-policy rl, --log
-  (logs in ~/BrotatoBrobot/runs), --no-update-check. Not yet tested on a real Steam Deck.
+  (logs in ~/BrotatoBrobot/runs), --no-update-check. Tested on 8 December 2026 on a PC with the
+  latest Ubuntu: the CPU players loaded and played correctly. Not yet tested on a real Steam Deck.
 
 Update check
   Before the start the launcher asks GitHub once for the latest release (api.github.com, User-Agent

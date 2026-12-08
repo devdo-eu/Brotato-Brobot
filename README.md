@@ -40,8 +40,9 @@ Where your game comes from decides how you start it:
 
 ## Install on Linux and Steam Deck (experimental)
 
-This version works in our tests on Linux computers, but nobody has tried it on a real Steam Deck yet. If you try it,
-please tell us how it went (see "Something went wrong" below).
+On 8 December 2026 we tested the mod on a PC with the latest Ubuntu: the CPU players loaded and played correctly.
+Nobody has tried it on a real Steam Deck yet. If you try it, please tell us how it went (see "Something went wrong"
+below).
 
 1. Install Brotato in Steam and start it once. Use the normal Linux version of the game: right-click Brotato >
    Properties > Compatibility, and leave "Force the use of a specific Steam Play compatibility tool" switched off.
