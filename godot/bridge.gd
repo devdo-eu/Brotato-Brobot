@@ -1293,11 +1293,14 @@ func _cpu_exe_path() -> String:
 		return ""
 	if p != "":
 		return p
-	# next to the game or (mod through Mod Loader) in the mods/ directory next to the mod zip. Without the file the path
-	# next to the game (for the message).
+	# the copy the Workshop mod unpacked from its zip (mod_main.gd, brobot_exe_dir meta), next to the game or (mod through
+	# Mod Loader) in the mods/ directory next to the mod zip. Without the file the path next to the game (for the message).
 	var d := OS.get_executable_path().get_base_dir()
 	var n := _cpu_exe()
-	for c in [d.plus_file(n), d.plus_file("mods").plus_file(n)]:
+	var cands := [d.plus_file(n), d.plus_file("mods").plus_file(n)]
+	if Engine.has_meta("brobot_exe_dir"):
+		cands.push_front(str(Engine.get_meta("brobot_exe_dir")).plus_file(n))
+	for c in cands:
 		if File.new().file_exists(c):
 			if OS.get_name() != "Windows" and not cpu_exe_chmod:
 				cpu_exe_chmod = true
