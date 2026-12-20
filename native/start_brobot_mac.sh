@@ -21,17 +21,25 @@
 #   override.cfg                                  written by this script (only the bridge autoload)
 #   steam_appid.txt                               1942280, unless --no-steam (the game runs with this folder as its
 #                                                 working directory, which is where Steamworks looks for it)
-#   .source .version .starter                     bookkeeping of this script
+#   rl/                                           the RL kernel brobot_nn.so (built here by nn/build_nn_mac.sh) and the
+#                                                 checked copies of the RL weights (see below)
+#   .source .version .starter .kernel             bookkeeping of this script
 # The work folder must be outside the game directory, the Steam folder, the save folder and this clone.
 #
+# RL weights (--cpu-policy rl): downloaded by you from https://github.com/devdo-eu/Brotato-Brobot/releases into
+# --rl-dir (default ~/BrotatoBrobot/rl, outside the clone): move_rl.nn, shop_rl.npz and, when present, move_rl_z2.nn.
+# Each file is used only when its sha256 matches native/move_rl.txt; a missing or mismatching file gives a warning and
+# the CPU players use the Helper instead. The kernel is built once (clang) and rebuilt when the nn sources change.
+# The folder --rl-dir is only read.
+#
 # Usage: ./start_brobot_mac.sh [--game-dir DIR] [--no-steam] [--log] [--port 47770] [--cpu-policy helper|rl]
-#   [--work-dir DIR] [--python PATH] [--prepare-only] [--no-update-check] [-- extra game arguments]
+#   [--work-dir DIR] [--rl-dir DIR] [--python PATH] [--prepare-only] [--no-update-check] [-- extra game arguments]
 # Needs Python 3.13 (python.org installer or Homebrew) and the Xcode command line tools (clang).
 # No network call; to update: git pull. (--no-update-check is accepted and does nothing.)
 set -u
 DIR=$(cd "$(dirname "$0")" && pwd -P)
 REPO=$(cd "$DIR/.." && pwd -P)
-GAME_DIR=""; NO_STEAM=0; LOG=0; PORT=47770; CPU_POLICY=helper; WORK=""; PY=""; PREPARE_ONLY=0
+GAME_DIR=""; NO_STEAM=0; LOG=0; PORT=47770; CPU_POLICY=helper; WORK=""; RL_DIR=""; PY=""; PREPARE_ONLY=0
 EXTRA=()
 STEAM_ROOT="$HOME/Library/Application Support/Steam"
 SAVE_DIR="$HOME/Library/Application Support/Brotato"
@@ -49,6 +57,7 @@ while [ $# -gt 0 ]; do
         --port) need_value $# "$1"; PORT=$2; shift 2 ;;
         --cpu-policy) need_value $# "$1"; CPU_POLICY=$2; shift 2 ;;
         --work-dir) need_value $# "$1"; WORK=$2; shift 2 ;;
+        --rl-dir) need_value $# "$1"; RL_DIR=$2; shift 2 ;;
         --python) need_value $# "$1"; PY=$2; shift 2 ;;
         --prepare-only) PREPARE_ONLY=1; shift ;;
         --no-update-check) shift ;;
@@ -129,6 +138,20 @@ if "$PY" -E "$SHIM" --inside "$WORK" "$GAME_DIR" "$STEAM_ROOT" "$SAVE_DIR" "$REP
 "$WORK" "The work folder must not be inside the game directory, the Steam folder, the save folder "\
 "or the repository: $WORK")"
 fi
+
+# RL weights folder: absolute, with the same restrictions (it is only read, never created)
+[ -n "$RL_DIR" ] || RL_DIR="$HOME/BrotatoBrobot/rl"
+case "$RL_DIR" in /*) ;; *) RL_DIR="$PWD/$RL_DIR" ;; esac
+RL_DIR=${RL_DIR%/}
+case "$RL_DIR" in
+    *'"'*|*$'\n'*) fail "$(T "Ścieżka folderu wag RL nie może zawierać znaku \" ani nowej linii" "The "\
+"RL weights folder path must not contain a \" character or a newline")" ;;
+esac
+if "$PY" -E "$SHIM" --inside "$RL_DIR" "$GAME_DIR" "$STEAM_ROOT" "$SAVE_DIR" "$REPO"; then
+    fail "$(T "Folder wag RL nie może leżeć w katalogu gry, Steama, zapisów gry ani w repozytorium: "\
+"$RL_DIR" "The RL weights folder must not be inside the game directory, the Steam folder, the save folder "\
+"or the repository: $RL_DIR")"
+fi
 mkdir -p "$WORK" || fail "$(T "Nie można utworzyć folderu: $WORK" "Cannot create the folder: $WORK")"
 
 fstamp() { stat -f '%m %z' "$1" 2>/dev/null; }
@@ -195,6 +218,77 @@ if [ ! -x "$STARTER" ] || [ "$(cat "$WORK/.starter" 2>/dev/null)" != "$STARTER_I
 fi
 chmod u+x "$WORK/Brotato.app/Contents/MacOS/Brotato" 2>/dev/null
 
+# RL weights and kernel (only for --cpu-policy rl in practice, but prepared whenever the files are there). Every weight
+# file is copied into $WORK/rl and checked there against native/move_rl.txt, so the file that is checked is the file
+# that is used; Brobot looks for move_rl_z2.nn next to move_rl.nn, hence the old copies are removed on every start.
+unset BROBOT_NN_LIB BROBOT_NN_RL_WEIGHTS MLSHOP_RL_WEIGHTS
+RL_URL="https://github.com/devdo-eu/Brotato-Brobot/releases"
+RL_WORK="$WORK/rl"
+RL_PINS="$DIR/move_rl.txt"
+mkdir -p "$RL_WORK" || fail "$(T "Nie można utworzyć folderu: $RL_WORK" "Cannot create the folder: $RL_WORK")"
+rm_if "$RL_WORK/move_rl.nn" "$RL_WORK/move_rl_z2.nn" "$RL_WORK/shop_rl.npz"
+rl_pin() { sed -n "s/^$1 \([0-9a-fA-F]\{64\}\)[[:space:]]*\$/\1/p" "$RL_PINS" 2>/dev/null | sed -n 1p; }
+# rl_stage FILE PIN-KEY REQUIRED: 0 when FILE passed the check and is staged
+rl_stage() {
+    local f=$1 pin got
+    pin=$(rl_pin "$2")
+    if [ -z "$pin" ]; then
+        [ "$3" = 1 ] && say "$(T "$f: brak sumy sha256 w native/move_rl.txt, plik nie jest używany" "$f: no sha256 "\
+"in native/move_rl.txt, not used")"
+        return 1
+    fi
+    if [ ! -f "$RL_DIR/$f" ]; then
+        if [ "$f" = move_rl.nn ] || [ -d "$RL_DIR" ]; then
+            local extra=""
+            if [ "$f" = move_rl.nn ] && [ "$CPU_POLICY" = rl ]; then
+                extra="$(T "; procesory RL będą grać jak Helper" "; RL CPUs will play like Helper")"
+            fi
+            say "$(T "Brak wag RL: $RL_DIR/$f (pobierz z $RL_URL)" "RL weights not found: $RL_DIR/$f (download "\
+"from $RL_URL)")$extra"
+        fi
+        return 1
+    fi
+    { cp -c "$RL_DIR/$f" "$RL_WORK/$f" 2>/dev/null || cp "$RL_DIR/$f" "$RL_WORK/$f"; } || {
+        rm_if "$RL_WORK/$f"
+        say "$(T "$f: kopiowanie nie powiodło się, plik nie jest używany" "$f: copy failed, not used")"
+        return 1
+    }
+    got=$(shasum -a 256 "$RL_WORK/$f" | cut -d' ' -f1)
+    if [ "$got" != "$(printf '%s' "$pin" | tr 'A-F' 'a-f')" ]; then
+        rm_if "$RL_WORK/$f"
+        say "$(T "$f: suma sha256 nie zgadza się z native/move_rl.txt, plik nie jest używany ($RL_URL)" "$f: "\
+"sha256 does not match native/move_rl.txt, not used ($RL_URL)")"
+        return 1
+    fi
+    return 0
+}
+RL_ENV=()
+RL_OK=0
+rl_stage move_rl.nn brobot_nn 1 && { RL_ENV+=("BROBOT_NN_RL_WEIGHTS=$RL_WORK/move_rl.nn"); RL_OK=1; }
+rl_stage shop_rl.npz shop 1 && { RL_ENV+=("MLSHOP_RL_WEIGHTS=$RL_WORK/shop_rl.npz"); RL_OK=1; }
+# the zone 2 file is used by Brobot when it is next to move_rl.nn; it is checked only when its pin is listed
+[ -n "$(rl_pin brobot_nn_z2)" ] && { rl_stage move_rl_z2.nn brobot_nn_z2 0 && RL_OK=1; }
+if [ "$RL_OK" = 1 ]; then
+    NN_ID=$(cd "$DIR/nn" && shasum -a 256 nn_move.c nn_shop.c build_nn_mac.sh | cut -d' ' -f1 | tr '\n' ' ')
+    if [ ! -f "$RL_WORK/brobot_nn.so" ] || [ "$(cat "$WORK/.kernel" 2>/dev/null)" != "$NN_ID" ]; then
+        command -v clang >/dev/null 2>&1 || fail "$(T "Brak kompilatora clang: zainstaluj narzędzia wiersza "\
+"poleceń Xcode: xcode-select --install" "clang not found: install the Xcode command line tools: xcode-select "\
+"--install")"
+        rm_if "$WORK/.kernel"
+        if bash "$DIR/nn/build_nn_mac.sh" "$RL_WORK" >/dev/null; then
+            printf '%s' "$NN_ID" > "$WORK/.kernel"
+        else
+            RL_OK=0
+            say "$(T "Kompilacja jądra RL nie powiodła się: procesory RL będą grać jak Helper" "Building the RL "\
+"kernel failed: RL CPUs will play like Helper")"
+        fi
+    fi
+fi
+if [ "$RL_OK" = 1 ]; then
+    RL_ENV+=("BROBOT_NN_LIB=$RL_WORK/brobot_nn.so")
+    for e in "${RL_ENV[@]}"; do export "$e"; done
+fi
+
 # a free block of ports for the bridge (it uses port + (device - 12) for each CPU player, up to 4)
 fp=$("$PY" -E "$SHIM" --free-port "$PORT" 4) || fail "$(T "Brak wolnych portów od $PORT. Podaj inny "\
 "--port." "No free ports from $PORT. Pass another --port.")"
@@ -208,6 +302,9 @@ gargs=(--main-pack "$WORK/Brotato.pck" --bridge-cpu=1 "--bridge-port=$PORT" --br
 if [ ${#EXTRA[@]} -gt 0 ]; then gargs+=("${EXTRA[@]}"); fi
 GAME="$WORK/Brotato.app/Contents/MacOS/Brotato"
 if [ "$PREPARE_ONLY" = 1 ]; then
+    if [ "$RL_OK" = 1 ]; then
+        for e in "${RL_ENV[@]}"; do printf 'env: %s=%q\n' "${e%%=*}" "${e#*=}"; done | sort
+    fi
     printf 'game: %q' "$GAME"
     printf ' %q' "${gargs[@]}"
     printf '\n'

@@ -3,6 +3,7 @@
 Run: python3 native/test_start_brobot_mac.py (from the repo root or from native/). Everything happens in temporary
 directories with HOME overridden: the real Steam and save folders are never touched and no game is started.
 """
+import hashlib
 import os
 import shutil
 import socket
@@ -225,6 +226,169 @@ class Launcher(unittest.TestCase):
         r = self.run_launcher("--bogus")
         self.assertNotEqual(r.returncode, 0)
         self.assertFalse(os.path.exists(self.work))
+
+
+class RlKernel(unittest.TestCase):
+    """RL weights check and kernel build of the launcher, in a small copy of the clone."""
+
+    URL = "https://github.com/devdo-eu/Brotato-Brobot/releases"
+    FILES = {"move_rl.nn": ("brobot_nn", b"move weights"), "shop_rl.npz": ("shop", b"shop weights"),
+             "move_rl_z2.nn": ("brobot_nn_z2", b"zone 2 weights")}
+    VARS = ["BROBOT_NN_LIB", "BROBOT_NN_RL_WEIGHTS", "MLSHOP_RL_WEIGHTS"]
+
+    def setUp(self):
+        if not HAVE_CLANG:
+            self.skipTest("clang is not installed (xcode-select --install)")
+        self.tmp = os.path.realpath(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.home = os.path.join(self.tmp, "home")
+        self.work = os.path.join(self.tmp, "work")
+        self.rl = os.path.join(self.tmp, "rl")
+        self.repo = os.path.join(self.tmp, "repo")
+        self.native = os.path.join(self.repo, "native")
+        os.makedirs(os.path.join(self.native, "nn"))
+        os.makedirs(os.path.join(self.repo, "godot"))
+        for n in ("start_brobot_mac.sh", "brobot_mac.py", "brobot_mac_prebind.c"):
+            shutil.copy(os.path.join(HERE, n), self.native)
+        for n in ("nn_move.c", "nn_shop.c", "build_nn_mac.sh"):
+            shutil.copy(os.path.join(HERE, "nn", n), os.path.join(self.native, "nn"))
+        for p in (os.path.join(self.native, "brobot_main.py"), os.path.join(self.repo, "godot", "bridge.gd")):
+            with open(p, "w") as f:
+                f.write("# stub\n")
+        with open(os.path.join(self.native, "move_rl.txt"), "w") as f:
+            f.write("# pins of the weights\n")
+            for key, data in self.FILES.values():
+                f.write("%s %s\n" % (key, hashlib.sha256(data).hexdigest()))
+        game = os.path.join(self.home, "Library", "Application Support", "Steam", "steamapps", "common", "Brotato")
+        self.game = game
+        macos = os.path.join(game, "Brotato.app", "Contents", "MacOS")
+        res = os.path.join(game, "Brotato.app", "Contents", "Resources")
+        os.makedirs(macos)
+        os.makedirs(res)
+        with open(os.path.join(macos, "Brotato"), "wb") as f:
+            f.write(b"fake executable")
+        with open(os.path.join(res, "Brotato.pck"), "wb") as f:
+            f.write(b"\x00" * 64 + VERSION_BYTES + b"1.2.0.7" + b"\x00" * 64)
+
+    def put(self, name, data=None):
+        os.makedirs(self.rl, exist_ok=True)
+        with open(os.path.join(self.rl, name), "wb") as f:
+            f.write(self.FILES[name][1] if data is None else data)
+
+    def put_all(self):
+        for n in self.FILES:
+            self.put(n)
+
+    def run_launcher(self, *args, env=None, rl=True):
+        cmd = ["/bin/bash", os.path.join(self.native, "start_brobot_mac.sh"), "--python", sys.executable,
+               "--game-dir", self.game, "--work-dir", self.work, "--prepare-only"]
+        if rl:
+            cmd += ["--rl-dir", self.rl]
+        e = dict(os.environ, HOME=self.home, LANG="C")
+        for v in self.VARS:
+            e.pop(v, None)
+        e.update(env or {})
+        return subprocess.run(cmd + list(args), env=e, capture_output=True, text=True, timeout=300)
+
+    def env_lines(self, r):
+        out = {}
+        for line in r.stdout.splitlines():
+            if line.startswith("env: "):
+                k, v = line[5:].split("=", 1)
+                out[k] = v
+        return out
+
+    def lib(self):
+        return os.path.join(self.work, "rl", "brobot_nn.so")
+
+    def test_all_pass(self):
+        self.put_all()
+        r = self.run_launcher("--cpu-policy", "rl")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("RL", r.stderr)
+        wd = os.path.join(self.work, "rl")
+        self.assertEqual(self.env_lines(r), {"BROBOT_NN_LIB": os.path.join(wd, "brobot_nn.so"),
+                                             "BROBOT_NN_RL_WEIGHTS": os.path.join(wd, "move_rl.nn"),
+                                             "MLSHOP_RL_WEIGHTS": os.path.join(wd, "shop_rl.npz")})
+        self.assertTrue(r.stdout.splitlines()[0].startswith("env: BROBOT_NN_LIB="))
+        for n in self.FILES:
+            with open(os.path.join(wd, n), "rb") as f:
+                self.assertEqual(f.read(), self.FILES[n][1])
+        self.assertTrue(os.path.isfile(self.lib()))
+
+    def test_missing_move_weights(self):
+        for create in (True, False):
+            with self.subTest(dir_exists=create):
+                self.rl = os.path.join(self.tmp, "rl_exists" if create else "rl_absent")
+                if create:
+                    os.makedirs(self.rl)
+                r = self.run_launcher()
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(self.env_lines(r), {})
+                self.assertTrue(r.stdout.startswith("game: "))
+                self.assertIn("move_rl.nn", r.stderr)
+                self.assertIn(self.URL, r.stderr)
+                self.assertNotIn("Helper", r.stderr)
+                self.assertFalse(os.path.exists(self.lib()))
+                if not create:
+                    self.assertEqual(len(r.stderr.strip().splitlines()), 1, r.stderr)
+                r = self.run_launcher("--cpu-policy", "rl")
+                self.assertIn("Helper", r.stderr)
+
+    def test_sha_mismatch(self):
+        self.put_all()
+        self.put("move_rl.nn", b"tampered")
+        r = self.run_launcher()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        env = self.env_lines(r)
+        self.assertNotIn("BROBOT_NN_RL_WEIGHTS", env)
+        self.assertIn("MLSHOP_RL_WEIGHTS", env)
+        self.assertIn("move_rl.nn", r.stderr)
+        self.assertIn("sha256", r.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.work, "rl", "move_rl.nn")))
+
+    def test_z2_mismatch_and_stale_copy(self):
+        self.put_all()
+        r = self.run_launcher()
+        z2 = os.path.join(self.work, "rl", "move_rl_z2.nn")
+        self.assertTrue(os.path.isfile(z2))
+        self.put("move_rl_z2.nn", b"tampered")
+        r = self.run_launcher()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(sorted(self.env_lines(r)), self.VARS)
+        self.assertFalse(os.path.exists(z2))
+        self.assertIn("move_rl_z2.nn", r.stderr)
+
+    def test_inherited_variables_dropped(self):
+        os.makedirs(self.rl)
+        r = self.run_launcher(env={v: "/tmp/x" for v in self.VARS})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.env_lines(r), {})
+        self.assertTrue(r.stdout.startswith("game: "))
+
+    def test_rebuild_only_on_source_change(self):
+        self.put_all()
+        self.assertEqual(self.run_launcher().returncode, 0)
+        st1 = os.stat(self.lib())
+        r = self.run_launcher()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        st2 = os.stat(self.lib())
+        self.assertEqual((st1.st_ino, st1.st_mtime_ns), (st2.st_ino, st2.st_mtime_ns))
+        with open(os.path.join(self.native, "nn", "nn_move.c"), "a") as f:
+            f.write("/* changed */\n")
+        r = self.run_launcher()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        st3 = os.stat(self.lib())
+        self.assertNotEqual((st2.st_ino, st2.st_mtime_ns), (st3.st_ino, st3.st_mtime_ns))
+        self.assertIn("BROBOT_NN_LIB", self.env_lines(r))
+
+    def test_refused_rl_dirs(self):
+        steam = os.path.join(self.home, "Library", "Application Support", "Steam")
+        for d in (os.path.join(self.repo, "weights"), os.path.join(steam, "rl")):
+            with self.subTest(d=d):
+                r = self.run_launcher("--rl-dir", d, rl=False)
+                self.assertNotEqual(r.returncode, 0)
+                self.assertEqual(r.stdout, "")
 
 
 if __name__ == "__main__":
