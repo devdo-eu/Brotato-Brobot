@@ -15,7 +15,7 @@ a chrome robot skull with red eyes.
 - Your own copy of Brotato, version 1.2 or newer (tested with 1.2.0.7, the current Steam version). The mod contains no
   game files.
 - Windows 10 or 11 (tested on Windows 11), or Linux with the native Linux version of the game (tested on Ubuntu 26.04
-  LTS). The Steam Deck is experimental. macOS is not supported.
+  LTS). The Steam Deck is experimental. macOS has a test version (see below).
 
 On Steam, keep the game up to date and do not use a beta branch (right-click Brotato > Properties > Betas: None).
 
@@ -75,6 +75,18 @@ below).
    Browse, switch the file type to "All files" and pick `start_brobot.sh`. From then on start it from your library.
 
 The Windows zip does not work through Proton. On Linux and the Steam Deck use the Linux version.
+
+## Install on macOS (experimental)
+
+This version works in our tests on one Apple Silicon Mac with the Steam version of the game. RL CPU players play like
+Helper on a Mac for now. If you try it, please tell us how it went (see "Something went wrong" below).
+
+1. Install Brotato in Steam and start it once.
+2. Install Python 3.13 from python.org, and Xcode or its command line tools (`xcode-select --install`).
+3. In Terminal, run `git clone https://github.com/devdo-eu/Brotato-Brobot.git` and then `cd Brotato-Brobot`.
+4. Type `native/start_brobot_mac.sh` and press Enter. The first start copies the game and builds a small starter.
+
+Details: [docs/MACOS.md](docs/MACOS.md).
 
 ## Mod zip
 
