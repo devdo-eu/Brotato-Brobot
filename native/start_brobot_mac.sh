@@ -7,6 +7,10 @@
 # not accept a relative autoload path to a file outside the pck). The original game directory is only read; nothing is
 # written to the Steam library or to save files. The game uses your normal profile and the mod unlocks nothing.
 # No files are written by the CPU players unless --log is given; with --log the CPU logs go to ~/BrotatoBrobot/runs
+# --headless is a developer/test option, not for normal play: the game runs without a window (--no-window), without
+# Steam (no steam_appid.txt) and on the LOCAL platform (godot/platform_local.gd is added to override.cfg before the
+# bridge, the way harness/run.py does it for headless games; no DLC). The game then keeps its user data in
+# ~/Library/Application Support/Brotato like a non-Steam copy; run it with HOME=<dir> to keep that apart.
 #
 # By default the game is the Steam one: without --game-dir the script looks for
 # ~/Library/Application Support/Steam/steamapps/common/Brotato and in the libraries listed in
@@ -18,7 +22,8 @@
 #   Brotato.app/Contents/MacOS/Brobot             the native starter of the CPU player process, built here with clang
 #   Brotato.pck                                   copy of the game pck (--main-pack points at it)
 #   steam_data.json                               from your game directory when it is there
-#   override.cfg                                  written by this script (only the bridge autoload)
+#   override.cfg                                  written by this script (the bridge autoload; with --headless also
+#                                                 the Platform autoload)
 #   steam_appid.txt                               1942280, unless --no-steam (the game runs with this folder as its
 #                                                 working directory, which is where Steamworks looks for it)
 #   rl/                                           the RL kernel brobot_nn.so (built here by nn/build_nn_mac.sh) and the
@@ -32,14 +37,15 @@
 # the CPU players use the Helper instead. The kernel is built once (clang) and rebuilt when the nn sources change.
 # The folder --rl-dir is only read.
 #
-# Usage: ./start_brobot_mac.sh [--game-dir DIR] [--no-steam] [--log] [--port 47770] [--cpu-policy helper|rl]
-#   [--work-dir DIR] [--rl-dir DIR] [--python PATH] [--prepare-only] [--no-update-check] [-- extra game arguments]
+# Usage: ./start_brobot_mac.sh [--game-dir DIR] [--no-steam] [--headless] [--log] [--port 47770]
+#   [--cpu-policy helper|rl] [--work-dir DIR] [--rl-dir DIR] [--python PATH] [--prepare-only] [--no-update-check]
+#   [-- extra game arguments]
 # Needs Python 3.13 (python.org installer or Homebrew) and the Xcode command line tools (clang).
 # No network call; to update: git pull. (--no-update-check is accepted and does nothing.)
 set -u
 DIR=$(cd "$(dirname "$0")" && pwd -P)
 REPO=$(cd "$DIR/.." && pwd -P)
-GAME_DIR=""; NO_STEAM=0; LOG=0; PORT=47770; CPU_POLICY=helper; WORK=""; RL_DIR=""; PY=""; PREPARE_ONLY=0
+GAME_DIR=""; NO_STEAM=0; LOG=0; PORT=47770; CPU_POLICY=helper; WORK=""; RL_DIR=""; PY=""; PREPARE_ONLY=0; HEADLESS=0
 EXTRA=()
 STEAM_ROOT="$HOME/Library/Application Support/Steam"
 SAVE_DIR="$HOME/Library/Application Support/Brotato"
@@ -53,6 +59,7 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --game-dir) need_value $# "$1"; GAME_DIR=$2; shift 2 ;;
         --no-steam) NO_STEAM=1; shift ;;
+        --headless) HEADLESS=1; NO_STEAM=1; shift ;;
         --log) LOG=1; shift ;;
         --port) need_value $# "$1"; PORT=$2; shift 2 ;;
         --cpu-policy) need_value $# "$1"; CPU_POLICY=$2; shift 2 ;;
@@ -86,7 +93,10 @@ fi
 SHIM="$DIR/brobot_mac.py"
 ENTRY="$DIR/brobot_main.py"
 BRIDGE="$REPO/godot/bridge.gd"
-for f in "$SHIM" "$ENTRY" "$DIR/brobot_mac_prebind.c" "$BRIDGE"; do
+PLATFORM="$REPO/godot/platform_local.gd"
+need_files=("$SHIM" "$ENTRY" "$DIR/brobot_mac_prebind.c" "$BRIDGE")
+[ "$HEADLESS" = 1 ] && need_files+=("$PLATFORM")
+for f in "${need_files[@]}"; do
     [ -f "$f" ] || fail "$(T "Brak pliku: $f" "Missing file: $f")"
 done
 case "$REPO" in *'"'*) fail "$(T "Ścieżka repozytorium nie może zawierać znaku \"" "The repository "\
@@ -194,7 +204,11 @@ rm_if "$WORK/Brotato.app/Contents/MacOS/steam_appid.txt"
 if [ "$NO_STEAM" = 1 ]; then rm_if "$WORK/steam_appid.txt"; else printf '1942280' > "$WORK/steam_appid.txt"; fi
 # override.cfg (Godot reads it from the --main-pack directory) is rewritten on every start: the bridge path follows
 # the clone
-printf '[autoload]\n\nBridge="*%s"\n' "$BRIDGE" > "$WORK/override.cfg"
+if [ "$HEADLESS" = 1 ]; then
+    printf '[autoload]\n\nPlatform="*%s"\nBridge="*%s"\n' "$PLATFORM" "$BRIDGE" > "$WORK/override.cfg"
+else
+    printf '[autoload]\n\nBridge="*%s"\n' "$BRIDGE" > "$WORK/override.cfg"
+fi
 
 # the native starter: the bridge looks for Brobot next to the game executable
 for f in "$PY" "$SHIM" "$ENTRY"; do
@@ -299,6 +313,7 @@ fi
 gargs=(--main-pack "$WORK/Brotato.pck" --bridge-cpu=1 "--bridge-port=$PORT" --bridge-async-q=1 --bridge-enemy-cache=1
        --bridge-json-thread=1 --bridge-cpu-matrix=1 "--bridge-cpu-policy=$CPU_POLICY")
 [ "$LOG" = 1 ] && gargs+=(--bridge-cpu-log=1)
+[ "$HEADLESS" = 1 ] && gargs+=(--no-window)
 if [ ${#EXTRA[@]} -gt 0 ]; then gargs+=("${EXTRA[@]}"); fi
 GAME="$WORK/Brotato.app/Contents/MacOS/Brotato"
 if [ "$PREPARE_ONLY" = 1 ]; then

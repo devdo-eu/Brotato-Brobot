@@ -5,6 +5,7 @@ directories with HOME overridden: the real Steam and save folders are never touc
 """
 import hashlib
 import os
+import shlex
 import shutil
 import socket
 import subprocess
@@ -170,6 +171,42 @@ class Launcher(unittest.TestCase):
         self.assertTrue(r.stdout.rstrip().endswith("--bridge-cpu-test=1 --bridge-cpu-test-waves=2"), r.stdout)
         self.assertTrue(os.path.isfile(os.path.join(self.work, "steam_data.json")))
         self.assertFalse(os.path.exists(os.path.join(self.work, "Brotato.app", "Contents", "MacOS", "steam_appid.txt")))
+
+    def game_line(self, r):
+        self.assertEqual(r.returncode, 0, r.stderr)
+        line = [x for x in r.stdout.splitlines() if x.startswith("game: ")][0]
+        return shlex.split(line[len("game: "):])
+
+    def test_headless(self):
+        self.need_clang()
+        self.assertEqual(self.run_launcher("--prepare-only").returncode, 0)
+        r = self.run_launcher("--prepare-only", "--headless", "--", "--bridge-cpu-test=1",
+                              "--bridge-cpu-test-waves=2")
+        args = self.game_line(r)
+        with open(os.path.join(self.work, "override.cfg")) as f:
+            self.assertEqual(f.read(), '[autoload]\n\nPlatform="*%s"\nBridge="*%s"\n' % (
+                os.path.join(REPO, "godot", "platform_local.gd"), os.path.join(REPO, "godot", "bridge.gd")))
+        self.assertFalse(os.path.exists(os.path.join(self.work, "steam_appid.txt")))
+        self.assertEqual(args.count("--no-window"), 1)
+        self.assertEqual(args[-3:], ["--no-window", "--bridge-cpu-test=1", "--bridge-cpu-test-waves=2"])
+
+    def test_default_args_exact(self):
+        self.need_clang()
+        r = self.run_launcher("--prepare-only", "--", "--x=1")
+        args = self.game_line(r)
+        port = [a for a in args if a.startswith("--bridge-port=")][0]
+        expected = [os.path.join(self.work, "Brotato.app", "Contents", "MacOS", "Brotato"), "--main-pack",
+                    os.path.join(self.work, "Brotato.pck"), "--bridge-cpu=1", port, "--bridge-async-q=1",
+                    "--bridge-enemy-cache=1", "--bridge-json-thread=1", "--bridge-cpu-matrix=1",
+                    "--bridge-cpu-policy=helper", "--x=1"]
+        self.assertEqual(args, expected)
+        self.assertNotIn("--no-window", args)
+        with open(os.path.join(self.work, "override.cfg")) as f:
+            self.assertNotIn("Platform", f.read())
+        with open(os.path.join(self.work, "steam_appid.txt")) as f:
+            self.assertEqual(f.read(), "1942280")
+        args = self.game_line(self.run_launcher("--prepare-only", "--headless", "--", "--x=1"))
+        self.assertEqual(args, expected[:-1] + ["--no-window", "--x=1"])
 
     def test_no_steam(self):
         self.need_clang()
