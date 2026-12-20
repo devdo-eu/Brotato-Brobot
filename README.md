@@ -78,8 +78,10 @@ The Windows zip does not work through Proton. On Linux and the Steam Deck use th
 
 ## Install on macOS (experimental)
 
-This version works in our tests on one Apple Silicon Mac with the Steam version of the game. RL CPU players play like
-Helper on a Mac for now. If you try it, please tell us how it went (see "Something went wrong" below).
+This version works in our tests on one Apple Silicon Mac with the Steam version of the game. RL CPU players need the
+RL weights from the release page (see [docs/MACOS.md](docs/MACOS.md#rl-cpus)); without them they play like Helper. RL
+CPUs were tested on the Mac in a headless test game only. If you try it, please tell us how it went (see "Something
+went wrong" below).
 
 1. Install Brotato in Steam and start it once.
 2. Install Python 3.13 from python.org, and Xcode or its command line tools (`xcode-select --install`).
