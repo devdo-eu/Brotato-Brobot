@@ -3,9 +3,11 @@
 Each case runs the watcher in its own process (it ends with os._exit(0) when the game is gone):
 a. the game ends (killed, not reaped, a zombie): the watcher exits 0 within GAME_GONE_GRACE_S + 2 s;
 b. the game is already gone (reaped) before the watcher starts: the same;
-c. the game is a zombie before the watcher starts: the same.
+c. the game is a zombie before the watcher starts: the same;
+d. brobot_main.py without --log (still waiting for a connection) ends within GAME_GONE_GRACE_S + 2 s of the game.
 """
 import os
+import socket
 import subprocess
 import sys
 import time
@@ -71,6 +73,41 @@ class WatchGameMac(unittest.TestCase):
         t0 = time.monotonic()
         self.assert_exits(self.watcher(g.pid), t0)
         g.wait()
+
+
+@unittest.skipUnless(sys.platform == "darwin", "macOS only")
+class NoLogMac(unittest.TestCase):
+    def setUp(self):
+        self.procs = []
+
+    def tearDown(self):
+        for p in self.procs:
+            if p.poll() is None:
+                p.kill()
+            p.wait()
+
+    def test_no_log_ends_with_the_game(self):
+        game = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+        self.procs.append(game)
+        s = socket.socket()
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+        s.close()
+        p = subprocess.Popen([sys.executable, os.path.join(HERE, "brobot_main.py"), "--port", str(port),
+                              "--accept-s", "120", "--game-pid", str(game.pid)], cwd=HERE,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.procs.append(p)
+        time.sleep(3)
+        self.assertIsNone(p.poll(), "Brobot ended while the game was alive")
+        game.kill()  # no wait(): the game stays a zombie
+        t0 = time.monotonic()
+        deadline = t0 + GRACE + 2 + 5
+        while p.poll() is None and time.monotonic() < deadline:
+            time.sleep(0.1)
+        elapsed = time.monotonic() - t0
+        self.assertIsNotNone(p.poll(), "Brobot did not end after the game was gone")
+        self.assertLessEqual(elapsed, GRACE + 2)
+        game.wait()
 
 
 if __name__ == "__main__":

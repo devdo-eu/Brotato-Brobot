@@ -210,6 +210,9 @@ def main():
         # default: no files at all; harness output goes nowhere
         sys.stdout = sys.stderr = open(os.devnull, "w", encoding="utf-8")
         sys.argv = [sys.argv[0]] + DEFAULTS + argv + ["--no-files"]
+        # macOS: end with the game process without --log too (on Windows the exe keeps the --log-only watch)
+        if game_pid > 0 and sys.platform == "darwin":
+            watch_game(game_pid)
         try:
             run.main()
         except TimeoutError:
