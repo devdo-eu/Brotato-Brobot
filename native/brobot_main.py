@@ -264,7 +264,36 @@ def watch_game(pid):
     """Background thread: waits for the game process to end (WaitForSingleObject on a handle from OpenProcess;
     os.getppid kills the process under Wine, see --hello-token), then GAME_GONE_GRACE_S for a normal exit and
     os._exit(0). The onefile child process then ends by itself and the bootloader cleans up _MEI. Without a handle (the
-    game is already gone or no rights) the end comes at once."""
+    game is already gone or no rights) the end comes at once. On macOS the wait is a kqueue EVFILT_PROC NOTE_EXIT
+    in a thread; a process that is already gone or exited but not reaped (zombie) counts as ended."""
+    if sys.platform == "darwin":
+        import select
+        import threading
+
+        def gone_mac(why):
+            say(f"Brobot: game (pid {pid}) ended ({why}), exiting in {GAME_GONE_GRACE_S} s")
+            time.sleep(GAME_GONE_GRACE_S)
+            say("Brobot: exit after the game closed")
+            try:
+                sys.stdout.flush()
+            except Exception:
+                pass
+            os._exit(0)
+
+        def wait_mac():
+            try:
+                kq = select.kqueue()
+                ev = select.kevent(pid, filter=select.KQ_FILTER_PROC,
+                                   flags=select.KQ_EV_ADD | select.KQ_EV_ONESHOT, fflags=select.KQ_NOTE_EXIT)
+                say(f"Brobot: watching the game process pid {pid}")
+                kq.control([ev], 0, 0)
+                kq.control(None, 1, None)
+            except OSError as e:
+                gone_mac(f"kqueue error {e.errno}")
+            gone_mac("kqueue NOTE_EXIT")
+
+        threading.Thread(target=wait_mac, daemon=True).start()
+        return
     if os.name != "nt":
         return
     import ctypes
