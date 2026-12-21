@@ -12,12 +12,26 @@ a chrome robot skull with red eyes.
 
 ## What you need
 
-- Your own copy of Brotato, version 1.2 or newer. The mod contains no game files.
-- Windows 10 or 11. Linux and the Steam Deck have a test version (see below).
+- Your own copy of Brotato, version 1.2 or newer (tested with 1.2.0.7, the current Steam version). The mod contains no
+  game files.
+- Windows 10 or 11 (tested on Windows 11), or Linux with the native Linux version of the game (tested on Ubuntu 26.04
+  LTS). The Steam Deck is experimental. macOS is not supported.
 
 On Steam, keep the game up to date and do not use a beta branch (right-click Brotato > Properties > Betas: None).
 
-## Install on Windows
+## Install from the Steam Workshop (easiest)
+
+1. Open [Brobot on the Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3860516524) and click
+   Subscribe.
+2. Start Brotato from Steam as usual. Steam downloads the mod and the game loads it; on the first start the mod copies
+   its CPU program into the game's data folder.
+3. Choose co-op and add CPU players (see below).
+
+This works on Windows and on Linux with the native version of the game. To remove the mod, unsubscribe.
+
+## Install on Windows from GitHub
+
+Without the Workshop, the release zip has its own launcher:
 
 1. Download `Brotato-Brobot-1.2.20.zip` from the
    [latest release](https://github.com/devdo-eu/Brotato-Brobot/releases/latest).
@@ -26,11 +40,12 @@ On Steam, keep the game up to date and do not use a beta branch (right-click Bro
    from the internet; allow it.
 4. The game starts. Choose co-op and add CPU players (see below).
 
-The Windows package has no .exe of its own: each CPU player runs our scripts on the official Python from
-[python.org](https://www.python.org/) (signed by the Python Software Foundation), which comes inside the zip.
+The Windows package and the Workshop mod have no .exe of their own: each CPU player runs our scripts on the official
+Python from [python.org](https://www.python.org/), which comes inside. Its Python files are signed by the Python
+Software Foundation, its `vcruntime140.dll` by Microsoft.
 
-The mod never changes your game folder or your save files. It plays on your normal profile and does not unlock
-anything.
+The mod never changes your game folder. It plays on your normal profile: saves and progress work as usual, runs with
+CPU teammates count like any other run, and the mod itself unlocks nothing.
 
 Where your game comes from decides how you start it:
 
@@ -41,7 +56,7 @@ Where your game comes from decides how you start it:
 | Epic | The same as GOG, with the folder where Epic installed Brotato. | Separate saves. Not tested yet. |
 | Steam, but Steam is closed | Double-click as usual. | The game starts, but uses a separate save profile. |
 
-## Install on Linux and Steam Deck (experimental)
+## Install on Linux and Steam Deck from GitHub (experimental)
 
 On 8 December 2026 we tested the mod on a PC with Ubuntu 26.04 LTS: the CPU players loaded and played correctly.
 Nobody has tried it on a real Steam Deck yet. If you try it, please tell us how it went (see "Something went wrong"
@@ -61,11 +76,10 @@ below).
 
 The Windows zip does not work through Proton. On Linux and the Steam Deck use the Linux version.
 
-## Mod Loader and Steam Workshop
+## Mod zip
 
-`Brotato-Brobot-mod-1.2.20.zip` from the release is the same mod for Godot Mod Loader, the one we prepare for the Steam
-Workshop. It carries the CPU program for Windows and Linux and unpacks it by itself into the game's data folder, so it
-needs no launcher.
+`Brotato-Brobot-mod-1.2.20.zip` from the release is the Workshop mod as a file for Godot Mod Loader. It carries the CPU
+program for Windows and Linux and unpacks it by itself into the game's data folder, so it needs no launcher.
 
 ## Adding and removing CPU players
 

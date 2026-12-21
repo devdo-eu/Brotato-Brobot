@@ -6,9 +6,10 @@ This package contains no game files.
 
 Contents
   python\                       the official Python 3.13 embeddable package from python.org, unchanged except
-                                python313._pth; python.exe, pythonw.exe and its DLLs are signed by the Python
-                                Software Foundation. The package has no .exe of its own: each CPU player is
-                                python\pythonw.exe running app\native\brobot_main.py (started by the game)
+                                python313._pth; its Python files (python.exe, pythonw.exe, the Python DLLs) are
+                                signed by the Python Software Foundation, vcruntime140.dll by Microsoft. The
+                                package has no .exe of its own: each CPU player is python\pythonw.exe running
+                                app\native\brobot_main.py (started by the game)
   app\native\brobot_main.py     the CPU player program
   app\harness\                  its modules, brobot_nn.dll (the C library of the RL network) and the RL weights
                                 move_rl.nn, move_rl_z2.nn (jungle, zone 2) and shop_rl.npz

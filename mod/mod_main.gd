@@ -1,8 +1,9 @@
 extends Node
 
-# Brotato-Brobot mod for Godot Mod Loader (6.3.0 in game 1.2.0.1): adds the bridge (bridge.gd) as the node /root/Bridge,
-# like an autoload in override.cfg. The bot_player_mod meta enables in the bridge the native co-op settings with CPU
-# (the game from Steam starts without --bridge-* options). Platform and DLC ownership stay with the game (Steam).
+# Brotato-Brobot mod for Godot Mod Loader (6.3.0 in game 1.2.0.1, also loads in 1.2.0.7): adds the bridge (bridge.gd) as
+# the node /root/Bridge, like an autoload in override.cfg. The bot_player_mod meta enables in the bridge the native
+# co-op settings with CPU (the game from Steam starts without --bridge-* options). Platform and DLC ownership stay with
+# the game (Steam).
 #
 # Workshop zip (mod/build_mod.sh with WIN=, LINUX=, COMMON=): the CPU player program rides in bin/ inside the zip, since
 # the Workshop item holds the zip alone. A file inside a resource pack cannot be executed, so at start the mod copies
