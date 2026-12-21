@@ -1302,16 +1302,20 @@ func _cpu_exe_path() -> String:
 		return p
 	# the copy the Workshop mod unpacked from its zip (mod_main.gd, brobot_exe_dir meta), next to the game or (mod through
 	# Mod Loader) in the mods/ directory next to the mod zip. Without the file the path next to the game (for the message).
-	# Workshop package on Windows: the official Python embeddable (python/pythonw.exe, no console window) with our
-	# scripts (app/native/brobot_main.py), in place of Brobot.exe; _cpu_proc_args puts the script first
-	if Engine.has_meta("brobot_exe_dir") and OS.get_name() == "Windows":
-		var w := str(Engine.get_meta("brobot_exe_dir"))
-		var py := w.plus_file("python").plus_file("pythonw.exe")
-		var sc := w.plus_file("app").plus_file("native").plus_file("brobot_main.py")
-		if File.new().file_exists(py) and File.new().file_exists(sc):
-			cpu_py_script = sc
-			return py
 	var d := OS.get_executable_path().get_base_dir()
+	# Windows since v1.2.19 (release zip and Workshop): the official Python embeddable (python/pythonw.exe, no console
+	# window) with our scripts (app/native/brobot_main.py) in place of Brobot.exe, in the directory the Workshop mod
+	# unpacked or next to the game (the launcher's package directory); _cpu_proc_args puts the script first
+	if OS.get_name() == "Windows":
+		var bases := [d]
+		if Engine.has_meta("brobot_exe_dir"):
+			bases.push_front(str(Engine.get_meta("brobot_exe_dir")))
+		for w in bases:
+			var py: String = w.plus_file("python").plus_file("pythonw.exe")
+			var sc: String = w.plus_file("app").plus_file("native").plus_file("brobot_main.py")
+			if File.new().file_exists(py) and File.new().file_exists(sc):
+				cpu_py_script = sc
+				return py
 	var n := _cpu_exe()
 	var cands := [d.plus_file(n), d.plus_file("mods").plus_file(n)]
 	if Engine.has_meta("brobot_exe_dir"):
