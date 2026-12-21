@@ -69,7 +69,7 @@ in `~/BrotatoBrobot/rl` (or pass `--rl-dir DIR`).
 - At the first start with checked weights the launcher builds the RL kernel `rl/brobot_nn.so` with `clang`
   (`native/nn/build_nn_mac.sh`). It is rebuilt only when the kernel sources change.
 - On Apple Silicon the kernel runs its portable scalar code; the AVX2 and AVX-VNNI code is built only for x86-64.
-  In a 2-wave headless test game an RL move decision took a median 7.8 ms (95th percentile 16.8 ms, max 50 ms)
+  In a 2-wave headless test game an RL move decision took a median 8.4 ms (95th percentile 14.8 ms, max 24 ms)
   on an M1.
 - The weights folder must not be the work folder or inside it: the launcher replaces the copies in `rl/` of the work
   folder on every start. With `--work-dir ~/BrotatoBrobot` pass another `--rl-dir`, or keep the default work folder.
@@ -103,7 +103,9 @@ launcher behaves exactly as described above.
 - CPU logs (`--log`) go to `~/BrotatoBrobot/runs/<time>_p<port>_<pid>/`.
 - CPU players end when the game closes the connection, and at the latest about 5 s after the game process is gone
   (`--game-pid`, kqueue). After 8 s the launcher stops those of this game that are left: only processes whose pid
-  the Brobot script recorded and whose command line is this clone's `brobot_main.py`.
+  the Brobot script recorded and whose command line is this clone's `brobot_main.py`. This holds with and without
+  `--log`: Brobot's own `main()` on other systems starts the game-pid watch only with `--log`; on macOS it is
+  started in both modes.
 - Ctrl+C, TERM or HUP while the game runs: the launcher stops the game (TERM, KILL after 5 s), stops the CPU players
   of this launch and exits 130 (INT), 143 (TERM) or 129 (HUP).
 
@@ -117,26 +119,31 @@ native scripts), `native/test_start_brobot_mac.py`, `native/test_watch_game_mac.
 - Bridge test walk in the normal (windowed, Steam) game, `native/start_brobot_mac.sh --log -- --bridge-cpu-test=1
   --bridge-cpu-test-waves=2 --bridge-cpu-test-runs=1 --bridge-cpu-test-cpus=helper --bridge-cpu-test-humans=1
   --bridge-danger=0 --bridge-solo=none`: Steam initialised, one stand-in human and one Helper CPU played 2 waves.
-  The bridge started Brobot once and connected 315 ms later (after one "connecting again on the same port"), with
-  450 CPU move decisions and no `SCRIPT ERROR`. The launcher ended in 63 s with exit code 0 and no game or Brobot
+  The bridge started Brobot once and connected 293 ms later (after one "connecting again on the same port"), with
+  450 CPU move decisions and no `SCRIPT ERROR`. The launcher ended in 62 s with exit code 0 and no game or Brobot
   process was left. This is a real run in your profile, so the game may offer "Resume" for it afterwards.
 - The same walk three times as a headless test game (`HOME=<test dir> ... --headless --game-dir ...`): each played 2
-  waves, Brobot started once and connected after 268-296 ms, 450 or 451 CPU move decisions, no `SCRIPT ERROR`, exit
-  code 0, launcher 60-93 s, nothing left running.
+  waves, Brobot started once and connected after 268-271 ms, 450 CPU move decisions, no `SCRIPT ERROR`, exit
+  code 0, launcher 59-62 s, nothing left running.
 - RL kernel: `native/nn/build_nn_mac.sh` built an arm64 `brobot_nn.so`. With it and the v1.2.20 release weights (the
   same files as v1.2.18), `native/test_rl_fallback.py` and `native/nn/test_nn_move.py` pass on game states recorded
   on the same Mac (the scalar path chose the same moves as the reference in all tested states).
 - RL headless test game: `HOME=<test dir> native/start_brobot_mac.sh --headless --game-dir
   "<Steam library>/steamapps/common/Brotato" --cpu-policy rl --log --rl-dir DIR -- --bridge-cpu-test=1
   --bridge-cpu-test-waves=2 --bridge-cpu-test-runs=1 --bridge-cpu-test-cpus=rl --bridge-cpu-test-humans=1
-  --bridge-danger=0 --bridge-solo=none`: one stand-in human and one RL CPU played 2 waves in 61 s. The CPU log
+  --bridge-danger=0 --bridge-solo=none`: one stand-in human and one RL CPU played 2 waves in 60 s. The CPU log
   showed `NNMove: ... path=scalar` and no `unavailable` line, the RL shop weights in the run summary matched
-  `native/move_rl.txt`, and the CPU made 450 RL move decisions (median 7.8 ms, 95th percentile 16.8 ms, max 50 ms)
-  and 5 shop decisions, with no `SCRIPT ERROR`. In all runs the Steam library was unchanged.
+  `native/move_rl.txt`, and the CPU made 450 RL move decisions (median 8.4 ms, 95th percentile 14.8 ms, max 24 ms)
+  and 8 shop decisions, with no `SCRIPT ERROR`. In all runs the Steam library was unchanged.
 - Ctrl+C: SIGINT to the launcher 25 s into the headless Helper walk ended it with exit code 130 within a second, and
   no game or Brobot process was left.
+- Game crash without `--log`: the headless Helper walk started without `--log`; after the CPU connected, the
+  launcher and the game were killed together (SIGKILL). In five runs Brobot was gone 0.1 s later (the game's
+  connection closed) and no game or Brobot process was left.
 - The scoped cleanup, the `--rl-dir` refusal and `--game-pid`: tested with stand-in processes in the test files
-  above.
+  above. `--game-pid` is tested with a stand-in game both through `watch_game` and through `brobot_main.py` without
+  `--log` (Brobot still waiting for a connection ends within about 5 s of the stand-in being killed), and Brobot
+  exiting while the watcher writes a log line ends normally.
 
 ## Not tested
 

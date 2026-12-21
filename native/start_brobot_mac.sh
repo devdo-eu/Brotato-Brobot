@@ -349,9 +349,9 @@ cpu_pids() {
         esac
     done < "$CPU_PIDS"
 }
-# CPU players end by themselves about 5 s after the game (--game-pid from the bridge). cleanup wait: after up to 8 s
-# the ones still running are stopped (TERM) and given until 10 s in total; cleanup now (after a signal) stops them
-# at once and waits up to 4 s.
+# On macOS Brobot ends by itself about 5 s after the game process is gone (--game-pid from the bridge), with and
+# without --log. cleanup wait: after up to 8 s the ones still running are stopped (TERM) and given until 10 s in
+# total; cleanup now (after a signal) stops them at once and waits up to 4 s.
 cleanup() {
     local i=0 pids
     if [ "$1" = wait ]; then
