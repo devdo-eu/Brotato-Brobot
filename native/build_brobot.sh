@@ -9,8 +9,8 @@ OUT=${1:-$(cd "$(dirname "$0")/.." && (pwd -W 2>/dev/null || pwd))/dist}
 MODE=${2:-onefile}
 REPO=$(cd "$(dirname "$0")/.." && (pwd -W 2>/dev/null || pwd))
 mkdir -p "$OUT"
-# the code commit (with +dirty on changes in harness/ or native/) goes into the exe and summary.json (harness_commit brobot_...)
-COMMIT=$(git -C "$REPO" rev-parse --short HEAD)$(git -C "$REPO" diff --quiet HEAD -- harness native || echo +dirty)
+# the code commit (with +dirty on changes in harness/, native/ or ml/) goes into the exe and summary.json (harness_commit brobot_...)
+COMMIT=$(git -C "$REPO" rev-parse --short HEAD)$(git -C "$REPO" diff --quiet HEAD -- harness native ml || echo +dirty)
 ML=${ML:-}
 MLV=(); MLA=""
 if [ -n "$ML" ]; then

@@ -2,7 +2,7 @@
 	"name": "Brobot",
 	"namespace": "Brotato",
 	"version_number": "0.1.0",
-	"description": "CPU teammates for co-op: up to three CPU players on the co-op character screen, each driven by a local Brobot.exe process.",
+	"description": "CPU teammates for co-op: up to three CPU players on the co-op character screen, each driven by a local CPU player process (the official Python from python.org on Windows, a native program on Linux).",
 	"website_url": "https://github.com/devdo-eu/Brotato-Brobot",
 	"dependencies": [],
 	"extra": {

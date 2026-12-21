@@ -11,7 +11,7 @@ ML=${ML:?ML=<directory with brobot_nn.so>}
 [ -f "$ML/brobot_nn.so" ] || { echo "ML: no $ML/brobot_nn.so"; exit 1; }
 mkdir -p "$OUT"
 OUT=$(cd "$OUT" && (pwd -W 2>/dev/null || pwd)); ML=$(cd "$ML" && (pwd -W 2>/dev/null || pwd))
-COMMIT=$(git -C "$REPO" rev-parse --short HEAD)$(git -C "$REPO" diff --quiet HEAD -- harness native || echo +dirty)
+COMMIT=$(git -C "$REPO" rev-parse --short HEAD)$(git -C "$REPO" diff --quiet HEAD -- harness native ml || echo +dirty)
 CA=(); [ -n "${PIP_CA:-}" ] && CA=(-v "$(cd "$(dirname "$PIP_CA")" && (pwd -W 2>/dev/null || pwd))/$(basename "$PIP_CA"):/ca.crt:ro")
 MSYS_NO_PATHCONV=1 docker run --rm --cpus 1 --memory 4g -e COMMIT="$COMMIT" "${CA[@]}" -v "$REPO:/src:ro" -v "$ML:/ml:ro" \
   -v "$OUT:/out" python:3.12-slim-bullseye bash -c '

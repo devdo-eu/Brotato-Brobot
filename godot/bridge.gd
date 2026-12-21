@@ -1257,7 +1257,8 @@ func _cpu_connect_start() -> bool:
 		_cpu_say("connected (port %d)" % port)
 		_cpu_note_clear()
 		return true
-	var exe := _cpu_exe_path()
+	var prog := _cpu_program()
+	var exe: String = prog[0]
 	if cpu_test and test_lost_ms > 0 and test_fail_left > 0 and cur == 0:
 		# robustness test: a start after the loss ends as if the Brobot.exe file were missing
 		test_fail_left -= 1
@@ -1272,7 +1273,9 @@ func _cpu_connect_start() -> bool:
 	var cpu_args := ["--policy", variant, "--port", str(port)]
 	if _arg("cpu-log", "0") == "1":
 		cpu_args.append("--log")
-	cpu_proc_pid = OS.execute(exe, _cpu_proc_args(cpu_args), false)
+	var pargs: Array = prog.duplicate()
+	pargs.pop_front()
+	cpu_proc_pid = OS.execute(exe, PoolStringArray(pargs + cpu_args), false)
 	print("BRIDGE Brobot pid=", cpu_proc_pid, " dev=", dev, " policy=", variant, " port=", port)
 	cpu_proc_t0 = OS.get_ticks_msec()
 	cpu_retry_at = 0
@@ -1281,38 +1284,42 @@ func _cpu_connect_start() -> bool:
 	return true
 
 
-# CPU player process next to the game: Brobot.exe on Windows, Brobot (no extension) on Linux and Steam Deck
+# CPU player process: on Windows since v1.2.19 the official Python embeddable (python/pythonw.exe with
+# app/native/brobot_main.py), Brobot.exe of older packages; Brobot (no extension) on Linux and Steam Deck
 # (OS.get_name() "X11"; experimental). An archive or a Workshop copy may drop the executable bit, so on Linux the bridge
-# sets it (chmod u+x) once before the first start.
+# sets it (chmod u+x) once per file before its first start.
 const CPU_EXE_WIN := "Brobot.exe"
 const CPU_EXE_LINUX := "Brobot"
-var cpu_exe_chmod := false
-var cpu_py_script := ""  # brobot_main.py run by the embeddable Python (_cpu_exe_path), empty for Brobot.exe
+var cpu_exe_chmod := {}  # Linux program paths already given the executable bit
 
 
-# Arguments of the CPU process: the script first when the program is the embeddable Python.
-func _cpu_proc_args(a: Array) -> PoolStringArray:
-	return PoolStringArray(([cpu_py_script] if cpu_py_script != "" else []) + a)
-
-
+# Name of the CPU program in messages.
 func _cpu_exe() -> String:
-	return CPU_EXE_WIN if OS.get_name() == "Windows" else CPU_EXE_LINUX
+	return "Brobot" if OS.get_name() == "Windows" else CPU_EXE_LINUX
 
 
+# Path of the CPU program (for messages), "" when switched off.
 func _cpu_exe_path() -> String:
-	cpu_py_script = ""
+	return _cpu_program()[0]
+
+
+# The CPU program and its leading arguments: [pythonw.exe, brobot_main.py] for the embeddable Python, [path] otherwise.
+# Without the program the expected path (for the message): the Workshop copy when the mod unpacked one, else next to
+# the game.
+func _cpu_program() -> Array:
 	var p := _arg("cpu-exe", "")
 	if p == "none":
-		return ""
+		return [""]
 	if p != "":
-		return p
+		return [p]
 	# the copy the Workshop mod unpacked from its zip (mod_main.gd, brobot_exe_dir meta), next to the game or (mod through
 	# Mod Loader) in the mods/ directory next to the mod zip. Without the file the path next to the game (for the message).
 	var d := OS.get_executable_path().get_base_dir()
 	# Windows since v1.2.19 (release zip and Workshop): the official Python embeddable (python/pythonw.exe, no console
 	# window) with our scripts (app/native/brobot_main.py) in place of Brobot.exe, in the directory the Workshop mod
-	# unpacked or next to the game (the launcher's package directory); _cpu_proc_args puts the script first
-	if OS.get_name() == "Windows":
+	# unpacked or next to the game (the launcher's package directory)
+	var win := OS.get_name() == "Windows"
+	if win:
 		var bases := [d]
 		if Engine.has_meta("brobot_exe_dir"):
 			bases.push_front(str(Engine.get_meta("brobot_exe_dir")))
@@ -1320,19 +1327,19 @@ func _cpu_exe_path() -> String:
 			var py: String = w.plus_file("python").plus_file("pythonw.exe")
 			var sc: String = w.plus_file("app").plus_file("native").plus_file("brobot_main.py")
 			if File.new().file_exists(py) and File.new().file_exists(sc):
-				cpu_py_script = sc
-				return py
-	var n := _cpu_exe()
+				return [py, sc]
+	var n := CPU_EXE_WIN if win else CPU_EXE_LINUX
 	var cands := [d.plus_file(n), d.plus_file("mods").plus_file(n)]
 	if Engine.has_meta("brobot_exe_dir"):
 		cands.push_front(str(Engine.get_meta("brobot_exe_dir")).plus_file(n))
 	for c in cands:
 		if File.new().file_exists(c):
-			if OS.get_name() != "Windows" and not cpu_exe_chmod:
-				cpu_exe_chmod = true
+			if not win and not cpu_exe_chmod.has(c):
+				cpu_exe_chmod[c] = true
 				var _rc := OS.execute("chmod", PoolStringArray(["u+x", c]), true)
-			return c
-	return d.plus_file(n)
+			return [c]
+	var base: String = str(Engine.get_meta("brobot_exe_dir")) if Engine.has_meta("brobot_exe_dir") else d
+	return [base.plus_file("python").plus_file("pythonw.exe") if win else base.plus_file(n)]
 
 
 # Harness without menu (--bridge-danger=N, 0-6, default 0): danger level through the RunData API and difficulty effects
@@ -6439,7 +6446,8 @@ func _cpu_native_start(next_port: bool) -> bool:
 		_cpu_say("connected (port %d)" % port)
 		_cpu_note_clear()
 		return true
-	var exe := _cpu_exe_path()
+	var prog := _cpu_program()
+	var exe: String = prog[0]
 	if cpu_test and test_lost_ms > 0 and test_fail_left > 0 and cur == 0:
 		test_fail_left -= 1
 		printerr("BRIDGE cpu test cpu_fail start failed dev=", dev, " left=", test_fail_left)
@@ -6464,7 +6472,9 @@ func _cpu_native_start(next_port: bool) -> bool:
 	# --bridge-cpu-log=1 (launcher -Log): every co-op CPU writes its run log, as in _cpu_connect_start
 	if _arg("cpu-log", "0") == "1":
 		cpu_args.append("--log")
-	cpu_proc_pid = OS.execute(exe, _cpu_proc_args(cpu_args), false)
+	var pargs: Array = prog.duplicate()
+	pargs.pop_front()
+	cpu_proc_pid = OS.execute(exe, PoolStringArray(pargs + cpu_args), false)
 	print("BRIDGE Brobot pid=", cpu_proc_pid, " dev=", dev, " policy=", variant, " port=", port)
 	cpu_proc_t0 = OS.get_ticks_msec()
 	cpu_retry_at = 0
