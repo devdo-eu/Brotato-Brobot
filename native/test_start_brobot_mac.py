@@ -8,10 +8,12 @@ import json
 import os
 import shlex
 import shutil
+import signal
 import socket
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -224,7 +226,7 @@ class Launcher(FakeGame):
 
 
 class PlainScript(FakeGame):
-    """Brobot next to the game executable is a two-line script that runs brobot_main.py."""
+    """Brobot next to the game executable is a three-line script that runs brobot_main.py."""
 
     ENTRY = os.path.join(HERE, "brobot_main.py")
 
@@ -232,7 +234,8 @@ class PlainScript(FakeGame):
         return os.path.join(self.work, "Brotato.app", "Contents", "MacOS", "Brobot")
 
     def expected(self, python):
-        return '#!/bin/bash\nexec "%s" -E "%s" "$@"\n' % (python, self.ENTRY)
+        return '#!/bin/bash\necho $$ >> "%s"\nexec "%s" -E "%s" "$@"\n' % (
+            os.path.join(self.work, ".cpu_pids"), python, self.ENTRY)
 
     def read(self):
         with open(self.brobot()) as f:
@@ -522,6 +525,168 @@ class RlDirInsideWork(FakeGame):
                               "--rl-dir", os.path.join(self.tmp, "b"), work=False)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.sha(w), before)
+
+
+FAKE_GAME = """#!/bin/bash
+[ -n "${FAKE_GAME_PID:-}" ] && echo $$ > "$FAKE_GAME_PID"
+port=1
+for a in "$@"; do case "$a" in --bridge-port=*) port=${a#--bridge-port=} ;; esac; done
+"$(dirname "$0")/Brobot" --policy helper --port "$port" --game-pid $$ >/dev/null 2>&1 &
+[ -n "${FAKE_EXTRA_PID:-}" ] && echo "$FAKE_EXTRA_PID" >> .cpu_pids
+[ -n "${FAKE_IGNORE_TERM:-}" ] && trap '' TERM
+exec sleep "${FAKE_GAME_SECONDS:-2}"
+"""
+
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+class RealRun(FakeGame):
+    """Real runs of the launcher with a fake game that starts Brobot the way the bridge does."""
+
+    def setUp(self):
+        super().setUp()
+        exe = os.path.join(self.game, "Brotato.app", "Contents", "MacOS", "Brotato")
+        with open(exe, "w") as f:
+            f.write(FAKE_GAME)
+        os.chmod(exe, 0o755)
+        self.pidfile = os.path.join(self.tmp, "game.pid")
+        self.procs = []
+        self.extra = []
+
+    def tearDown(self):
+        for p in self.procs:
+            if p.poll() is None:
+                p.kill()
+            p.wait()
+        for pid in self.extra + self.read_pids(os.path.join(self.work, ".cpu_pids")) + self.game_pids():
+            try:
+                os.kill(pid, 9)
+            except OSError:
+                pass
+        super().tearDown()
+
+    def game_pids(self):
+        return self.read_pids(self.pidfile)
+
+    @staticmethod
+    def read_pids(path):
+        try:
+            with open(path) as f:
+                return [int(x) for x in f.read().split() if x.isdigit()]
+        except OSError:
+            return []
+
+    def start(self, seconds, python=None, **env):
+        e = dict(os.environ, HOME=self.home, LANG="C", FAKE_GAME_PID=self.pidfile, FAKE_GAME_SECONDS=str(seconds))
+        e.update(env)
+        cmd = ["/bin/bash", SCRIPT, "--python", python or sys.executable, "--work-dir", self.work]
+        p = subprocess.Popen(cmd, env=e, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.procs.append(p)
+        return p
+
+    def decoy(self, *args):
+        p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"] + list(args),
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.procs.append(p)
+        return p
+
+    def wait_running(self, p, timeout=20):
+        """The fake game wrote its pid and Brobot recorded its pid; returns (game pid, brobot pid)."""
+        end = time.time() + timeout
+        while time.time() < end:
+            g = self.game_pids()
+            c = self.read_pids(os.path.join(self.work, ".cpu_pids"))
+            if g and c:
+                return g[0], c[0]
+            if p.poll() is not None:
+                self.fail("the launcher ended early: " + p.stderr.read())
+            time.sleep(0.1)
+        self.fail("game or Brobot did not start")
+
+    def wait_gone(self, pid, timeout):
+        end = time.time() + timeout
+        while alive(pid) and time.time() < end:
+            time.sleep(0.1)
+        return not alive(pid)
+
+
+class SignalTrap(RealRun):
+    def signalled(self, sig, code, ignore_term=False):
+        env = {"FAKE_IGNORE_TERM": "1"} if ignore_term else {}
+        p = self.start(60, **env)
+        game, brobot = self.wait_running(p)
+        self.assertTrue(alive(game))
+        self.assertTrue(alive(brobot))
+        t0 = time.time()
+        p.send_signal(sig)
+        out, err = p.communicate(timeout=20)
+        self.assertEqual(p.returncode, code, err)
+        self.assertLess(time.time() - t0, 15)
+        self.assertIn("Game closed.", out)
+        self.assertTrue(self.wait_gone(game, 1), "game still running")
+        self.assertTrue(self.wait_gone(brobot, 1), "Brobot still running")
+
+    def test_sigint(self):
+        self.signalled(signal.SIGINT, 130)
+
+    def test_sigterm(self):
+        self.signalled(signal.SIGTERM, 143)
+
+    def test_sighup(self):
+        self.signalled(signal.SIGHUP, 129)
+
+    def test_game_ignoring_term_is_killed(self):
+        self.signalled(signal.SIGINT, 130, ignore_term=True)
+
+
+class CleanupScope(RealRun):
+    def test_other_brobot_survives(self):
+        decoy = self.decoy("-E", os.path.join(HERE, "brobot_main.py"), "--port", "1")
+        p = self.start(1)
+        game, brobot = self.wait_running(p)
+        self.assertTrue(alive(brobot))
+        out, err = p.communicate(timeout=25)
+        self.assertEqual(p.returncode, 0, err)
+        self.assertIn("Game closed.", out)
+        self.assertIsNone(decoy.poll(), "the process of another launch was stopped")
+        self.assertFalse(alive(brobot))
+
+    def test_reused_pid_is_not_signalled(self):
+        decoy = self.decoy()
+        # the fake game writes the decoy pid into .cpu_pids; the decoy is not brobot_main.py
+        p = self.start(1, FAKE_EXTRA_PID=str(decoy.pid))
+        self.wait_running(p)
+        end = time.time() + 20
+        while len(self.read_pids(os.path.join(self.work, ".cpu_pids"))) < 2 and time.time() < end:
+            time.sleep(0.05)
+        # the order of the two lines depends on which writer was first
+        brobot = [x for x in self.read_pids(os.path.join(self.work, ".cpu_pids")) if x != decoy.pid][0]
+        self.assertTrue(alive(brobot))
+        out, err = p.communicate(timeout=25)
+        self.assertEqual(p.returncode, 0, err)
+        self.assertIn(decoy.pid, self.read_pids(os.path.join(self.work, ".cpu_pids")))
+        self.assertIsNone(decoy.poll(), "a pid that is not brobot_main.py was stopped")
+        self.assertFalse(alive(brobot))
+
+    def test_python_path_with_a_space(self):
+        d = os.path.join(self.tmp, "py dir")
+        os.makedirs(d)
+        py = os.path.join(d, "python 3")
+        os.symlink(sys.executable, py)
+        p = self.start(1, python=py)
+        game, brobot = self.wait_running(p)
+        cmd = subprocess.run(["ps", "-o", "command=", "-p", str(brobot)], capture_output=True, text=True).stdout
+        self.assertIn(" -E " + os.path.join(HERE, "brobot_main.py"), cmd)
+        self.assertTrue(alive(brobot))
+        out, err = p.communicate(timeout=25)
+        self.assertEqual(p.returncode, 0, err)
+        self.assertFalse(alive(brobot))
 
 
 if __name__ == "__main__":

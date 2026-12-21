@@ -8,6 +8,10 @@
 # not accept a relative autoload path to a file outside the pck). The original game directory is only read; nothing is
 # written to the Steam library or to save files. The game uses your normal profile and the mod unlocks nothing.
 # No files are written by the CPU players unless --log is given; with --log the CPU logs go to ~/BrotatoBrobot/runs
+# Ctrl+C (also TERM and HUP) while the game runs stops the game and the CPU players of this launch and ends the script
+# with 130 (INT), 143 (TERM) or 129 (HUP). Only the CPU processes started for this game are stopped: the Brobot
+# script records its pid in $WORK/.cpu_pids, and a pid is signalled only while its command line is this clone's
+# brobot_main.py.
 # --headless is a developer/test option, not for normal play: the game runs without a window (--no-window), without
 # Steam (no steam_appid.txt) and on the LOCAL platform (godot/platform_local.gd is added to override.cfg before the
 # bridge, the way harness/run.py does it for headless games; no DLC). The game then keeps its user data in
@@ -29,7 +33,8 @@
 #                                                 working directory, which is where Steamworks looks for it)
 #   rl/                                           the RL kernel brobot_nn.so (built here by nn/build_nn_mac.sh) and the
 #                                                 checked copies of the RL weights (see below)
-#   .source .version .kernel                      bookkeeping of this script
+#   .source .version .kernel .cpu_pids            bookkeeping of this script (.cpu_pids: the pids of the CPU players
+#                                                 started for the current game, written by the Brobot script)
 # The work folder must be outside the game directory, the Steam folder, the save folder and this clone, and the RL
 # weights folder must not be the work folder or inside it (the launcher replaces the files in $WORK/rl).
 #
@@ -219,12 +224,13 @@ else
 fi
 
 # Brobot: the bridge looks for it next to the game executable; a plain script, rewritten when its text changes
-for f in "$PY" "$ENTRY"; do
+for f in "$PY" "$ENTRY" "$WORK"; do
     case "$f" in *'"'*|*'\'*) fail "$(T "Ścieżka nie może zawierać znaku \" ani \\: $f" "The path "\
 "must not contain a \" or \\ character: $f")" ;; esac
 done
 STARTER="$WORK/Brotato.app/Contents/MacOS/Brobot"
-STARTER_TEXT=$(printf '#!/bin/bash\nexec "%s" -E "%s" "$@"\n' "$PY" "$ENTRY"; echo x)
+CPU_PIDS="$WORK/.cpu_pids"
+STARTER_TEXT=$(printf '#!/bin/bash\necho $$ >> "%s"\nexec "%s" -E "%s" "$@"\n' "$CPU_PIDS" "$PY" "$ENTRY"; echo x)
 STARTER_TEXT=${STARTER_TEXT%x}
 rm_if "$WORK/.starter"
 if [ ! -x "$STARTER" ] || [ "$(cat "$STARTER"; echo x)" != "${STARTER_TEXT}x" ]; then
@@ -328,25 +334,61 @@ if [ "$PREPARE_ONLY" = 1 ]; then
 fi
 
 cd "$WORK" || exit 1
+
+# CPU player processes of this launch: the pids the Brobot script wrote to $CPU_PIDS, listed only while the process
+# runs and its command line is this clone's brobot_main.py (a reused pid of another program is never signalled)
+cpu_pids() {
+    local p cmd
+    [ -f "$CPU_PIDS" ] || return 0
+    while IFS= read -r p; do
+        case "$p" in ''|*[!0-9]*) continue ;; esac
+        kill -0 "$p" 2>/dev/null || continue
+        cmd=$(ps -o command= -p "$p" 2>/dev/null)
+        case "$cmd" in
+            *" -E $ENTRY"|*" -E $ENTRY "*) echo "$p" ;;
+        esac
+    done < "$CPU_PIDS"
+}
+# CPU players end by themselves about 5 s after the game (--game-pid from the bridge). cleanup wait: after up to 8 s
+# the ones still running are stopped (TERM) and given until 10 s in total; cleanup now (after a signal) stops them
+# at once and waits up to 4 s.
+cleanup() {
+    local i=0 pids
+    if [ "$1" = wait ]; then
+        while [ $i -lt 8 ] && [ -n "$(cpu_pids)" ]; do sleep 1; i=$((i + 1)); done
+    else
+        i=6
+    fi
+    pids=$(cpu_pids)
+    if [ -n "$pids" ]; then
+        kill $pids 2>/dev/null
+        while [ $i -lt 10 ] && [ -n "$(cpu_pids)" ]; do sleep 1; i=$((i + 1)); done
+    fi
+}
+# Ctrl+C, TERM or HUP while the game runs: stop the game (KILL after 5 s), then this launch's CPU players
+on_signal() {
+    local n=0
+    trap '' INT TERM HUP
+    kill -TERM "$game" 2>/dev/null
+    while [ $n -lt 20 ] && kill -0 "$game" 2>/dev/null; do sleep 0.25; n=$((n + 1)); done
+    kill -0 "$game" 2>/dev/null && kill -KILL "$game" 2>/dev/null
+    wait "$game" 2>/dev/null
+    cleanup now
+    echo "$(T "Gra zakończona." "Game closed.")"
+    case "$1" in INT) exit 130 ;; TERM) exit 143 ;; *) exit 129 ;; esac
+}
+
+: > "$CPU_PIDS"
+trap 'on_signal INT' INT
+trap 'on_signal TERM' TERM
+trap 'on_signal HUP' HUP
 "$GAME" "${gargs[@]}" &
 game=$!
 echo "$(T "Gra działa. Skrypt skończy się po wyjściu z gry." "The game is running. The script ends "\
 "when you quit the game.")"
 wait "$game"
 rc=$?
-# CPU player processes end by themselves about 5 s after the game (--game-pid from the bridge); after 8 s the ones
-# still running from this clone are stopped
-cpu_pids() {
-    ps -axo pid=,command= | D="$DIR" awk '
-        { n = split($2, a, "/"); b = a[n] }
-        b ~ /^[Pp]ython/ && index($0, " -E " ENVIRON["D"] "/brobot_main.py ") { print $1 }'
-}
-i=0
-while [ $i -lt 8 ] && [ -n "$(cpu_pids)" ]; do sleep 1; i=$((i + 1)); done
-pids=$(cpu_pids)
-if [ -n "$pids" ]; then
-    kill $pids 2>/dev/null
-    while [ $i -lt 10 ] && [ -n "$(cpu_pids)" ]; do sleep 1; i=$((i + 1)); done
-fi
+trap - INT TERM HUP
+cleanup wait
 echo "$(T "Gra zakończona." "Game closed.")"
 exit $rc
