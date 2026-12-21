@@ -3,7 +3,7 @@
 Since v1.2.14 each release also has `Brotato-Brobot-<version>-linux.tar.gz` for the native Linux version of
 Brotato. It has the same bridge, mod zip and RL weights as the Windows zip, with the Linux `Brobot` binary and the
 launcher `start_brobot.sh` in place of `Brobot.exe` and the PowerShell launcher. Installation:
-[README](../README.md#install-on-linux-and-steam-deck-experimental); launcher options:
+[README](../README.md#install-on-linux-and-steam-deck-from-github-experimental); launcher options:
 [PLAYING.md](PLAYING.md#install-on-linux-and-steam-deck-experimental).
 
 On 8 December 2026 the mod was tested on a PC with Ubuntu 26.04 LTS: the CPU players loaded and played correctly.
