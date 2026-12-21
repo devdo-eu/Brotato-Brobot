@@ -30,13 +30,14 @@
 #   rl/                                           the RL kernel brobot_nn.so (built here by nn/build_nn_mac.sh) and the
 #                                                 checked copies of the RL weights (see below)
 #   .source .version .kernel                      bookkeeping of this script
-# The work folder must be outside the game directory, the Steam folder, the save folder and this clone.
+# The work folder must be outside the game directory, the Steam folder, the save folder and this clone, and the RL
+# weights folder must not be the work folder or inside it (the launcher replaces the files in $WORK/rl).
 #
 # RL weights (--cpu-policy rl): downloaded by you from https://github.com/devdo-eu/Brotato-Brobot/releases into
 # --rl-dir (default ~/BrotatoBrobot/rl, outside the clone): move_rl.nn, shop_rl.npz and, when present, move_rl_z2.nn.
 # Each file is used only when its sha256 matches native/move_rl.txt; a missing or mismatching file gives a warning and
 # the CPU players use the Helper instead. The kernel is built once (clang) and rebuilt when the nn sources change.
-# The folder --rl-dir is only read.
+# The folder --rl-dir is only read; it must not be the work folder or inside it (symlinks are resolved).
 #
 # Usage: ./start_brobot_mac.sh [--game-dir DIR] [--no-steam] [--headless] [--log] [--port 47770]
 #   [--cpu-policy helper|rl] [--work-dir DIR] [--rl-dir DIR] [--python PATH] [--prepare-only] [--no-update-check]
@@ -162,6 +163,12 @@ if "$PY" -E "$SHIM" --inside "$RL_DIR" "$GAME_DIR" "$STEAM_ROOT" "$SAVE_DIR" "$R
     fail "$(T "Folder wag RL nie może leżeć w katalogu gry, Steama, zapisów gry ani w repozytorium: "\
 "$RL_DIR" "The RL weights folder must not be inside the game directory, the Steam folder, the save folder "\
 "or the repository: $RL_DIR")"
+fi
+if "$PY" -E "$SHIM" --inside "$RL_DIR" "$WORK"; then
+    fail "$(T "Folder wag RL nie może być folderem roboczym ani leżeć w nim (skrypt podmienia pliki w "\
+"$WORK/rl): $RL_DIR leży w $WORK. Podaj inny --rl-dir lub --work-dir." "The RL weights folder must not be the "\
+"work folder or inside it (the launcher replaces files in $WORK/rl): $RL_DIR is inside $WORK. Pass another "\
+"--rl-dir or --work-dir.")"
 fi
 mkdir -p "$WORK" || fail "$(T "Nie można utworzyć folderu: $WORK" "Cannot create the folder: $WORK")"
 

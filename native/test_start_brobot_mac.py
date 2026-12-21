@@ -450,5 +450,79 @@ class RlKernel(unittest.TestCase):
                 self.assertEqual(r.stdout, "")
 
 
+class RlDirInsideWork(FakeGame):
+    """The launcher replaces files in <work>/rl, so an RL folder inside the work folder is refused."""
+
+    DATA = b"weights" * 100
+
+    def plant(self, folder):
+        os.makedirs(folder, exist_ok=True)
+        path = os.path.join(folder, "move_rl.nn")
+        with open(path, "wb") as f:
+            f.write(self.DATA)
+        return path
+
+    def sha(self, path):
+        with open(path, "rb") as f:
+            return hashlib.sha256(f.read()).hexdigest()
+
+    def refused(self, work, rl_arg, weights, rl_shown):
+        before = self.sha(weights)
+        r = self.run_launcher("--prepare-only", "--rl-dir", rl_arg)
+        self.assertEqual(r.returncode, 1, r.stderr)
+        lines = r.stderr.splitlines()
+        self.assertEqual(len(lines), 1, r.stderr)
+        self.assertTrue(lines[0].startswith("Brotato-Brobot:"), lines[0])
+        self.assertIn(rl_shown, lines[0])
+        self.assertIn(work, lines[0])
+        self.assertEqual(self.sha(weights), before)
+        for n in ("Brotato.app", "Brotato.pck", "override.cfg", ".source"):
+            self.assertFalse(os.path.exists(os.path.join(work, n)), n)
+
+    def test_rl_dir_is_a_subfolder_of_work(self):
+        rl = os.path.join(self.work, "rl")
+        self.refused(self.work, rl, self.plant(rl), rl)
+
+    def test_default_rl_dir_inside_home_work_dir(self):
+        work = os.path.join(self.home, "BrotatoBrobot")
+        w = self.plant(os.path.join(work, "rl"))
+        before = self.sha(w)
+        r = self.run_launcher("--prepare-only", "--work-dir", work, work=False)
+        self.assertEqual(r.returncode, 1, r.stderr)
+        lines = r.stderr.splitlines()
+        self.assertEqual(len(lines), 1, r.stderr)
+        self.assertTrue(lines[0].startswith("Brotato-Brobot:"), lines[0])
+        self.assertIn(os.path.join(work, "rl"), lines[0])
+        self.assertIn(work, lines[0])
+        self.assertEqual(self.sha(w), before)
+        for n in ("Brotato.app", "Brotato.pck", "override.cfg", ".source"):
+            self.assertFalse(os.path.exists(os.path.join(work, n)), n)
+
+    def test_rl_dir_symlink_into_work(self):
+        rl = os.path.join(self.work, "rl")
+        w = self.plant(rl)
+        link = os.path.join(self.tmp, "link")
+        os.symlink(rl, link)
+        self.refused(self.work, link, w, link)
+
+    def test_rl_dir_is_the_work_folder(self):
+        self.refused(self.work, self.work, self.plant(self.work), self.work)
+
+    def test_defaults_are_accepted(self):
+        w = self.plant(os.path.join(self.home, "BrotatoBrobot", "rl"))
+        before = self.sha(w)
+        r = self.run_launcher("--prepare-only", work=False)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.sha(w), before)
+
+    def test_sibling_folders_are_accepted(self):
+        w = self.plant(os.path.join(self.tmp, "b"))
+        before = self.sha(w)
+        r = self.run_launcher("--prepare-only", "--work-dir", os.path.join(self.tmp, "a"),
+                              "--rl-dir", os.path.join(self.tmp, "b"), work=False)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.sha(w), before)
+
+
 if __name__ == "__main__":
     unittest.main()
