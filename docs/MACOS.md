@@ -1,8 +1,8 @@
 # macOS (experimental)
 
 On macOS Brobot runs from a git clone with the launcher `native/start_brobot_mac.sh`. There is no release package for
-macOS yet. The launcher copies your Steam copy of Brotato to a work folder, builds a small native starter for the CPU
-player process and starts the game. Reports are welcome in the issues.
+macOS yet. The launcher copies your Steam copy of Brotato to a work folder, writes a small script that starts Brobot
+(the CPU player process) and starts the game. Reports are welcome in the issues.
 
 ## Requirements
 
@@ -10,18 +10,21 @@ player process and starts the game. Reports are welcome in the issues.
 - Python 3.13 (tested: 3.13.5 from the python.org installer). macOS's own `/usr/bin/python3` (3.9.6) is not
   supported: two of Brobot's own tests (`test_brobot_main.py`, `test_native_guard.py`) already fail with it. No pip
   packages are needed;
-- `clang`, from Xcode (tested) or the Xcode command line tools (`xcode-select --install`).
+- `clang`, only for RL CPUs (the RL kernel), from Xcode (tested) or the Xcode command line tools
+  (`xcode-select --install`).
 
 ## Install and start
 
 1. Install Python 3.13 from python.org.
-2. Install Xcode or the command line tools. The launcher prints `xcode-select --install` when `clang` is missing.
+2. Optional, for RL CPUs: install Xcode or the command line tools. The launcher prints `xcode-select --install`
+   when `clang` is missing.
 3. In Terminal: `git clone https://github.com/devdo-eu/Brotato-Brobot.git`
 4. `cd Brotato-Brobot`
 5. `native/start_brobot_mac.sh`
 
-The first start copies the game to `~/BrotatoBrobot/mac`, builds the starter and starts the game. The script ends when
-you quit the game. To update, run `git pull` in the clone; the launcher makes no network call.
+The first start copies the game to `~/BrotatoBrobot/mac`, writes the `Brobot` script and starts the game. The
+script ends when you quit the game. Ctrl+C in the Terminal stops the game and its CPU players (exit code 130).
+To update, run `git pull` in the clone; the launcher makes no network call.
 
 ## Launcher options
 
@@ -33,7 +36,7 @@ you quit the game. To update, run `git pull` in the clone; the launcher makes no
 | `--log` | Write the CPU logs to `~/BrotatoBrobot/runs`. |
 | `--port N` | First port for the bridge (default 47770). Busy ports are skipped; 4 free in a row are needed. |
 | `--cpu-policy helper\|rl` | CPU player type. See "RL CPUs" for `rl`. |
-| `--rl-dir DIR` | Folder with the RL weights (default `~/BrotatoBrobot/rl`). Only read. See "RL CPUs". |
+| `--rl-dir DIR` | RL weights folder (default `~/BrotatoBrobot/rl`). Only read. Not the work folder or inside it. |
 | `--work-dir DIR` | Work folder (default `~/BrotatoBrobot/mac`). Not inside the game, Steam, save or clone folder. |
 | `--python PATH` | Use this Python instead of searching for 3.13 or newer. |
 | `--prepare-only` | Prepare the work folder and print the game command, but do not start the game. |
@@ -45,11 +48,12 @@ then `python3` on `PATH`.
 
 The work folder holds:
 
-- `Brotato.app`: the copy of the game, with the `Brobot` starter in `Contents/MacOS`;
+- `Brotato.app`: the copy of the game, with the `Brobot` script in `Contents/MacOS`;
 - `Brotato.pck`: the copy of the game pack;
 - `rl/`: the RL kernel `brobot_nn.so` built by the launcher and the checked copies of the RL weights;
 - `override.cfg`, `steam_appid.txt`, `steam_data.json`: described below;
-- `.source`, `.version`, `.starter`, `.kernel`: bookkeeping of the launcher.
+- `.source`, `.version`, `.kernel`, `.cpu_pids`: bookkeeping of the launcher (`.cpu_pids` holds the pids of the CPU
+  players of the current game).
 
 ## RL CPUs
 
@@ -65,7 +69,10 @@ in `~/BrotatoBrobot/rl` (or pass `--rl-dir DIR`).
 - At the first start with checked weights the launcher builds the RL kernel `rl/brobot_nn.so` with `clang`
   (`native/nn/build_nn_mac.sh`). It is rebuilt only when the kernel sources change.
 - On Apple Silicon the kernel runs its portable scalar code; the AVX2 and AVX-VNNI code is built only for x86-64.
-  In the headless test game below an RL move decision took a median 16.5 ms (95th percentile 37.6 ms) on an M1.
+  In a 2-wave headless test game an RL move decision took a median 7.8 ms (95th percentile 16.8 ms, max 50 ms)
+  on an M1.
+- The weights folder must not be the work folder or inside it: the launcher replaces the copies in `rl/` of the work
+  folder on every start. With `--work-dir ~/BrotatoBrobot` pass another `--rl-dir`, or keep the default work folder.
 - To build the kernel by hand: `native/nn/build_nn_mac.sh OUT_DIR` writes `OUT_DIR/brobot_nn.so` for the Mac's
   own architecture (arm64 tested; an Intel Mac build is not tested).
 
@@ -88,51 +95,61 @@ launcher behaves exactly as described above.
   `--main-pack` file, so the pack is copied next to it. It is rewritten on every start.
 - `steam_appid.txt` is written to the work folder. Steamworks reads it from the working directory of the game, not
   from next to the executable, so the launcher starts the game with the work folder as its working directory.
-- The bridge looks for `Brobot` next to the game executable. Here it is a small C program
-  (`native/brobot_mac_prebind.c`) built with `clang`. It listens on the port first and then starts
-  `native/brobot_mac.py`, which runs `native/brobot_main.py` from the clone.
+- The bridge looks for `Brobot` next to the game executable. The launcher writes it as a small script that records its
+  pid in `<work>/.cpu_pids` and runs `native/brobot_main.py` from the clone with the chosen Python. It is rewritten
+  when the Python or the clone path changes. The bridge in v1.2.19 and newer connects again on the same port while the
+  started Brobot is still starting (`--bridge-cpu-hs-same`, on by default on macOS), which a plain script needs there.
 - The game uses its own fullscreen setting from Options. The launcher does not change it.
 - CPU logs (`--log`) go to `~/BrotatoBrobot/runs/<time>_p<port>_<pid>/`.
-- CPU player processes end by themselves about 5 s after the game; the launcher stops any that are left after 8 s.
+- CPU players end when the game closes the connection, and at the latest about 5 s after the game process is gone
+  (`--game-pid`, kqueue). After 8 s the launcher stops those of this game that are left: only processes whose pid
+  the Brobot script recorded and whose command line is this clone's `brobot_main.py`.
+- Ctrl+C, TERM or HUP while the game runs: the launcher stops the game (TERM, KILL after 5 s), stops the CPU players
+  of this launch and exits 130 (INT), 143 (TERM) or 129 (HUP).
 
 ## What was tested
 
-One Mac: macOS 27.2.1, Apple M1 (arm64), Brotato 1.2.0.7 from Steam, Steam running and logged in, no DLC. Python was
-the python.org installer's 3.13.5. Brobot's own tests from [BUILDING.md](BUILDING.md) (4 harness and 3 native
-scripts) and `native/test_start_brobot_mac.py` pass with it.
+One Mac: macOS 27.2.1, Apple M1 (arm64), Brotato 1.2.0.7 from Steam, Steam running and logged in, no DLC. Python
+3.13.5 (python.org installer), Brobot v1.2.20. Brobot's own tests from [BUILDING.md](BUILDING.md) (4 harness and 3
+native scripts), `native/test_start_brobot_mac.py`, `native/test_watch_game_mac.py` and
+`native/nn/test_build_nn_mac.py` pass with it.
 
-- Launcher: from a git clone, `native/start_brobot_mac.sh` found the game in the Steam library, copied it (under a
-  second), built the starter and started the game. The title menu appeared, with the bridge loaded and Steam
-  initialised. Quitting the game ended the launcher with exit code 0 and left no Brobot process.
-- Bridge test walk, `native/start_brobot_mac.sh --log -- --bridge-cpu-test=1 --bridge-cpu-test-waves=2
-  --bridge-cpu-test-runs=1 --bridge-cpu-test-cpus=helper --bridge-cpu-test-humans=1 --bridge-danger=0
-  --bridge-solo=none`: one stand-in human and one Helper CPU played 2 waves in 63 s, with 450 CPU move decisions
-  and no `SCRIPT ERROR`. This is a real run in your profile, so the game may offer "Resume" for it afterwards.
-- RL kernel: `native/nn/build_nn_mac.sh` built an arm64 `brobot_nn.so`. With it and the v1.2.18 release weights,
-  `native/test_rl_fallback.py` and `native/nn/test_nn_move.py` pass on game states recorded on the same Mac (the
-  scalar path chose the same moves as the reference in all tested states).
+- Bridge test walk in the normal (windowed, Steam) game, `native/start_brobot_mac.sh --log -- --bridge-cpu-test=1
+  --bridge-cpu-test-waves=2 --bridge-cpu-test-runs=1 --bridge-cpu-test-cpus=helper --bridge-cpu-test-humans=1
+  --bridge-danger=0 --bridge-solo=none`: Steam initialised, one stand-in human and one Helper CPU played 2 waves.
+  The bridge started Brobot once and connected 315 ms later (after one "connecting again on the same port"), with
+  450 CPU move decisions and no `SCRIPT ERROR`. The launcher ended in 63 s with exit code 0 and no game or Brobot
+  process was left. This is a real run in your profile, so the game may offer "Resume" for it afterwards.
+- The same walk three times as a headless test game (`HOME=<test dir> ... --headless --game-dir ...`): each played 2
+  waves, Brobot started once and connected after 268-296 ms, 450 or 451 CPU move decisions, no `SCRIPT ERROR`, exit
+  code 0, launcher 60-93 s, nothing left running.
+- RL kernel: `native/nn/build_nn_mac.sh` built an arm64 `brobot_nn.so`. With it and the v1.2.20 release weights (the
+  same files as v1.2.18), `native/test_rl_fallback.py` and `native/nn/test_nn_move.py` pass on game states recorded
+  on the same Mac (the scalar path chose the same moves as the reference in all tested states).
 - RL headless test game: `HOME=<test dir> native/start_brobot_mac.sh --headless --game-dir
   "<Steam library>/steamapps/common/Brotato" --cpu-policy rl --log --rl-dir DIR -- --bridge-cpu-test=1
-  --bridge-cpu-test-waves=8 --bridge-cpu-test-runs=1 --bridge-cpu-test-cpus=rl --bridge-cpu-test-humans=1
-  --bridge-danger=0 --bridge-solo=none`: one stand-in human and one RL CPU played 8 waves
-  in 336 s. The CPU log showed `NNMove: ... path=scalar` and no `unavailable` line, the RL shop weights in the run
-  summary matched `native/move_rl.txt`, and the CPU made 3000 RL move decisions (median 16.5 ms, 95th percentile
-  37.6 ms, max 66 ms) and 48 shop decisions, with no `SCRIPT ERROR`. The Steam library was unchanged and no game or
-  Brobot process was left.
+  --bridge-cpu-test-waves=2 --bridge-cpu-test-runs=1 --bridge-cpu-test-cpus=rl --bridge-cpu-test-humans=1
+  --bridge-danger=0 --bridge-solo=none`: one stand-in human and one RL CPU played 2 waves in 61 s. The CPU log
+  showed `NNMove: ... path=scalar` and no `unavailable` line, the RL shop weights in the run summary matched
+  `native/move_rl.txt`, and the CPU made 450 RL move decisions (median 7.8 ms, 95th percentile 16.8 ms, max 50 ms)
+  and 5 shop decisions, with no `SCRIPT ERROR`. In all runs the Steam library was unchanged.
+- Ctrl+C: SIGINT to the launcher 25 s into the headless Helper walk ended it with exit code 130 within a second, and
+  no game or Brobot process was left.
+- The scoped cleanup, the `--rl-dir` refusal and `--game-pid`: tested with stand-in processes in the test files
+  above.
 
 ## Not tested
 
 Intel Macs, other macOS versions, GOG, Epic and itch copies (`--game-dir`, `--no-steam`), a controller, RL CPUs in a
 normal (windowed, Steam) game, `--headless` with a copy that is not from Steam, Steam Input and the Steam overlay,
 more than one CPU through the launcher, the Mod Loader zip on macOS, `git pull` updates, Homebrew Python, any Python
-other than 3.13.5, and the command line tools without Xcode.
+other than 3.13.5, the command line tools without Xcode, two games from the same clone at once (the scoped cleanup
+was tested with stand-in processes only), and a normal start without the test walk on this version.
 
 ## Known problems
 
-- On macOS a non-blocking connect to a localhost port with no listener yet can report success (the next `connect()`
-  returns `EISCONN`), and Godot 3 takes that as connected. The bridge then sends `hello` before Python listens and
-  restarts Brobot on the next port. A shell script as `Brobot` lost this race every time. That is why the starter is a
-  C program that listens first. A fix in the bridge would make it unnecessary.
+- Older Brobot versions (before v1.2.19) restarted Brobot on the next port on macOS, because a connect to a port
+  with no listener yet can report success there. Use v1.2.19 or newer.
 - macOS lets a `127.0.0.1` bind with `SO_REUSEADDR` succeed next to another program's wildcard listener. On the test
   Mac another program listened on `*:7777-7779`, and the harness's default port 7777 lost the game's connection to
   it. The launcher skips busy ports from 47770; with the harness pass `--port`.

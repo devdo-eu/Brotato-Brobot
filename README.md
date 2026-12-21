@@ -84,9 +84,9 @@ CPUs were tested on the Mac in a headless test game only. If you try it, please 
 went wrong" below).
 
 1. Install Brotato in Steam and start it once.
-2. Install Python 3.13 from python.org, and Xcode or its command line tools (`xcode-select --install`).
+2. Install Python 3.13 from python.org. For RL CPUs also Xcode or its command line tools (`xcode-select --install`).
 3. In Terminal, run `git clone https://github.com/devdo-eu/Brotato-Brobot.git` and then `cd Brotato-Brobot`.
-4. Type `native/start_brobot_mac.sh` and press Enter. The first start copies the game and builds a small starter.
+4. Type `native/start_brobot_mac.sh` and press Enter. The first start copies the game.
 
 Details: [docs/MACOS.md](docs/MACOS.md).
 
