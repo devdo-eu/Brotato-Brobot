@@ -72,6 +72,22 @@ class Inside(unittest.TestCase):
             self.assertFalse(brobot_mac.inside(os.path.join(t, "other"), [root]))
             self.assertFalse(brobot_mac.inside(root + "x", [root]))
 
+    def test_identity_not_text(self):
+        with tempfile.TemporaryDirectory() as t:
+            root = os.path.join(t, "Root")
+            os.mkdir(root)
+            if os.path.exists(os.path.join(t, "root")):
+                self.assertTrue(brobot_mac.inside(os.path.join(t, "root", "x"), [root]))
+                self.assertTrue(brobot_mac.inside(os.path.join(t, "ROOT"), [root]))
+            else:
+                print("case-sensitive volume: letter case part of test_identity_not_text skipped")
+            self.assertFalse(brobot_mac.inside(root + "x", [root]))
+            self.assertFalse(brobot_mac.inside(os.path.join(t, "other"), [root]))
+            missing = os.path.join(t, "New", "w")
+            self.assertTrue(brobot_mac.inside(os.path.join(missing, "rl"), [missing]))
+            self.assertFalse(brobot_mac.inside(os.path.join(t, "New", "w2"), [missing]))
+            self.assertFalse(brobot_mac.inside(os.path.join(t, "New", "other"), [missing]))
+
 
 class FakeGame(unittest.TestCase):
     """A fake Steam game and HOME in a temp dir, and a runner of the launcher."""
@@ -510,6 +526,75 @@ class RlDirInsideWork(FakeGame):
 
     def test_rl_dir_is_the_work_folder(self):
         self.refused(self.work, self.work, self.plant(self.work), self.work)
+
+    def refused_work_rl(self, work, rl_args, weights_folder):
+        files = []
+        for n in ("move_rl.nn", "shop_rl.npz"):
+            with open(os.path.join(weights_folder, n), "wb") as f:
+                f.write(self.DATA + n.encode())
+            files.append(os.path.join(weights_folder, n))
+        before = [self.sha(f) for f in files]
+        r = self.run_launcher("--prepare-only", *rl_args)
+        self.assertEqual(r.returncode, 1, r.stderr)
+        lines = r.stderr.splitlines()
+        self.assertEqual(len(lines), 1, r.stderr)
+        self.assertTrue(lines[0].startswith("Brotato-Brobot:"), lines[0])
+        self.assertIn(os.path.join(work, "rl"), lines[0])
+        self.assertIn("symbolic link", lines[0])  # the symlink refusal, not a later check
+        self.assertEqual([self.sha(f) for f in files], before)
+        self.assertTrue(os.path.islink(os.path.join(work, "rl")))
+        self.assertEqual(os.path.realpath(os.path.join(work, "rl")), os.path.realpath(weights_folder))
+        for n in ("Brotato.app", "Brotato.pck", "override.cfg", ".source"):
+            self.assertFalse(os.path.exists(os.path.join(work, n)), n)
+
+    def test_work_rl_symlink_to_weights_default_rl_dir(self):
+        weights = os.path.join(self.tmp, "weights")
+        os.makedirs(weights)
+        os.makedirs(self.work)
+        os.symlink(weights, os.path.join(self.work, "rl"))
+        self.refused_work_rl(self.work, [], weights)
+
+    def test_work_rl_symlink_to_weights_with_rl_dir(self):
+        weights = os.path.join(self.tmp, "weights")
+        os.makedirs(weights)
+        os.makedirs(self.work)
+        os.symlink(weights, os.path.join(self.work, "rl"))
+        self.refused_work_rl(self.work, ["--rl-dir", weights], weights)
+
+    def case_variant(self, root):
+        os.makedirs(os.path.join(root, "BrotatoBrobot"))
+        if not os.path.exists(os.path.join(root, "brotatobrobot")):
+            self.skipTest("case-sensitive volume: a letter-case variant is a different folder here")
+
+    def test_case_variant_is_refused(self):
+        self.case_variant(self.tmp)
+        work = os.path.join(self.tmp, "BrotatoBrobot")
+        weights = self.plant(os.path.join(work, "rl"))
+        rl = os.path.join(self.tmp, "brotatobrobot", "rl")
+        before = self.sha(weights)
+        r = self.run_launcher("--prepare-only", "--work-dir", work, "--rl-dir", rl, work=False)
+        self.assertEqual(r.returncode, 1, r.stderr)
+        lines = r.stderr.splitlines()
+        self.assertEqual(len(lines), 1, r.stderr)
+        self.assertTrue(lines[0].startswith("Brotato-Brobot:"), lines[0])
+        self.assertIn(rl, lines[0])
+        self.assertIn("is inside", lines[0])  # refused by the identity check of inside(), not only by -ef
+        self.assertEqual(self.sha(weights), before)
+        for n in ("Brotato.app", "Brotato.pck", "override.cfg", ".source"):
+            self.assertFalse(os.path.exists(os.path.join(work, n)), n)
+
+    def test_case_variant_of_missing_folders_is_refused(self):
+        base = os.path.join(self.tmp, "fresh")
+        os.makedirs(base)
+        work = os.path.join(base, "New", "w")
+        rl = os.path.join(base, "new", "W", "rl")
+        r = self.run_launcher("--prepare-only", "--work-dir", work, "--rl-dir", rl, work=False)
+        self.assertEqual(r.returncode, 1, r.stderr)
+        lines = r.stderr.splitlines()
+        self.assertEqual(len(lines), 1, r.stderr)
+        self.assertTrue(lines[0].startswith("Brotato-Brobot:"), lines[0])
+        self.assertIn(rl, lines[0])
+        self.assertFalse(os.path.exists(os.path.join(base, "New")))
 
     def test_defaults_are_accepted(self):
         w = self.plant(os.path.join(self.home, "BrotatoBrobot", "rl"))

@@ -36,13 +36,15 @@
 #   .source .version .kernel .cpu_pids            bookkeeping of this script (.cpu_pids: the pids of the CPU players
 #                                                 started for the current game, written by the Brobot script)
 # The work folder must be outside the game directory, the Steam folder, the save folder and this clone, and the RL
-# weights folder must not be the work folder or inside it (the launcher replaces the files in $WORK/rl).
+# weights folder must not be the work folder or inside it (the launcher replaces the files in $WORK/rl). These
+# checks go by file identity: links and a different letter case on a case-insensitive volume count. $WORK/rl must not
+# be a symbolic link and must not be the weights folder.
 #
 # RL weights (--cpu-policy rl): downloaded by you from https://github.com/devdo-eu/Brotato-Brobot/releases into
 # --rl-dir (default ~/BrotatoBrobot/rl, outside the clone): move_rl.nn, shop_rl.npz and, when present, move_rl_z2.nn.
 # Each file is used only when its sha256 matches native/move_rl.txt; a missing or mismatching file gives a warning and
 # the CPU players use the Helper instead. The kernel is built once (clang) and rebuilt when the nn sources change.
-# The folder --rl-dir is only read; it must not be the work folder or inside it (symlinks are resolved).
+# The folder --rl-dir is only read; it must not be the work folder or inside it (by file identity: links count).
 #
 # Usage: ./start_brobot_mac.sh [--game-dir DIR] [--no-steam] [--headless] [--log] [--port 47770]
 #   [--cpu-policy helper|rl] [--work-dir DIR] [--rl-dir DIR] [--python PATH] [--prepare-only] [--no-update-check]
@@ -174,6 +176,16 @@ if "$PY" -E "$SHIM" --inside "$RL_DIR" "$WORK"; then
 "$WORK/rl): $RL_DIR leży w $WORK. Podaj inny --rl-dir lub --work-dir." "The RL weights folder must not be the "\
 "work folder or inside it (the launcher replaces files in $WORK/rl): $RL_DIR is inside $WORK. Pass another "\
 "--rl-dir or --work-dir.")"
+fi
+if [ -L "$WORK/rl" ]; then
+    fail "$(T "$WORK/rl jest linkiem symbolicznym: skrypt podmienia pliki w $WORK/rl, więc musi to być zwykły "\
+"folder. Usuń link; wagi trzymaj w --rl-dir." "$WORK/rl is a symbolic link: the launcher replaces files in "\
+"$WORK/rl, so it must be a plain folder. Remove the link; keep the weights in --rl-dir.")"
+fi
+if [ "$WORK/rl" -ef "$RL_DIR" ]; then
+    fail "$(T "$WORK/rl i folder wag RL $RL_DIR to ten sam folder (skrypt podmienia pliki w $WORK/rl). Podaj "\
+"inny --rl-dir lub --work-dir." "$WORK/rl and the RL weights folder $RL_DIR are the same folder (the launcher "\
+"replaces files in $WORK/rl). Pass another --rl-dir or --work-dir.")"
 fi
 mkdir -p "$WORK" || fail "$(T "Nie można utworzyć folderu: $WORK" "Cannot create the folder: $WORK")"
 

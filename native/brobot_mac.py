@@ -3,7 +3,9 @@
                              (N defaults to 4: the bridge uses port + (device - 12) per CPU player, up to 4); exit 1
                              when there is none
     --game-version PCK       print the highest 1.x.y.z version string in the pck (nothing when there is none)
-    --inside PATH ROOT...    exit 0 when PATH (after resolving links) is ROOT or inside one of the ROOTs, else 1
+    --inside PATH ROOT...    exit 0 when PATH is ROOT or inside one of the ROOTs, decided by file identity
+                             (st_dev, st_ino) of the existing folders, so links and a different letter case on a
+                             case-insensitive volume count; else 1
 """
 import os
 import re
@@ -69,15 +71,41 @@ def game_version(path):
     return ".".join(str(x) for x in best) if best else ""
 
 
+def anchor(path):
+    """(ids, tail) of PATH: ids = (st_dev, st_ino) of its deepest existing ancestor (links resolved) and of each parent
+    of that up to /, tail = the components below it that do not exist yet."""
+    p = os.path.abspath(path)
+    tail = []
+    while not os.path.exists(p):
+        parent = os.path.dirname(p)
+        if parent == p:
+            break
+        tail.insert(0, os.path.basename(p))
+        p = parent
+    p = os.path.realpath(p)
+    ids = []
+    while True:
+        st = os.stat(p)
+        ids.append((st.st_dev, st.st_ino))
+        parent = os.path.dirname(p)
+        if parent == p:
+            return ids, tail
+        p = parent
+
+
 def inside(path, roots):
-    p = os.path.realpath(path)
+    """PATH is a ROOT or inside one, decided by file identity, not by the text of the path: an existing ROOT counts when
+    its (st_dev, st_ino) is the one of PATH's deepest existing ancestor or of a parent of it (a part of PATH that does
+    not exist yet is inside whatever its existing ancestor is in). A ROOT that does not exist yet counts when PATH
+    starts at the same existing folder and continues with the same missing names (letter case ignored)."""
+    ids, tail = anchor(path)
     for root in roots:
-        r = os.path.realpath(root)
-        try:
-            if os.path.commonpath([p, r]) == r:
+        rids, rtail = anchor(root)
+        if not rtail:
+            if rids[0] in ids:
                 return True
-        except ValueError:
-            pass
+        elif rids[0] == ids[0] and [c.casefold() for c in tail[:len(rtail)]] == [c.casefold() for c in rtail]:
+            return True
     return False
 
 
