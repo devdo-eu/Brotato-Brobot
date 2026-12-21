@@ -1,9 +1,10 @@
-"""Tests of the macOS launcher (start_brobot_mac.sh, brobot_mac.py, brobot_mac_prebind.c).
+"""Tests of the macOS launcher (start_brobot_mac.sh, brobot_mac.py).
 
 Run: python3 native/test_start_brobot_mac.py (from the repo root or from native/). Everything happens in temporary
 directories with HOME overridden: the real Steam and save folders are never touched and no game is started.
 """
 import hashlib
+import json
 import os
 import shlex
 import shutil
@@ -70,42 +71,9 @@ class Inside(unittest.TestCase):
             self.assertFalse(brobot_mac.inside(root + "x", [root]))
 
 
-class Shim(unittest.TestCase):
-    def test_prebound_socket_and_args(self):
-        with tempfile.TemporaryDirectory() as t:
-            entry = os.path.join(t, "entry.py")
-            with open(entry, "w") as f:
-                f.write(
-                    "import socket, sys\n"
-                    "s = socket.socket()\n"
-                    's.bind(("127.0.0.1", 1))\n'
-                    "s.listen()\n"
-                    "c, _ = s.accept()\n"
-                    'c.sendall(("ok " + " ".join(sys.argv[1:])).encode())\n'
-                    "c.close()\n"
-                )
-            srv, port = listener("127.0.0.1")
-            env = dict(os.environ, BROBOT_MAC_LISTEN_FD=str(srv.fileno()))
-            p = subprocess.Popen([sys.executable, "-E", os.path.join(HERE, "brobot_mac.py"), entry, "--port", "7"],
-                                 env=env, pass_fds=(srv.fileno(),))
-            srv.close()
-            try:
-                c = socket.create_connection(("127.0.0.1", port), timeout=10)
-                c.settimeout(10)
-                data = b""
-                while True:
-                    d = c.recv(100)
-                    if not d:
-                        break
-                    data += d
-                c.close()
-                self.assertEqual(data, b"ok --port 7")
-            finally:
-                p.wait(timeout=10)
-            self.assertEqual(p.returncode, 0)
+class FakeGame(unittest.TestCase):
+    """A fake Steam game and HOME in a temp dir, and a runner of the launcher."""
 
-
-class Launcher(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
         self.home = os.path.join(self.tmp, "home")
@@ -131,8 +99,8 @@ class Launcher(unittest.TestCase):
         with open(os.path.join(self.game, "steam_data.json"), "w") as f:
             f.write("{}")
 
-    def run_launcher(self, *args, work=True):
-        cmd = ["/bin/bash", SCRIPT, "--python", sys.executable]
+    def run_launcher(self, *args, work=True, python=None):
+        cmd = ["/bin/bash", SCRIPT, "--python", python or sys.executable]
         if work:
             cmd += ["--work-dir", self.work]
         env = dict(os.environ, HOME=self.home, LANG="C")
@@ -146,12 +114,9 @@ class Launcher(unittest.TestCase):
                 out[p] = (os.stat(p).st_mtime_ns, os.stat(p).st_size)
         return out
 
-    def need_clang(self):
-        if not HAVE_CLANG:
-            self.skipTest("clang is not installed (xcode-select --install)")
 
+class Launcher(FakeGame):
     def test_prepare_only(self):
-        self.need_clang()
         r = self.run_launcher("--prepare-only", "--cpu-policy", "rl", "--", "--bridge-cpu-test=1",
                               "--bridge-cpu-test-waves=2")
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -161,10 +126,7 @@ class Launcher(unittest.TestCase):
             self.assertEqual(f.read(), "1942280")
         starter = os.path.join(self.work, "Brotato.app", "Contents", "MacOS", "Brobot")
         self.assertTrue(os.access(starter, os.X_OK))
-        with open(starter, "rb") as f:
-            data = f.read()
-        self.assertIn(os.path.join(HERE, "brobot_mac.py").encode(), data)
-        self.assertIn(os.path.join(HERE, "brobot_main.py").encode(), data)
+        self.assertFalse(os.path.exists(os.path.join(self.work, ".starter")))
         self.assertTrue(r.stdout.startswith("game: "))
         for part in ("--main-pack", "--bridge-port=", "--bridge-cpu-policy=rl"):
             self.assertIn(part, r.stdout)
@@ -178,7 +140,6 @@ class Launcher(unittest.TestCase):
         return shlex.split(line[len("game: "):])
 
     def test_headless(self):
-        self.need_clang()
         self.assertEqual(self.run_launcher("--prepare-only").returncode, 0)
         r = self.run_launcher("--prepare-only", "--headless", "--", "--bridge-cpu-test=1",
                               "--bridge-cpu-test-waves=2")
@@ -191,7 +152,6 @@ class Launcher(unittest.TestCase):
         self.assertEqual(args[-3:], ["--no-window", "--bridge-cpu-test=1", "--bridge-cpu-test-waves=2"])
 
     def test_default_args_exact(self):
-        self.need_clang()
         r = self.run_launcher("--prepare-only", "--", "--x=1")
         args = self.game_line(r)
         port = [a for a in args if a.startswith("--bridge-port=")][0]
@@ -209,7 +169,6 @@ class Launcher(unittest.TestCase):
         self.assertEqual(args, expected[:-1] + ["--no-window", "--x=1"])
 
     def test_no_steam(self):
-        self.need_clang()
         self.assertEqual(self.run_launcher("--prepare-only").returncode, 0)
         self.assertTrue(os.path.exists(os.path.join(self.work, "steam_appid.txt")))
         r = self.run_launcher("--prepare-only", "--no-steam")
@@ -217,7 +176,6 @@ class Launcher(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.work, "steam_appid.txt")))
 
     def test_copy_refresh(self):
-        self.need_clang()
         self.assertEqual(self.run_launcher("--prepare-only").returncode, 0)
         app = os.path.join(self.work, "Brotato.app")
         first = os.stat(app)
@@ -265,6 +223,70 @@ class Launcher(unittest.TestCase):
         self.assertFalse(os.path.exists(self.work))
 
 
+class PlainScript(FakeGame):
+    """Brobot next to the game executable is a two-line script that runs brobot_main.py."""
+
+    ENTRY = os.path.join(HERE, "brobot_main.py")
+
+    def brobot(self):
+        return os.path.join(self.work, "Brotato.app", "Contents", "MacOS", "Brobot")
+
+    def expected(self, python):
+        return '#!/bin/bash\nexec "%s" -E "%s" "$@"\n' % (python, self.ENTRY)
+
+    def read(self):
+        with open(self.brobot()) as f:
+            return f.read()
+
+    def fake_python(self, name):
+        path = os.path.join(self.tmp, name)
+        with open(path, "w") as f:
+            f.write('#!/bin/bash\n'
+                    'if [ "${1:-}" = -E ] && [[ "${2:-}" == *brobot_main.py ]]; then\n'
+                    '    exec "%s" -c \'import json, os, sys; '
+                    'open(os.environ["FAKEPY_OUT"], "w").write(json.dumps(sys.argv[1:]))\' "$@"\n'
+                    'fi\n'
+                    'exec "%s" "$@"\n' % (sys.executable, sys.executable))
+        os.chmod(path, 0o755)
+        return path
+
+    def test_content_and_mode(self):
+        r = self.run_launcher("--prepare-only")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(os.access(self.brobot(), os.X_OK))
+        self.assertEqual(self.read(), self.expected(sys.executable))
+        self.assertFalse(os.path.exists(os.path.join(self.work, ".starter")))
+
+    def test_argument_hand_over(self):
+        fake = self.fake_python("fakepy")
+        r = self.run_launcher("--prepare-only", python=fake)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.read(), self.expected(fake))
+        out = os.path.join(self.tmp, "argv.json")
+        args = ["--policy", "helper", "--port", "47770", "a b", "", "q'uote", "$HOME", "*", "--game-pid=1"]
+        p = subprocess.run([self.brobot()] + args, env=dict(os.environ, FAKEPY_OUT=out), capture_output=True,
+                           text=True, timeout=60)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        with open(out) as f:
+            argv = json.load(f)
+        self.assertEqual(argv[:2], ["-E", self.ENTRY])
+        self.assertEqual(argv[2:], args)
+
+    def test_rewritten_only_when_changed(self):
+        fake = self.fake_python("fakepy")
+        self.assertEqual(self.run_launcher("--prepare-only").returncode, 0)
+        self.assertEqual(self.read(), self.expected(sys.executable))
+        first = os.stat(self.brobot()).st_mtime_ns
+        self.assertEqual(self.run_launcher("--prepare-only").returncode, 0)
+        self.assertEqual(os.stat(self.brobot()).st_mtime_ns, first)
+        self.assertEqual(self.run_launcher("--prepare-only", python=fake).returncode, 0)
+        self.assertEqual(self.read(), self.expected(fake))
+        second = os.stat(self.brobot()).st_mtime_ns
+        self.assertNotEqual(second, first)
+        self.assertEqual(self.run_launcher("--prepare-only", python=fake).returncode, 0)
+        self.assertEqual(os.stat(self.brobot()).st_mtime_ns, second)
+
+
 class RlKernel(unittest.TestCase):
     """RL weights check and kernel build of the launcher, in a small copy of the clone."""
 
@@ -285,7 +307,7 @@ class RlKernel(unittest.TestCase):
         self.native = os.path.join(self.repo, "native")
         os.makedirs(os.path.join(self.native, "nn"))
         os.makedirs(os.path.join(self.repo, "godot"))
-        for n in ("start_brobot_mac.sh", "brobot_mac.py", "brobot_mac_prebind.c"):
+        for n in ("start_brobot_mac.sh", "brobot_mac.py"):
             shutil.copy(os.path.join(HERE, n), self.native)
         for n in ("nn_move.c", "nn_shop.c", "build_nn_mac.sh"):
             shutil.copy(os.path.join(HERE, "nn", n), os.path.join(self.native, "nn"))

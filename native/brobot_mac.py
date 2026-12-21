@@ -1,11 +1,4 @@
-"""Helper for the macOS launcher (start_brobot_mac.sh), stdlib only.
-
-Default mode, the shim between the native Brobot starter (brobot_mac_prebind.c) and Brobot's unchanged brobot_main.py:
-    python3 -E brobot_mac.py <brobot_main.py> [Brobot args]
-With BROBOT_MAC_LISTEN_FD set, the first AF_INET/SOCK_STREAM socket the program creates (run.py's server socket) is
-that already listening socket; bind() and listen() on it are no-ops. Everything else runs as in brobot_main.py.
-
-Helper modes for the launcher (the first argument cannot be a path):
+"""Helper for the macOS launcher (start_brobot_mac.sh), stdlib only. Three modes, the first argument selects one:
     --free-port START [N]    print the first port b >= START (searched up to START+299) where b..b+N-1 are all free
                              (N defaults to 4: the bridge uses port + (device - 12) per CPU player, up to 4); exit 1
                              when there is none
@@ -14,34 +7,8 @@ Helper modes for the launcher (the first argument cannot be a path):
 """
 import os
 import re
-import runpy
 import socket
 import sys
-
-
-def install(fd):
-    real = socket.socket
-
-    class PreBound(real):
-        def bind(self, address):
-            pass  # bound by the starter
-
-        def listen(self, backlog=0):
-            pass
-
-        def setsockopt(self, *args):
-            try:
-                super().setsockopt(*args)
-            except OSError:
-                pass
-
-    def first(family=socket.AF_INET, type=socket.SOCK_STREAM, proto=0, fileno=None):
-        if fileno is None and family == socket.AF_INET and type == socket.SOCK_STREAM:
-            socket.socket = real
-            return PreBound(fileno=fd)
-        return real(family, type, proto, fileno)
-
-    socket.socket = first
 
 
 def port_free(p):
@@ -134,13 +101,8 @@ def helper(argv):
 def main():
     if len(sys.argv) > 1 and sys.argv[1] in ("--free-port", "--game-version", "--inside"):
         sys.exit(helper(sys.argv[1:]))
-    fd = os.environ.pop("BROBOT_MAC_LISTEN_FD", "")
-    if fd.isdigit():
-        install(int(fd))
-    entry = os.path.abspath(sys.argv[1])
-    sys.argv = [entry] + sys.argv[2:]
-    sys.path.insert(0, os.path.dirname(entry))
-    runpy.run_path(entry, run_name="__main__")
+    print("usage: brobot_mac.py --free-port START [N] | --game-version PCK | --inside PATH ROOT...", file=sys.stderr)
+    sys.exit(2)
 
 
 if __name__ == "__main__":

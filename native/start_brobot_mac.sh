@@ -1,8 +1,9 @@
 #!/bin/bash
 # macOS counterpart of start_brobot.sh: starts Brotato with CPU players from your own copy of the Steam game
 # (Brotato.app). It runs from a git clone of Brotato-Brobot: the bridge is loaded from godot/bridge.gd of the clone and
-# Brobot is the Python source of the clone (brobot_main.py), started through a tiny native starter (see
-# brobot_mac_prebind.c for why). The game files are copied into a work folder (default ~/BrotatoBrobot/mac) and the
+# Brobot is the Python source of the clone (brobot_main.py), started by a small script `Brobot` that this launcher
+# writes next to the game executable and that runs brobot_main.py from the clone with the chosen python. The game
+# files are copied into a work folder (default ~/BrotatoBrobot/mac) and the
 # bridge is loaded as an autoload from an override.cfg written with the current path (absolute, because Godot 3 does
 # not accept a relative autoload path to a file outside the pck). The original game directory is only read; nothing is
 # written to the Steam library or to save files. The game uses your normal profile and the mod unlocks nothing.
@@ -19,7 +20,7 @@
 #
 # Work folder layout (the game files are copied from the game directory, a copy is refreshed when the source changes):
 #   Brotato.app                                   copy of the game (clone files on APFS, so it takes no extra space)
-#   Brotato.app/Contents/MacOS/Brobot             the native starter of the CPU player process, built here with clang
+#   Brotato.app/Contents/MacOS/Brobot             the script that starts brobot_main.py (written here)
 #   Brotato.pck                                   copy of the game pck (--main-pack points at it)
 #   steam_data.json                               from your game directory when it is there
 #   override.cfg                                  written by this script (the bridge autoload; with --headless also
@@ -28,7 +29,7 @@
 #                                                 working directory, which is where Steamworks looks for it)
 #   rl/                                           the RL kernel brobot_nn.so (built here by nn/build_nn_mac.sh) and the
 #                                                 checked copies of the RL weights (see below)
-#   .source .version .starter .kernel             bookkeeping of this script
+#   .source .version .kernel                      bookkeeping of this script
 # The work folder must be outside the game directory, the Steam folder, the save folder and this clone.
 #
 # RL weights (--cpu-policy rl): downloaded by you from https://github.com/devdo-eu/Brotato-Brobot/releases into
@@ -40,7 +41,7 @@
 # Usage: ./start_brobot_mac.sh [--game-dir DIR] [--no-steam] [--headless] [--log] [--port 47770]
 #   [--cpu-policy helper|rl] [--work-dir DIR] [--rl-dir DIR] [--python PATH] [--prepare-only] [--no-update-check]
 #   [-- extra game arguments]
-# Needs Python 3.13 (python.org installer or Homebrew) and the Xcode command line tools (clang).
+# Needs Python 3.13 (python.org installer or Homebrew) and the Xcode command line tools (clang, only for RL CPUs).
 # No network call; to update: git pull. (--no-update-check is accepted and does nothing.)
 set -u
 DIR=$(cd "$(dirname "$0")" && pwd -P)
@@ -94,7 +95,7 @@ SHIM="$DIR/brobot_mac.py"
 ENTRY="$DIR/brobot_main.py"
 BRIDGE="$REPO/godot/bridge.gd"
 PLATFORM="$REPO/godot/platform_local.gd"
-need_files=("$SHIM" "$ENTRY" "$DIR/brobot_mac_prebind.c" "$BRIDGE")
+need_files=("$SHIM" "$ENTRY" "$BRIDGE")
 [ "$HEADLESS" = 1 ] && need_files+=("$PLATFORM")
 for f in "${need_files[@]}"; do
     [ -f "$f" ] || fail "$(T "Brak pliku: $f" "Missing file: $f")"
@@ -210,25 +211,18 @@ else
     printf '[autoload]\n\nBridge="*%s"\n' "$BRIDGE" > "$WORK/override.cfg"
 fi
 
-# the native starter: the bridge looks for Brobot next to the game executable
-for f in "$PY" "$SHIM" "$ENTRY"; do
+# Brobot: the bridge looks for it next to the game executable; a plain script, rewritten when its text changes
+for f in "$PY" "$ENTRY"; do
     case "$f" in *'"'*|*'\'*) fail "$(T "Ścieżka nie może zawierać znaku \" ani \\: $f" "The path "\
 "must not contain a \" or \\ character: $f")" ;; esac
 done
 STARTER="$WORK/Brotato.app/Contents/MacOS/Brobot"
-STARTER_ID="$PY|$SHIM|$ENTRY|$(fstamp "$DIR/brobot_mac_prebind.c")"
-if [ ! -x "$STARTER" ] || [ "$(cat "$WORK/.starter" 2>/dev/null)" != "$STARTER_ID" ]; then
-    command -v clang >/dev/null 2>&1 || fail "$(T "Brak kompilatora clang: zainstaluj narzędzia wiersza "\
-"poleceń Xcode: xcode-select --install" "clang not found: install the Xcode command line tools: xcode-select "\
-"--install")"
-    rm_if "$WORK/.starter"
-    clang -O2 -Wall "-DPYTHON=\"$PY\"" "-DSHIM=\"$SHIM\"" "-DENTRY=\"$ENTRY\"" \
-        -o "$STARTER.tmp" "$DIR/brobot_mac_prebind.c" ||
-        { rm_if "$STARTER.tmp"; fail "$(T "Kompilacja startera Brobot nie powiodła się" "Compiling "\
-"the Brobot starter failed")"; }
-    chmod 755 "$STARTER.tmp" && mv -f "$STARTER.tmp" "$STARTER" || fail "$(T "Nie można zapisać startera: "\
-"$STARTER" "Cannot write the starter: $STARTER")"
-    printf '%s' "$STARTER_ID" > "$WORK/.starter"
+STARTER_TEXT=$(printf '#!/bin/bash\nexec "%s" -E "%s" "$@"\n' "$PY" "$ENTRY"; echo x)
+STARTER_TEXT=${STARTER_TEXT%x}
+rm_if "$WORK/.starter"
+if [ ! -x "$STARTER" ] || [ "$(cat "$STARTER"; echo x)" != "${STARTER_TEXT}x" ]; then
+    printf '%s' "$STARTER_TEXT" > "$STARTER.tmp" && chmod 755 "$STARTER.tmp" && mv -f "$STARTER.tmp" "$STARTER" ||
+        fail "$(T "Nie można zapisać skryptu: $STARTER" "Cannot write the script: $STARTER")"
 fi
 chmod u+x "$WORK/Brotato.app/Contents/MacOS/Brotato" 2>/dev/null
 
@@ -334,11 +328,11 @@ echo "$(T "Gra działa. Skrypt skończy się po wyjściu z gry." "The game is ru
 wait "$game"
 rc=$?
 # CPU player processes end by themselves about 5 s after the game (--game-pid from the bridge); after 8 s the ones
-# still running from this clone's starter are stopped
+# still running from this clone are stopped
 cpu_pids() {
     ps -axo pid=,command= | D="$DIR" awk '
         { n = split($2, a, "/"); b = a[n] }
-        b ~ /^[Pp]ython/ && index($0, " " ENVIRON["D"] "/brobot_mac.py " ENVIRON["D"] "/brobot_main.py") { print $1 }'
+        b ~ /^[Pp]ython/ && index($0, " -E " ENVIRON["D"] "/brobot_main.py ") { print $1 }'
 }
 i=0
 while [ $i -lt 8 ] && [ -n "$(cpu_pids)" ]; do sleep 1; i=$((i + 1)); done
