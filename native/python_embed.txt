@@ -1,0 +1,7 @@
+# Python for the Windows part of the Workshop package (native/build_brobot_embed.sh): the official embeddable package
+# from python.org, Authenticode-signed by the Python Software Foundation. Checked 21.12.2026: sha256 equal to the
+# python.org release page, python.exe, pythonw.exe, python313.dll and every .pyd signed by the PSF (Valid).
+version 3.13.17
+url https://www.python.org/ftp/python/3.13.17/python-3.13.17-embed-amd64.zip
+sha256 9e35319bffedab8b36ad44d8f377cb4f1733bcec257a0b6d04d94f01486ddb38
+md5 4f757d2c28ee2a72ff68a77beb3b159f

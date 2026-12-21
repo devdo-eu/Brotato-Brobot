@@ -192,8 +192,9 @@ def main():
     # policy settings of the exe only (RELEASE_SETTINGS); a --move-set on the command line comes later and wins
     for k, v in RELEASE_SETTINGS.get(policy, {}).items():
         argv = ["--move-set", f"{k}={v}"] + argv
-    # code commit from build_brobot.sh (file in the PyInstaller bundle), into summary.json harness_commit
-    cf = os.path.join(getattr(sys, "_MEIPASS", ""), "brobot_commit.txt")
+    # code commit from build_brobot.sh (file in the PyInstaller bundle, or next to this script in the Workshop package
+    # with the embeddable Python), into summary.json harness_commit
+    cf = os.path.join(getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__))), "brobot_commit.txt")
     if "--commit" not in argv and os.path.exists(cf):
         argv += ["--commit", "brobot_" + open(cf, encoding="utf-8").read().strip()]
     logging = "--log" in argv

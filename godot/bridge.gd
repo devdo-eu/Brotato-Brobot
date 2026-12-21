@@ -1266,7 +1266,7 @@ func _cpu_connect_start() -> bool:
 	var cpu_args := ["--policy", variant, "--port", str(port)]
 	if _arg("cpu-log", "0") == "1":
 		cpu_args.append("--log")
-	cpu_proc_pid = OS.execute(exe, PoolStringArray(cpu_args), false)
+	cpu_proc_pid = OS.execute(exe, _cpu_proc_args(cpu_args), false)
 	print("BRIDGE Brobot pid=", cpu_proc_pid, " dev=", dev, " policy=", variant, " port=", port)
 	cpu_proc_t0 = OS.get_ticks_msec()
 	cpu_retry_at = 0
@@ -1281,6 +1281,12 @@ func _cpu_connect_start() -> bool:
 const CPU_EXE_WIN := "Brobot.exe"
 const CPU_EXE_LINUX := "Brobot"
 var cpu_exe_chmod := false
+var cpu_py_script := ""  # brobot_main.py run by the embeddable Python (_cpu_exe_path), empty for Brobot.exe
+
+
+# Arguments of the CPU process: the script first when the program is the embeddable Python.
+func _cpu_proc_args(a: Array) -> PoolStringArray:
+	return PoolStringArray(([cpu_py_script] if cpu_py_script != "" else []) + a)
 
 
 func _cpu_exe() -> String:
@@ -1288,6 +1294,7 @@ func _cpu_exe() -> String:
 
 
 func _cpu_exe_path() -> String:
+	cpu_py_script = ""
 	var p := _arg("cpu-exe", "")
 	if p == "none":
 		return ""
@@ -1295,6 +1302,15 @@ func _cpu_exe_path() -> String:
 		return p
 	# the copy the Workshop mod unpacked from its zip (mod_main.gd, brobot_exe_dir meta), next to the game or (mod through
 	# Mod Loader) in the mods/ directory next to the mod zip. Without the file the path next to the game (for the message).
+	# Workshop package on Windows: the official Python embeddable (python/pythonw.exe, no console window) with our
+	# scripts (app/native/brobot_main.py), in place of Brobot.exe; _cpu_proc_args puts the script first
+	if Engine.has_meta("brobot_exe_dir") and OS.get_name() == "Windows":
+		var w := str(Engine.get_meta("brobot_exe_dir"))
+		var py := w.plus_file("python").plus_file("pythonw.exe")
+		var sc := w.plus_file("app").plus_file("native").plus_file("brobot_main.py")
+		if File.new().file_exists(py) and File.new().file_exists(sc):
+			cpu_py_script = sc
+			return py
 	var d := OS.get_executable_path().get_base_dir()
 	var n := _cpu_exe()
 	var cands := [d.plus_file(n), d.plus_file("mods").plus_file(n)]
@@ -6438,7 +6454,7 @@ func _cpu_native_start(next_port: bool) -> bool:
 	# --bridge-cpu-log=1 (launcher -Log): every co-op CPU writes its run log, as in _cpu_connect_start
 	if _arg("cpu-log", "0") == "1":
 		cpu_args.append("--log")
-	cpu_proc_pid = OS.execute(exe, PoolStringArray(cpu_args), false)
+	cpu_proc_pid = OS.execute(exe, _cpu_proc_args(cpu_args), false)
 	print("BRIDGE Brobot pid=", cpu_proc_pid, " dev=", dev, " policy=", variant, " port=", port)
 	cpu_proc_t0 = OS.get_ticks_msec()
 	cpu_retry_at = 0

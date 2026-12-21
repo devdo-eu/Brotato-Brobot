@@ -4,15 +4,19 @@ extends Node
 # like an autoload in override.cfg. The bot_player_mod meta enables in the bridge the native co-op settings with CPU
 # (the game from Steam starts without --bridge-* options). Platform and DLC ownership stay with the game (Steam).
 #
-# Workshop zip (mod/build_mod.sh with BIN=...): the CPU player program and its weights ride in bin/ inside the zip, since
+# Workshop zip (mod/build_mod.sh with WIN=, LINUX=, COMMON=): the CPU player program rides in bin/ inside the zip, since
 # the Workshop item holds the zip alone. A file inside a resource pack cannot be executed, so at start the mod copies
-# bin/ to user://brobot/<version>/ (only the files whose sha256 differs or that are missing; on Windows the Linux
-# binary is skipped and the other way round; bin/Brobot-linux becomes Brobot) and tells the bridge the directory through
-# the brobot_exe_dir meta. Copies of other versions are removed. Without bin/ (zip from the GitHub release) nothing
-# is copied and the bridge looks next to the game.
+# the part for this system to user://brobot/<version>/ (only the files whose sha256 differs or that are missing) and
+# tells the bridge the directory through the brobot_exe_dir meta. Copies of other versions are removed.
+#   bin/VERSION         the package version (directory name)
+#   bin/windows/        python/ (the official Python embeddable package from python.org, signed by the PSF) and
+#                       app/ (brobot_main.py and the harness modules, brobot_nn.dll); the bridge starts python/pythonw.exe
+#                       with app/native/brobot_main.py, so the package has no executable of our own on Windows
+#   bin/linux/Brobot    the Linux program
+#   bin/common/         the RL weights: next to the harness modules on Windows (app/harness), next to Brobot on Linux
+# Without bin/ (zip from the GitHub release) nothing is copied and the bridge looks next to the game.
 
-const BIN_EXE_WIN := "Brobot.exe"
-const BIN_EXE_LINUX := "Brobot-linux"  # unpacked as Brobot (the name the bridge starts on Linux)
+const COMMON_TO := {"windows": "app/harness", "linux": ""}
 
 
 func _init() -> void:
@@ -37,45 +41,72 @@ func _mod_dir() -> String:
 	return get_script().resource_path.get_base_dir()
 
 
+func _os_part() -> String:
+	match OS.get_name():
+		"Windows":
+			return "windows"
+		"X11", "Server":
+			return "linux"
+	return ""
+
+
 func _unpack_bin() -> void:
 	var src := _mod_dir().plus_file("bin")
+	var part := _os_part()
 	var vf := File.new()
-	if vf.open(src.plus_file("VERSION"), File.READ) != OK:
+	if part == "" or vf.open(src.plus_file("VERSION"), File.READ) != OK:
 		return
 	var ver := vf.get_line().strip_edges()
 	vf.close()
 	if ver == "" or not ver.is_valid_filename():
 		push_warning("Brobot: bad bin/VERSION")
 		return
-	var skip := BIN_EXE_LINUX if OS.get_name() == "Windows" else BIN_EXE_WIN
-	var names := []
-	var d := Directory.new()
-	if d.open(src) != OK:
-		return
-	d.list_dir_begin(true, true)
-	var n := d.get_next()
-	while n != "":
-		if not d.current_is_dir() and n != skip:
-			names.append(n)
-		n = d.get_next()
-	d.list_dir_end()
 	var dst := "user://brobot".plus_file(ver)
-	if d.make_dir_recursive(dst) != OK:
-		push_warning("Brobot: cannot create " + dst)
+	# [source file, target file]: the system's part as it is, the weights into the system's place for them
+	var pairs := []
+	for rel in _list_files(src.plus_file(part)):
+		pairs.append([src.plus_file(part).plus_file(rel), dst.plus_file(rel)])
+	var common_dst: String = dst.plus_file(COMMON_TO[part]) if COMMON_TO[part] != "" else dst
+	for rel in _list_files(src.plus_file("common")):
+		pairs.append([src.plus_file("common").plus_file(rel), common_dst.plus_file(rel)])
+	if pairs.empty():
 		return
+	var d := Directory.new()
 	var f := File.new()
 	var ok := true
-	for nm in names:
-		var s: String = src.plus_file(nm)
-		var t: String = dst.plus_file("Brobot" if nm == BIN_EXE_LINUX else nm)
+	for p in pairs:
+		var s: String = p[0]
+		var t: String = p[1]
 		if f.file_exists(t) and f.get_sha256(t) == f.get_sha256(s):
 			continue
-		if not _copy(s, t):
+		if d.make_dir_recursive(t.get_base_dir()) != OK or not _copy(s, t):
 			ok = false
-			push_warning("Brobot: cannot copy %s to %s" % [nm, t])
+			push_warning("Brobot: cannot copy %s to %s" % [s, t])
 	if ok:
 		Engine.set_meta("brobot_exe_dir", ProjectSettings.globalize_path(dst))
 		_remove_other_versions(ver)
+
+
+# Files under directory root (paths relative to it, with subdirectories), empty when it does not exist.
+func _list_files(root: String) -> Array:
+	var out := []
+	var todo := [""]
+	while not todo.empty():
+		var rel: String = todo.pop_back()
+		var d := Directory.new()
+		if d.open(root.plus_file(rel) if rel != "" else root) != OK:
+			continue
+		d.list_dir_begin(true, true)
+		var n := d.get_next()
+		while n != "":
+			var r: String = rel.plus_file(n) if rel != "" else n
+			if d.current_is_dir():
+				todo.append(r)
+			else:
+				out.append(r)
+			n = d.get_next()
+		d.list_dir_end()
+	return out
 
 
 func _copy(s: String, t: String) -> bool:
@@ -98,7 +129,7 @@ func _copy(s: String, t: String) -> bool:
 	return d.rename(tmp, t) == OK
 
 
-# Copies of earlier versions: removed when possible (a file of a running Brobot.exe stays until the next start).
+# Copies of earlier versions: removed when possible (a file of a running CPU program stays until the next start).
 func _remove_other_versions(ver: String) -> void:
 	var d := Directory.new()
 	if d.open("user://brobot") != OK:
@@ -112,18 +143,26 @@ func _remove_other_versions(ver: String) -> void:
 		n = d.get_next()
 	d.list_dir_end()
 	for o in olds:
-		var p: String = "user://brobot".plus_file(o)
-		var e := Directory.new()
-		if e.open(p) != OK:
-			continue
-		var files := []
-		e.list_dir_begin(true, true)
-		var m := e.get_next()
-		while m != "":
-			if not e.current_is_dir():
-				files.append(m)
-			m = e.get_next()
-		e.list_dir_end()
-		for fl in files:
-			e.remove(p.plus_file(fl))
-		d.remove(p)
+		_remove_tree("user://brobot".plus_file(o))
+
+
+func _remove_tree(p: String) -> void:
+	var files := _list_files(p)
+	var e := Directory.new()
+	var dirs := {}
+	for r in files:
+		e.remove(p.plus_file(r))
+		var b: String = r.get_base_dir()
+		while b != "" and b != ".":
+			dirs[b] = true
+			b = b.get_base_dir()
+	# deepest directories first
+	var ds := dirs.keys()
+	ds.sort_custom(self, "_longer_first")
+	for r in ds:
+		e.remove(p.plus_file(r))
+	e.remove(p)
+
+
+func _longer_first(a: String, b: String) -> bool:
+	return a.length() > b.length()
