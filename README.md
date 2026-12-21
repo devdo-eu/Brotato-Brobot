@@ -19,12 +19,15 @@ On Steam, keep the game up to date and do not use a beta branch (right-click Bro
 
 ## Install on Windows
 
-1. Download `Brotato-Brobot-1.2.18.zip` from the
+1. Download `Brotato-Brobot-1.2.19.zip` from the
    [latest release](https://github.com/devdo-eu/Brotato-Brobot/releases/latest).
 2. Unpack it into a new, empty folder, for example `C:\Games\BrotatoBrobot`.
 3. Double-click `Start Brotato Brobot.bat` in that folder. The first time, Windows may ask whether to run a file
    from the internet; allow it.
 4. The game starts. Choose co-op and add CPU players (see below).
+
+The Windows package has no .exe of its own: each CPU player runs our scripts on the official Python from
+[python.org](https://www.python.org/) (signed by the Python Software Foundation), which comes inside the zip.
 
 The mod never changes your game folder or your save files. It plays on your normal profile and does not unlock
 anything.
@@ -40,22 +43,29 @@ Where your game comes from decides how you start it:
 
 ## Install on Linux and Steam Deck (experimental)
 
-This version works in our tests on Linux computers, but nobody has tried it on a real Steam Deck yet. If you try it,
-please tell us how it went (see "Something went wrong" below).
+On 8 December 2026 we tested the mod on a PC with Ubuntu 26.04 LTS: the CPU players loaded and played correctly.
+Nobody has tried it on a real Steam Deck yet. If you try it, please tell us how it went (see "Something went wrong"
+below).
 
 1. Install Brotato in Steam and start it once. Use the normal Linux version of the game: right-click Brotato >
    Properties > Compatibility, and leave "Force the use of a specific Steam Play compatibility tool" switched off.
    With that switch on, Steam installs the Windows version of the game (it then runs through Proton), and the mod
    cannot use it.
 2. On the Steam Deck, switch to Desktop Mode (Steam button > Power > Switch to Desktop).
-3. Download `Brotato-Brobot-1.2.18-linux.tar.gz` from the
+3. Download `Brotato-Brobot-1.2.19-linux.tar.gz` from the
    [latest release](https://github.com/devdo-eu/Brotato-Brobot/releases/latest).
-4. Right-click the file > Extract > Extract archive here. You get a folder `Brotato-Brobot-1.2.18-linux`.
+4. Right-click the file > Extract > Extract archive here. You get a folder `Brotato-Brobot-1.2.19-linux`.
 5. Open that folder, right-click an empty spot > Open Terminal Here, type `./start_brobot.sh` and press Enter.
 6. To play from Game Mode later: in Steam (still in Desktop Mode) choose Games > Add a Non-Steam Game to My Library >
    Browse, switch the file type to "All files" and pick `start_brobot.sh`. From then on start it from your library.
 
 The Windows zip does not work through Proton. On Linux and the Steam Deck use the Linux version.
+
+## Mod Loader and Steam Workshop
+
+`Brotato-Brobot-mod-1.2.19.zip` from the release is the same mod for Godot Mod Loader, the one we prepare for the Steam
+Workshop. It carries the CPU program for Windows and Linux and unpacks it by itself into the game's data folder, so it
+needs no launcher.
 
 ## Adding and removing CPU players
 

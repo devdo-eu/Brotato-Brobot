@@ -4,11 +4,13 @@
 
 1. Download `Brotato-Brobot-<version>.zip` from the
    [latest release](https://github.com/devdo-eu/Brotato-Brobot/releases/latest) and unpack it into a folder for
-   the modded game (for example `C:\Games\BrotatoBrobot`). It has `Brobot.exe` (the CPU player process;
-   `Brobot.exe` up to v1.2.7), the RL weights `move_rl.nn` and
-   `shop_rl.npz` (next to `Brobot.exe`), `godot/bridge.gd`, `start_brobot.ps1` with its shortcut
-   `Start Brotato Brobot.bat`, the mod zip and `README_INSTALL.txt`. The release asset `SHA256SUMS.txt` has the sha256 of the zip, `Brobot.exe` and the weight
-   files (`Get-FileHash` in PowerShell).
+   the modded game (for example `C:\Games\BrotatoBrobot`). It has `python\` (the official Python 3.13 embeddable package from
+   python.org, signed by the Python Software Foundation), `app\` (the CPU player program `app\native\brobot_main.py`,
+   its modules, `brobot_nn.dll` and the RL weights `move_rl.nn`, `move_rl_z2.nn` and `shop_rl.npz`),
+   `godot/bridge.gd`, `start_brobot.ps1` with its shortcut `Start Brotato Brobot.bat` and `README_INSTALL.txt`. Since
+   v1.2.19 the package has no .exe of its own: each CPU player is `python\pythonw.exe app\native\brobot_main.py`
+   (`Brobot.exe` from PyInstaller up to v1.2.18). The release asset `SHA256SUMS.txt` has the sha256 of the packages and
+   the weight files (`Get-FileHash` in PowerShell).
 2. Start the game: double-click `Start Brotato Brobot.bat` (Steam version: you must own the game; Steam
    recommended (uses your Steam profile and its saves); the mod also starts without Steam, see below). Windows may ask
    once before it runs a file from the internet. The `.bat` runs `start_brobot.ps1` with PowerShell and keeps its
@@ -28,10 +30,10 @@ The launcher copies the game executable, its `.pck`, the `.dll` files and `steam
 game directory into its own folder (nothing is written to the game directory) and copies them again when they change.
 On every start it writes an `override.cfg` with only the bridge autoload (by its absolute path) and, unless
 `-NoSteam`, a `steam_appid.txt` so that the Steam build starts from the copy. Then it starts the game with the
-`--bridge-*` options and runs `Brobot.exe` once in the background so the first CPU joins quickly. From v1.2.2 the
+`--bridge-*` options and runs the CPU player once in the background so the first CPU joins quickly. From v1.2.2 the
 launcher window stays open while the game runs; when the game closes (Quit, the window's X, or the process ended in
-Task Manager) it stops the `Brobot.exe` processes the game started, prints "Game closed." and exits. The zip also has
-the bridge as a Godot Mod Loader mod (`mod/Brotato-Brobot.zip`, see `README_INSTALL.txt`).
+Task Manager) it stops the CPU player processes the game started, prints "Game closed." and exits. The release also has
+the bridge as a Godot Mod Loader and Steam Workshop mod (`Brotato-Brobot-mod-<version>.zip`, see `README_INSTALL.txt`).
 
 The modded game plays on your normal profile. It unlocks nothing, the launcher never touches save files, and games
 with CPU teammates count toward your progress like any other game. DLC content is available only if you own it in your
@@ -78,18 +80,18 @@ The launch options of the Steam entry of Brotato itself do not reach the launche
   RL: movement from RL movement model v3 (v2 up to v1.2.12); shop, level-ups (including the level-up reroll) and crates from the S4d shop
   model (since v1.2.6; before that the S3 shop model with level-ups and crates as Helper); an RL CPU plays the model
   with any number of players;
-- without `move_rl.nn` next to `Brobot.exe`, or with a broken file or an exe built without `ML=...`, an RL CPU
+- without `move_rl.nn` next to the CPU program, or with a broken file or a build without `ML=...`, an RL CPU
   moves like Helper for the whole run; without `shop_rl.npz` (or with a broken file, or without `ML=...`) it buys,
   levels up and opens crates like Helper for the whole run;
 - a Helper CPU wears a small animated terminal over its eyes, an RL CPU (since v1.2.13) a chrome robot skull with
   red glowing eyes, so you can tell a CPU from human players in the wave, the shop and the character screen;
 - remove: L3 removes the last added CPU; the "Remove (L3)" button in the CPU panel removes the selected one;
 - a CPU always plays Well-Rounded and picks its own starting weapon; after "New run" it rejoins by itself;
-- if `Brobot.exe` stops, the CPU stands still with a message on screen and the bridge restarts the process;
+- if the CPU player process stops, the CPU stands still with a message on screen and the bridge restarts the process;
   in the shop and on the level-up screen a CPU without its process confirms by itself after about 5 s.
 
 The CPU players write no files by default. For a bug report start the launcher with `-Log`: each CPU then writes
-its run log and game record to `%LOCALAPPDATA%\BrotatoBrobot\runs` (`Brobot.exe --log`). The game keeps its own
+its run log and game record to `%LOCALAPPDATA%\BrotatoBrobot\runs` (`--log` of the CPU program). The game keeps its own
 log in its usual place.
 
 ## Update check

@@ -9,7 +9,7 @@
 		"godot": {
 			"authors": ["Brotato-Brobot contributors"],
 			"compatible_mod_loader_version": ["6.3.0"],
-			"compatible_game_version": ["1.2.0.1", "1.2.0.3", "1.2.0.5"],
+			"compatible_game_version": ["1.2.0.1", "1.2.0.3", "1.2.0.5", "1.2.0.6", "1.2.0.7"],
 			"incompatibilities": [],
 			"load_before": [],
 			"tags": ["Utilities"],

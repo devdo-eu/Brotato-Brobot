@@ -25,6 +25,8 @@ fi
 # version file is written to the output directory and removed after the build.
 BP_VERSION=${BP_VERSION:-0.0.0.0}
 BP_PRODUCT=${BP_PRODUCT:-Brotato Brobot}
+# BP_COMPANY: CompanyName in the PE version info (the author by default; an empty value leaves it blank)
+BP_COMPANY=${BP_COMPANY-Grzegorz Maciaszek}
 [[ $BP_VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "BP_VERSION: four numbers, e.g. 1.2.8.0 (got $BP_VERSION)"; exit 1; }
 VT=${BP_VERSION//./, }
 VF="$OUT/.brobot_version.txt"
@@ -33,7 +35,7 @@ VSVersionInfo(
   ffi=FixedFileInfo(filevers=($VT), prodvers=($VT), mask=0x3f, flags=0x0, OS=0x40004, fileType=0x1, subtype=0x0, date=(0, 0)),
   kids=[
     StringFileInfo([StringTable('040904B0', [
-      StringStruct('CompanyName', ''),
+      StringStruct('CompanyName', '$BP_COMPANY'),
       StringStruct('FileDescription', 'CPU player for Brotato co-op'),
       StringStruct('FileVersion', '$BP_VERSION'),
       StringStruct('InternalName', 'Brobot'),
@@ -44,7 +46,9 @@ VSVersionInfo(
   ]
 )
 VEOF
-docker build -t brotato-brobot/brobot-win "$REPO/native"
+# BUILD_CA (optional): a PEM bundle for the downloads in the image build (TLS-intercepting proxy), see native/Dockerfile
+SEC=(); [ -n "${BUILD_CA:-}" ] && SEC=(--secret "id=ca,src=$BUILD_CA")
+DOCKER_BUILDKIT=1 docker build "${SEC[@]}" -t brotato-brobot/brobot-win "$REPO/native"
 MSYS_NO_PATHCONV=1 docker run --rm --cpus 4 --memory 6g --network none -v "$REPO:/src:ro" -v "$OUT:/out" "${MLV[@]}" brotato-brobot/brobot-win \
   sh -c "mkdir -p /wine/drive_c/build && echo $COMMIT${ML:++ml} > /wine/drive_c/build/brobot_commit.txt \
     && wine C:/Python312/python.exe -m PyInstaller --add-data 'C:/build/brobot_commit.txt;.' $MLA --noconfirm --clean --$MODE --noconsole --name Brobot --icon Z:/src/native/brobot.ico --version-file Z:/out/.brobot_version.txt \

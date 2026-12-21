@@ -1,18 +1,20 @@
 Brotato-Brobot: CPU teammates for Brotato co-op (Windows; Linux and Steam Deck experimental)
 
-You need your own copy of Brotato, version 1.2.x (tested with 1.2.0.1 and 1.2.0.5). The bridge does not load in older versions
-such as 1.1.13.2; on Steam update the game and leave any beta (Properties > Betas: None). This package contains no
-game files.
+You need your own copy of Brotato, version 1.2.x (tested with 1.2.0.1, 1.2.0.5 and 1.2.0.7). The bridge does not
+load in older versions such as 1.1.13.2; on Steam update the game and leave any beta (Properties > Betas: None).
+This package contains no game files.
 
 Contents
-  Brobot.exe                    the CPU player process (one per CPU, started by the game)
-  move_rl.nn                    movement weights of the RL CPU (must stay next to Brobot.exe)
-  move_rl_z2.nn                 movement weights of the RL CPU in the jungle, zone 2 (next to Brobot.exe)
-  shop_rl.npz                   shop weights of the RL CPU (must stay next to Brobot.exe)
+  python\                       the official Python 3.13 embeddable package from python.org, unchanged except
+                                python313._pth; python.exe, pythonw.exe and its DLLs are signed by the Python
+                                Software Foundation. The package has no .exe of its own: each CPU player is
+                                python\pythonw.exe running app\native\brobot_main.py (started by the game)
+  app\native\brobot_main.py     the CPU player program
+  app\harness\                  its modules, brobot_nn.dll (the C library of the RL network) and the RL weights
+                                move_rl.nn, move_rl_z2.nn (jungle, zone 2) and shop_rl.npz
   Start Brotato Brobot.bat      double-click to start (runs start_brobot.ps1)
   start_brobot.ps1              the launcher
   godot\bridge.gd               the bridge (loaded by the game started from the launcher)
-  mod\Brotato-Brobot.zip        the same bridge as a Godot Mod Loader mod (see "Mod" below)
   VERSION                       the package version (for the update check of the launcher)
   MANIFEST.sha256               sha256 of every file; the launcher checks them before the start and asks you to unpack
                                 the package again when files of two versions are mixed (e.g. an interrupted unpack
@@ -35,11 +37,13 @@ Install
      L3 removes the last added CPU. A team has at most 4 players.
 
 Linux and Steam Deck (experimental; the -linux.tar.gz package)
-  The Linux package has Brobot and start_brobot.sh in place of Brobot.exe and the Windows launcher; the
-  rest is the same. It needs the native Linux version of Brotato (in Steam: Properties > Compatibility, the forced
-  compatibility tool switched off). On the Steam Deck use Desktop Mode, unpack the package, open a terminal in its
-  folder and run ./start_brobot.sh. Options: --game-dir DIR, --no-steam, --port N, --cpu-policy rl, --log
-  (logs in ~/BrotatoBrobot/runs), --no-update-check. Not yet tested on a real Steam Deck.
+  The Linux package has the native Brobot program (weights next to it) and start_brobot.sh in place of python\,
+  app\ and the Windows launcher; the rest is the same. It needs the native Linux version of Brotato (in Steam:
+  Properties > Compatibility, the forced compatibility tool switched off). On the Steam Deck use Desktop Mode,
+  unpack the package, open a terminal in its folder and run ./start_brobot.sh. Options: --game-dir DIR,
+  --no-steam, --port N, --cpu-policy rl, --log (logs in ~/BrotatoBrobot/runs), --no-update-check. Tested on
+  8 December 2026 on a PC with Ubuntu 26.04 LTS: the CPU players loaded and played correctly. Not yet tested on a
+  real Steam Deck.
 
 Update check
   Before the start the launcher asks GitHub once for the latest release (api.github.com, User-Agent
@@ -88,14 +92,15 @@ directory. The game plays on your normal profile: nothing is unlocked, save file
 CPU teammates count toward your progress.
 
 Logs
-  Brobot.exe writes no files by default. For a bug report start the launcher with -Log; each CPU then writes its log
-  to %LOCALAPPDATA%\BrotatoBrobot\runs (the oldest directories beyond 100 are removed,
-  except those younger than 24 hours). Brobot.exe is a PyInstaller
-  onefile program: while it runs, Windows holds its unpacked copy in %TEMP%\_MEI*, and it is removed when the CPU
-  process exits.
+  The CPU players write no files by default. For a bug report start the launcher with -Log; each CPU then writes
+  its log to %LOCALAPPDATA%\BrotatoBrobot\runs (the oldest directories beyond 100 are removed, except those younger
+  than 24 hours). On the first start Python compiles the scripts into app\native\__pycache__ and
+  app\harness\__pycache__.
 
 Mod
-  mod\Brotato-Brobot.zip goes to <game directory>\mods\ for games started through Godot Mod Loader; Brobot.exe,
-  move_rl.nn, move_rl_z2.nn and shop_rl.npz go next to Brotato.exe. The launcher above does not need it.
+  The release asset Brotato-Brobot-mod-<version>.zip is the same bridge as a Godot Mod Loader mod, the one on the
+  Steam Workshop. It carries the CPU program for Windows and Linux and unpacks it by itself into the game's user
+  data folder (brobot\<version>\). Builds that load mods from a folder take it in <game directory>\mods\. The
+  launcher above does not need it.
 
 Source, results and issues: https://github.com/devdo-eu/Brotato-Brobot
