@@ -249,9 +249,15 @@ class PlainScript(FakeGame):
     def brobot(self):
         return os.path.join(self.work, "Brotato.app", "Contents", "MacOS", "Brobot")
 
+    @staticmethod
+    def q(path):
+        """The path quoted by bash printf %q, as the launcher writes it."""
+        return subprocess.run(["/bin/bash", "-c", 'printf %q "$1"', "_", path], capture_output=True,
+                              text=True, check=True).stdout
+
     def expected(self, python):
-        return '#!/bin/bash\necho $$ >> "%s"\nexec "%s" -E "%s" "$@"\n' % (
-            os.path.join(self.work, ".cpu_pids"), python, self.ENTRY)
+        return '#!/bin/bash\necho $$ >> %s\nexec %s -E %s "$@"\n' % (
+            self.q(os.path.join(self.work, ".cpu_pids")), self.q(python), self.q(self.ENTRY))
 
     def read(self):
         with open(self.brobot()) as f:
@@ -304,6 +310,66 @@ class PlainScript(FakeGame):
         self.assertNotEqual(second, first)
         self.assertEqual(self.run_launcher("--prepare-only", python=fake).returncode, 0)
         self.assertEqual(os.stat(self.brobot()).st_mtime_ns, second)
+
+    def run_script(self, *args):
+        """Run the generated Brobot script with the stand-in python; returns (process, argv the stand-in got)."""
+        out = os.path.join(self.tmp, "argv.json")
+        p = subprocess.run([self.brobot()] + list(args), env=dict(os.environ, FAKEPY_OUT=out),
+                           capture_output=True, text=True, timeout=60)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        with open(out) as f:
+            return p, json.load(f)
+
+    def check_literal_work_dir(self, name, marker):
+        """A work folder whose name holds shell syntax: nothing runs, the folder name stays literal."""
+        work = os.path.join(self.tmp, name)
+        fake = self.fake_python("fakepy")
+        r = self.run_launcher("--prepare-only", "--work-dir", work, python=fake, work=False)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse(os.path.exists(marker))
+        self.work = work
+        _, argv = self.run_script("--x=1")
+        self.assertFalse(os.path.exists(marker))
+        self.assertEqual(argv, ["-E", self.ENTRY, "--x=1"])
+        pids = os.path.join(work, ".cpu_pids")
+        self.assertTrue(os.path.exists(pids))
+        with open(pids) as f:
+            self.assertRegex(f.read(), r"^\d+\n$")
+        self.assertEqual(self.read(), self.expected(fake))
+
+    def test_dollar_paren_in_work_dir(self):
+        marker = os.path.join(self.tmp, "marker")
+        self.check_literal_work_dir("w$(touch %s)" % marker, marker)
+
+    def test_backtick_in_work_dir(self):
+        marker = os.path.join(self.tmp, "marker")
+        self.check_literal_work_dir("w`touch %s`" % marker, marker)
+
+    def test_dollar_paren_in_python_path(self):
+        marker = os.path.join(self.tmp, "marker")
+        folder = os.path.join(self.tmp, "py$(touch %s)" % marker)
+        os.makedirs(folder)
+        fake = self.fake_python("fakepy")
+        py = os.path.join(folder, "python3")
+        shutil.copy(fake, py)
+        r = self.run_launcher("--prepare-only", python=py)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse(os.path.exists(marker))
+        _, argv = self.run_script("--x=1")
+        self.assertFalse(os.path.exists(marker))
+        self.assertEqual(argv, ["-E", self.ENTRY, "--x=1"])
+        self.assertEqual(self.read(), self.expected(py))
+
+    def test_home_variable_stays_literal(self):
+        self.check_literal_work_dir("w$HOME", os.path.join(self.tmp, "marker"))
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "w" + self.home, ".cpu_pids")))
+
+    def test_clone_path_is_quoted_like_the_others(self):
+        """The clone path reaches the script only as $ENTRY on the same printf %q line as the python and the
+        work folder, so the tests above, with the exact-text check in expected(), cover it."""
+        r = self.run_launcher("--prepare-only")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn(" -E %s " % self.q(self.ENTRY), self.read())
 
 
 class RlKernel(unittest.TestCase):

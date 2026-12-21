@@ -235,14 +235,16 @@ else
     printf '[autoload]\n\nBridge="*%s"\n' "$BRIDGE" > "$WORK/override.cfg"
 fi
 
-# Brobot: the bridge looks for it next to the game executable; a plain script, rewritten when its text changes
+# Brobot: the bridge looks for it next to the game executable; a plain script, rewritten when its text changes.
+# The paths are written shell-quoted (printf %q), so a $, a backtick or $(...) in a path stays literal when the script
+# runs; the " and \ refusals below stay because they also protect override.cfg.
 for f in "$PY" "$ENTRY" "$WORK"; do
     case "$f" in *'"'*|*'\'*) fail "$(T "Ścieżka nie może zawierać znaku \" ani \\: $f" "The path "\
 "must not contain a \" or \\ character: $f")" ;; esac
 done
 STARTER="$WORK/Brotato.app/Contents/MacOS/Brobot"
 CPU_PIDS="$WORK/.cpu_pids"
-STARTER_TEXT=$(printf '#!/bin/bash\necho $$ >> "%s"\nexec "%s" -E "%s" "$@"\n' "$CPU_PIDS" "$PY" "$ENTRY"; echo x)
+STARTER_TEXT=$(printf '#!/bin/bash\necho $$ >> %q\nexec %q -E %q "$@"\n' "$CPU_PIDS" "$PY" "$ENTRY"; echo x)
 STARTER_TEXT=${STARTER_TEXT%x}
 rm_if "$WORK/.starter"
 if [ ! -x "$STARTER" ] || [ "$(cat "$STARTER"; echo x)" != "${STARTER_TEXT}x" ]; then
