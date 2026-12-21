@@ -4,7 +4,9 @@ Each case runs the watcher in its own process (it ends with os._exit(0) when the
 a. the game ends (killed, not reaped, a zombie): the watcher exits 0 within GAME_GONE_GRACE_S + 2 s;
 b. the game is already gone (reaped) before the watcher starts: the same;
 c. the game is a zombie before the watcher starts: the same;
-d. brobot_main.py without --log (still waiting for a connection) ends within GAME_GONE_GRACE_S + 2 s of the game.
+d. brobot_main.py without --log (still waiting for a connection) ends within GAME_GONE_GRACE_S + 2 s of the game;
+e. the main thread ends while the watcher writes a log line to a full stdout pipe (read after 3 s): a normal exit,
+   no "Fatal Python error" (daemon thread holding the stdout buffer lock at interpreter shutdown).
 """
 import os
 import socket
@@ -108,6 +110,36 @@ class NoLogMac(unittest.TestCase):
         self.assertIsNotNone(p.poll(), "Brobot did not end after the game was gone")
         self.assertLessEqual(elapsed, GRACE + 2)
         game.wait()
+
+
+SHUTDOWN = """
+import os, sys, threading, time
+sys.path.insert(0, %r)
+import brobot_main
+# one blocking 1 MiB write fills the pipe (on macOS a pipe grows on blocking writes)
+threading.Thread(target=os.write, args=(1, b"x" * (1 << 20)), daemon=True).start()
+time.sleep(0.3)
+brobot_main.watch_game(int(sys.argv[1]))
+time.sleep(0.5)
+""" % HERE
+
+
+@unittest.skipUnless(sys.platform == "darwin", "macOS only")
+class ShutdownMac(unittest.TestCase):
+    def test_main_ends_while_a_line_is_written(self):
+        dead = subprocess.Popen([sys.executable, "-c", "pass"])
+        dead.wait()
+        child = subprocess.Popen([sys.executable, "-c", SHUTDOWN, str(dead.pid)], cwd=HERE,
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        try:
+            time.sleep(3)  # nothing is read: the pipe stays full
+            out, err = child.communicate(timeout=30)
+        finally:
+            if child.poll() is None:
+                child.kill()
+                child.wait()
+        self.assertEqual(child.returncode, 0, err[-2000:])
+        self.assertNotIn(b"Fatal Python error", err, err[-2000:])
 
 
 if __name__ == "__main__":

@@ -268,19 +268,27 @@ def watch_game(pid):
     os.getppid kills the process under Wine, see --hello-token), then GAME_GONE_GRACE_S for a normal exit and
     os._exit(0). The onefile child process then ends by itself and the bootloader cleans up _MEI. Without a handle (the
     game is already gone or no rights) the end comes at once. On macOS the wait is a kqueue EVFILT_PROC NOTE_EXIT
-    in a thread; a process that is already gone or exited but not reaped (zombie) counts as ended."""
+    in a thread (log writes are locked against interpreter shutdown); a process that is already gone or exited but
+    not reaped (zombie) counts as ended."""
     if sys.platform == "darwin":
+        import atexit
         import select
         import threading
 
+        out_lock = threading.Lock()
+        # waits for a log line the watcher is writing, then (never released) stops it starting a new one at shutdown
+        atexit.register(lambda: out_lock.acquire(timeout=GAME_GONE_GRACE_S))
+
         def gone_mac(why):
-            say(f"Brobot: game (pid {pid}) ended ({why}), exiting in {GAME_GONE_GRACE_S} s")
+            with out_lock:
+                say(f"Brobot: game (pid {pid}) ended ({why}), exiting in {GAME_GONE_GRACE_S} s")
             time.sleep(GAME_GONE_GRACE_S)
-            say("Brobot: exit after the game closed")
-            try:
-                sys.stdout.flush()
-            except Exception:
-                pass
+            with out_lock:
+                say("Brobot: exit after the game closed")
+                try:
+                    sys.stdout.flush()
+                except Exception:
+                    pass
             os._exit(0)
 
         def wait_mac():
@@ -288,7 +296,8 @@ def watch_game(pid):
                 kq = select.kqueue()
                 ev = select.kevent(pid, filter=select.KQ_FILTER_PROC,
                                    flags=select.KQ_EV_ADD | select.KQ_EV_ONESHOT, fflags=select.KQ_NOTE_EXIT)
-                say(f"Brobot: watching the game process pid {pid}")
+                with out_lock:
+                    say(f"Brobot: watching the game process pid {pid}")
                 kq.control([ev], 0, 0)
                 kq.control(None, 1, None)
             except OSError as e:
