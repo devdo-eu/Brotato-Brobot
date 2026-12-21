@@ -8,7 +8,10 @@ extends Node
 # the Workshop item holds the zip alone. A file inside a resource pack cannot be executed, so at start the mod copies
 # the part for this system to user://brobot/<version>/ (only the files whose sha256 differs or that are missing) and
 # tells the bridge the directory through the brobot_exe_dir meta. Copies of other versions are removed.
+# After a complete copy the mod writes bin/STAMP (sha256 over all bin/ files, mod/build_mod.sh) into <copy>/.ok; while
+# .ok matches STAMP and the program files are there, later starts skip the sha256 comparison of every file.
 #   bin/VERSION         the package version (directory name)
+#   bin/STAMP           identity of the bin/ contents (sha256 of the list of file hashes)
 #   bin/windows/        python/ (the official Python embeddable package from python.org, signed by the PSF) and
 #                       app/ (brobot_main.py and the harness modules, brobot_nn.dll); the bridge starts python/pythonw.exe
 #                       with app/native/brobot_main.py, so the package has no executable of our own on Windows
@@ -61,7 +64,17 @@ func _unpack_bin() -> void:
 	if ver == "" or not ver.is_valid_filename():
 		push_warning("Brobot: bad bin/VERSION")
 		return
+	var t0 := OS.get_ticks_msec()
 	var dst := "user://brobot".plus_file(ver)
+	var stamp := _read_line(src.plus_file("STAMP"))
+	var entry: Array = ["python/pythonw.exe", "app/native/brobot_main.py"] if part == "windows" else ["Brobot"]
+	# the bridge looks into this directory first and falls back to the game directory; with a failed copy its message
+	# names the missing file here
+	Engine.set_meta("brobot_exe_dir", ProjectSettings.globalize_path(dst))
+	if stamp != "" and _read_line(dst.plus_file(".ok")) == stamp and _all_exist(dst, entry):
+		print("Brobot: bin %s ready (stamp) in %d ms" % [ver, OS.get_ticks_msec() - t0])
+		_remove_other_versions(ver)
+		return
 	# [source file, target file]: the system's part as it is, the weights into the system's place for them
 	var pairs := []
 	for rel in _list_files(src.plus_file(part)):
@@ -74,6 +87,8 @@ func _unpack_bin() -> void:
 	var d := Directory.new()
 	var f := File.new()
 	var ok := true
+	var copied := 0
+	d.remove(dst.plus_file(".ok"))
 	for p in pairs:
 		var s: String = p[0]
 		var t: String = p[1]
@@ -82,9 +97,32 @@ func _unpack_bin() -> void:
 		if d.make_dir_recursive(t.get_base_dir()) != OK or not _copy(s, t):
 			ok = false
 			push_warning("Brobot: cannot copy %s to %s" % [s, t])
+		else:
+			copied += 1
+	print("Brobot: bin %s checked in %d ms, %d of %d files copied%s" % [ver, OS.get_ticks_msec() - t0, copied, pairs.size(),
+		"" if ok else ", copy failed"])
 	if ok:
-		Engine.set_meta("brobot_exe_dir", ProjectSettings.globalize_path(dst))
+		if stamp != "" and f.open(dst.plus_file(".ok"), File.WRITE) == OK:
+			f.store_line(stamp)
+			f.close()
 		_remove_other_versions(ver)
+
+
+func _read_line(path: String) -> String:
+	var f := File.new()
+	if f.open(path, File.READ) != OK:
+		return ""
+	var s := f.get_line().strip_edges()
+	f.close()
+	return s
+
+
+func _all_exist(root: String, rels: Array) -> bool:
+	var f := File.new()
+	for r in rels:
+		if not f.file_exists(root.plus_file(r)):
+			return false
+	return true
 
 
 # Files under directory root (paths relative to it, with subdirectories), empty when it does not exist.

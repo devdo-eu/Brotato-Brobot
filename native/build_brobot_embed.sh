@@ -21,7 +21,7 @@ mkdir -p "$OUT"
 V=$(sed -n 's/^version //p' "$REPO/native/python_embed.txt")
 URL=$(sed -n 's/^url //p' "$REPO/native/python_embed.txt")
 SHA=$(sed -n 's/^sha256 //p' "$REPO/native/python_embed.txt")
-COMMIT=$(git -C "$REPO" rev-parse --short HEAD)$(git -C "$REPO" diff --quiet HEAD -- harness native || echo +dirty)
+COMMIT=$(git -C "$REPO" rev-parse --short HEAD)$(git -C "$REPO" diff --quiet HEAD -- harness native ml || echo +dirty)
 w() { (cd "$1" && (pwd -W 2>/dev/null || pwd)); }
 ZV=(); [ -n "$ZIP" ] && ZV=(-v "$(w "$(dirname "$ZIP")")/$(basename "$ZIP"):/embed.zip:ro")
 CAV=(); [ -n "${BUILD_CA:-}" ] && CAV=(-v "$BUILD_CA:/ca.crt:ro")

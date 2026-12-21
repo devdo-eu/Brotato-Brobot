@@ -5,8 +5,8 @@
 # Workshop zip (the CPU program inside, mod_main.gd unpacks it to user://brobot/<version>/ at start):
 #   WIN=<native/build_brobot_embed.sh output> LINUX=<directory with the Linux Brobot> COMMON=<directory with move_rl.nn,
 #   move_rl_z2.nn, shop_rl.npz> VERSION=<x.y.z> bash mod/build_mod.sh <output>
-# gives bin/windows/ (Python embeddable + scripts), bin/linux/Brobot, bin/common/ (weights) and bin/VERSION; VERSION also
-# goes to version_number in the manifest.
+# gives bin/windows/ (Python embeddable + scripts), bin/linux/Brobot, bin/common/ (weights), bin/VERSION and bin/STAMP;
+# VERSION also goes to version_number in the manifest.
 set -eu
 R=$(cd "$(dirname "$0")/.." && pwd)
 OUT=${1:-$R/dist/Brotato-Brobot.zip}
@@ -33,6 +33,12 @@ if [ -n "$WIN$LINUX$COMMON" ]; then
   cp "$LINUX/Brobot" "$D/bin/linux/Brobot"
   cp "$COMMON"/move_rl*.nn "$COMMON/shop_rl.npz" "$D/bin/common/"
   printf '%s\n' "$VERSION" > "$D/bin/VERSION"
+  # identity of the bin/ contents: the mod skips the per-file sha256 check while <copy>/.ok holds it (STAMP=0: no
+  # stamp, the mod compares every file at each start, as up to v1.2.19)
+  if [ "${STAMP:-1}" != 0 ]; then
+    (cd "$D/bin" && find . -type f | LC_ALL=C sort | tr "\n" "\0" | xargs -0 sha256sum | sha256sum | cut -c1-64) > "$T/stamp"
+    mv "$T/stamp" "$D/bin/STAMP"
+  fi
 fi
 rm -f "$OUT"
 # paths in the zip with a / slash (Godot does not read zips with \ from Compress-Archive)
