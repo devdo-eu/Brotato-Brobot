@@ -48,7 +48,7 @@ stores (GOG, Epic) should work, since the bridge does not depend on the platform
 
 ## Install on Linux and Steam Deck (experimental)
 
-The steps are in the [README](../README.md#install-on-linux-and-steam-deck-experimental). `start_brobot.sh` does the
+The steps are in the [README](../README.md#install-on-linux-and-steam-deck-from-github-experimental). `start_brobot.sh` does the
 same as the Windows launcher: it finds the native Linux Brotato in your Steam libraries (`~/.local/share/Steam`,
 `~/.steam/steam` and the paths in `steamapps/libraryfolders.vdf`, so a game on the Steam Deck's SD card is found too),
 copies `Brotato.x86_64`, `Brotato.pck`, the `.so` files and `steam_data.json` into the package folder, writes
