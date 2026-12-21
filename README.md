@@ -44,8 +44,8 @@ The Windows package and the Workshop mod have no .exe of their own: each CPU pla
 Python from [python.org](https://www.python.org/), which comes inside. Its Python files are signed by the Python
 Software Foundation, its `vcruntime140.dll` by Microsoft.
 
-The mod never changes your game folder or your save files. It plays on your normal profile and does not unlock
-anything.
+The mod never changes your game folder. It plays on your normal profile: saves and progress work as usual, runs with
+CPU teammates count like any other run, and the mod itself unlocks nothing.
 
 Where your game comes from decides how you start it:
 
