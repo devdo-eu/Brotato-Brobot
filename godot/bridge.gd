@@ -154,6 +154,12 @@ var cpu_native := false
 const HELLO_MS := 3000  # reply to hello after connecting
 const RECV_MS := 10000  # Brobot reply to a game message; longer: connection lost, the CPU stands, a new Brobot.exe
 const CPU_TRIES := 4  # starts on the next ports in one attempt (wrong reply, exe ended before connecting)
+# macOS (PR #1): a non-blocking connect to a localhost port nobody listens on yet can end in STATUS_CONNECTED (the next
+# connect() returns EISCONN, which Godot 3 takes as connected), so the hello goes nowhere while Brobot is still starting.
+# With --bridge-cpu-hs-same=1 (the default on OSX, 0 elsewhere) a handshake that ends without any reply bytes (dropped
+# or HELLO_MS without a reply) while the started Brobot still runs connects again on the same port, every 250 ms, for
+# up to HS_SAME_MS from the start of that Brobot; only then the next port and a new Brobot, as before.
+const HS_SAME_MS := 20000
 # Start retries in a run without a limit: the first CPU_RUN_STARTS attempts every 1 s, then every CPU_RETRY_SLOW_MS.
 const CPU_RUN_STARTS := 3
 const CPU_RETRY_SLOW_MS := 5000
@@ -6491,7 +6497,7 @@ func _cpu_native_poll() -> bool:
 		# non-blocking read: get_partial_data into the bot buffer, the frame once complete
 		var pr = hs.get_partial_data(4096)
 		if pr[0] != OK:
-			return _cpu_native_retry("disconnected before the reply to hello")
+			return _cpu_native_again("disconnected before the reply to hello")
 		var buf: PoolByteArray = b["hs_buf"]
 		buf.append_array(pr[1])
 		b["hs_buf"] = buf
@@ -6513,7 +6519,7 @@ func _cpu_native_poll() -> bool:
 		if buf.size() > 4100:
 			return _cpu_native_retry("reply to hello too long")
 		if now >= b["hs_at"]:
-			return _cpu_native_retry("no reply to hello within %d ms" % HELLO_MS)
+			return _cpu_native_again("no reply to hello within %d ms" % HELLO_MS)
 		return true
 	if hs != null:
 		var st: int = hs.get_status()
@@ -6554,6 +6560,21 @@ func _hs_parse(buf: PoolByteArray) -> Dictionary:
 		return {}
 	var p = parse_json(buf.subarray(4, 3 + n).get_string_from_utf8())
 	return p if p is Dictionary and not p.empty() else {"type": "?"}
+
+
+# Handshake without a reply (see HS_SAME_MS): with --bridge-cpu-hs-same=1, no reply bytes, the started Brobot running
+# and less than HS_SAME_MS since its start, the next connect goes to the same port in 250 ms; otherwise
+# _cpu_native_retry (the next port and a new Brobot).
+func _cpu_native_again(why: String) -> bool:
+	var b: Dictionary = bots[cur]
+	var buf: PoolByteArray = b["hs_buf"]
+	if _arg("cpu-hs-same", "1" if OS.get_name() == "OSX" else "0") == "1" and buf.size() == 0 and cpu_proc_pid > 0 \
+			and OS.is_process_running(cpu_proc_pid) and OS.get_ticks_msec() - cpu_proc_t0 < HS_SAME_MS:
+		_hs_close(b)
+		cpu_retry_at = OS.get_ticks_msec() + 250
+		print("BRIDGE cpu dev=", dev, " port ", port, ": ", why, ", Brobot running: connecting again on the same port")
+		return true
+	return _cpu_native_retry(why)
 
 
 func _cpu_native_retry(why: String) -> bool:
