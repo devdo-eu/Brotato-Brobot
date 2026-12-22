@@ -272,6 +272,7 @@ def watch_game(pid):
     not reaped (zombie) counts as ended."""
     if sys.platform == "darwin":
         import atexit
+        import errno
         import select
         import threading
 
@@ -292,6 +293,7 @@ def watch_game(pid):
             os._exit(0)
 
         def wait_mac():
+            registered = False
             try:
                 kq = select.kqueue()
                 ev = select.kevent(pid, filter=select.KQ_FILTER_PROC,
@@ -299,8 +301,14 @@ def watch_game(pid):
                 with out_lock:
                     say(f"Brobot: watching the game process pid {pid}")
                 kq.control([ev], 0, 0)
+                registered = True
                 kq.control(None, 1, None)
             except OSError as e:
+                if e.errno != errno.ESRCH or registered:
+                    with out_lock:
+                        say(f"Brobot: cannot watch the game process pid {pid} (kqueue error {e.errno}), "
+                            "not watching it")
+                    return
                 gone_mac(f"kqueue error {e.errno}")
             gone_mac("kqueue NOTE_EXIT")
 

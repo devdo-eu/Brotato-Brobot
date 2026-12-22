@@ -142,5 +142,62 @@ class ShutdownMac(unittest.TestCase):
         self.assertNotIn(b"Fatal Python error", err, err[-2000:])
 
 
+@unittest.skipUnless(sys.platform == "darwin", "macOS only")
+class OtherKqueueErrorMac(unittest.TestCase):
+    """A kqueue error other than ESRCH never ends the process: one "not watching" line, the thread returns."""
+
+    PROG = (
+        "import errno, select, sys, time\n"
+        "sys.path.insert(0, %r)\n"
+        "import brobot_main\n"
+        "mode, pid = sys.argv[1], int(sys.argv[2])\n"
+        "if mode == 'kqueue':\n"
+        "    def bad():\n"
+        "        raise OSError(errno.EBADF, 'bad kqueue')\n"
+        "    select.kqueue = bad\n"
+        "else:\n"
+        "    class KQ:\n"
+        "        def control(self, *a):\n"
+        "            raise OSError(errno.EPERM, 'no rights')\n"
+        "    select.kqueue = KQ\n"
+        "brobot_main.watch_game(pid)\n"
+        "time.sleep(brobot_main.GAME_GONE_GRACE_S + 1)\n"
+        "print('alive', flush=True)\n"
+    ) % HERE
+
+    def run_prog(self, mode, game_alive):
+        g = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+        try:
+            if not game_alive:
+                g.kill()
+                g.wait()
+            r = subprocess.run([sys.executable, "-E", "-c", self.PROG, mode, str(g.pid)], cwd=HERE,
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=GRACE + 20)
+        finally:
+            if g.poll() is None:
+                g.kill()
+                g.wait()
+        return r
+
+    def check(self, mode, game_alive):
+        r = self.run_prog(mode, game_alive)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn("alive", r.stdout)
+        self.assertEqual(r.stdout.count("not watching it"), 1, r.stdout)
+        self.assertNotIn("exit after the game closed", r.stdout)
+
+    def test_kqueue_creation_error_game_alive(self):
+        self.check("kqueue", True)
+
+    def test_kqueue_creation_error_game_gone(self):
+        self.check("kqueue", False)
+
+    def test_registration_eperm_game_alive(self):
+        self.check("control", True)
+
+    def test_registration_eperm_game_gone(self):
+        self.check("control", False)
+
+
 if __name__ == "__main__":
     unittest.main()
