@@ -210,6 +210,9 @@ def main():
         # default: no files at all; harness output goes nowhere
         sys.stdout = sys.stderr = open(os.devnull, "w", encoding="utf-8")
         sys.argv = [sys.argv[0]] + DEFAULTS + argv + ["--no-files"]
+        # macOS: end with the game process without --log too (on Windows the exe keeps the --log-only watch)
+        if game_pid > 0 and sys.platform == "darwin":
+            watch_game(game_pid)
         try:
             run.main()
         except TimeoutError:
@@ -264,7 +267,53 @@ def watch_game(pid):
     """Background thread: waits for the game process to end (WaitForSingleObject on a handle from OpenProcess;
     os.getppid kills the process under Wine, see --hello-token), then GAME_GONE_GRACE_S for a normal exit and
     os._exit(0). The onefile child process then ends by itself and the bootloader cleans up _MEI. Without a handle (the
-    game is already gone or no rights) the end comes at once."""
+    game is already gone or no rights) the end comes at once. On macOS the wait is a kqueue EVFILT_PROC NOTE_EXIT
+    in a thread (log writes are locked against interpreter shutdown); a process that is already gone or exited but
+    not reaped (zombie) counts as ended."""
+    if sys.platform == "darwin":
+        import atexit
+        import errno
+        import select
+        import threading
+
+        out_lock = threading.Lock()
+        # waits for a log line the watcher is writing, then (never released) stops it starting a new one at shutdown
+        atexit.register(lambda: out_lock.acquire(timeout=GAME_GONE_GRACE_S))
+
+        def gone_mac(why):
+            with out_lock:
+                say(f"Brobot: game (pid {pid}) ended ({why}), exiting in {GAME_GONE_GRACE_S} s")
+            time.sleep(GAME_GONE_GRACE_S)
+            with out_lock:
+                say("Brobot: exit after the game closed")
+                try:
+                    sys.stdout.flush()
+                except Exception:
+                    pass
+            os._exit(0)
+
+        def wait_mac():
+            registered = False
+            try:
+                kq = select.kqueue()
+                ev = select.kevent(pid, filter=select.KQ_FILTER_PROC,
+                                   flags=select.KQ_EV_ADD | select.KQ_EV_ONESHOT, fflags=select.KQ_NOTE_EXIT)
+                with out_lock:
+                    say(f"Brobot: watching the game process pid {pid}")
+                kq.control([ev], 0, 0)
+                registered = True
+                kq.control(None, 1, None)
+            except OSError as e:
+                if e.errno != errno.ESRCH or registered:
+                    with out_lock:
+                        say(f"Brobot: cannot watch the game process pid {pid} (kqueue error {e.errno}), "
+                            "not watching it")
+                    return
+                gone_mac(f"kqueue error {e.errno}")
+            gone_mac("kqueue NOTE_EXIT")
+
+        threading.Thread(target=wait_mac, daemon=True).start()
+        return
     if os.name != "nt":
         return
     import ctypes

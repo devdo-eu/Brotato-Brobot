@@ -18,8 +18,12 @@
  * abits 15 VNNI 3.57 / 11.5 ms, AVX2 3.71 / 11.4 ms (KL vs fp32 0.00032, argmax 99.4%); abits 8 VNNI 2.44 / 10.0 ms
  * (KL 0.0047, argmax 98.4%). ml/mlk.c median 12 ms.
  * Weights are passed by the caller (ctypes) as pointers and must stay alive; matrices transposed [N][K]. Single thread.
- * Build: build_nn.sh (Linux .so and Windows .dll with mingw). */
+ * Build: build_nn.sh (Linux .so and Windows .dll with mingw), build_nn_mac.sh (macOS). */
+/* x86-64 only: the AVX2 / AVX-VNNI paths. Other CPUs (arm64, Apple Silicon) build only the scalar path. */
+#if defined(__x86_64__) || defined(_M_X64)
 #include <immintrin.h>
+#define NN_X86 1
+#endif
 #include <math.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -57,10 +61,14 @@ static int cap_n = 0, cap_d = 0; /* activation buffers for cap_n tokens at width
 static int path = -1; /* 2 VNNI, 1 AVX2, 0 scalar; -1 not selected yet */
 
 static int detect(void) {
+#ifdef NN_X86
     __builtin_cpu_init();
     if (__builtin_cpu_supports("avx2") && __builtin_cpu_supports("avxvnni")) return 2;
     if (__builtin_cpu_supports("avx2")) return 1;
     return 0;
+#else
+    return 0;
+#endif
 }
 
 /* product path: 2 VNNI, 1 AVX2, 0 scalar */
@@ -236,14 +244,17 @@ static inline __attribute__((always_inline)) void put(float *out, int N, int i, 
     *o = add ? *o + v : v;
 }
 
+#ifdef NN_X86
 __attribute__((target("avx2"))) static inline int32_t hsum(__m256i v) {
     __m128i s = _mm_add_epi32(_mm256_castsi256_si128(v), _mm256_extracti128_si256(v, 1));
     s = _mm_add_epi32(s, _mm_shuffle_epi32(s, 0x4E));
     s = _mm_add_epi32(s, _mm_shuffle_epi32(s, 0xB1));
     return _mm_cvtsi128_si32(s);
 }
+#endif
 
 /* VNNI: u8 (q + 128) x s8, int32 accumulation; K a multiple of 32 */
+#ifdef NN_X86
 __attribute__((target("avx2,avxvnni"))) static void mm_vnni(int n, int K, const int8_t *WT, const float *s,
                                                             const int32_t *ws, int N, float *out, int add) {
     uint8_t *bu = (uint8_t *)bq;
@@ -277,9 +288,14 @@ __attribute__((target("avx2,avxvnni"))) static void mm_vnni(int n, int K, const 
         }
     }
 }
+#else
+/* without x86 code the AVX2 / VNNI paths are never selected (detect() returns 0); the macros keep the call sites compiling */
+#define mm_vnni(...) abort()
+#endif
 
 /* AVX2: weights and activations in int16 from bq16 (weights widened once), vpmaddwd (a pair of products up to
  * 2 * 16383 * 127, no saturation; the sum over K fits in int32 thanks to qmax from quant16); K a multiple of 16 */
+#ifdef NN_X86
 __attribute__((target("avx2"))) static void mm_avx2(int n, int K, const int16_t *W16, const float *s, int N,
                                                     float *out, int add) {
     for (int j = 0; j < N; j++) {
@@ -310,6 +326,9 @@ __attribute__((target("avx2"))) static void mm_avx2(int n, int K, const int16_t 
         }
     }
 }
+#else
+#define mm_avx2(...) abort()
+#endif
 
 static const int16_t *w16(int l, int m, int N, int K) {
     if (!M.w16[l][m]) {
@@ -323,6 +342,7 @@ static const int16_t *w16(int l, int m, int N, int K) {
 /* VNNI with 15-bit activations: a + 16384 = 256 * hi + lo (hi 0..127, lo 0..255, both u8), two vpdpbusd per 32
  * elements with int8 weights; dot(a, w) = 256 * dot(hi, w) + dot(lo, w) - 16384 * row sum, in int64.
  * Same integer result as mm_avx2 and mm_scalar16. K a multiple of 32 */
+#ifdef NN_X86
 __attribute__((target("avx2,avxvnni"))) static void mm_vnni16(int n, int K, const int8_t *WT, const float *s,
                                                               const int32_t *ws, int N, float *out, int add) {
     uint8_t *bh8 = (uint8_t *)bq;
@@ -367,6 +387,9 @@ __attribute__((target("avx2,avxvnni"))) static void mm_vnni16(int n, int K, cons
         }
     }
 }
+#else
+#define mm_vnni16(...) abort()
+#endif
 
 static const int8_t *wil(int l, int m, int N, int K) {
     if (!M.wi[l][m]) {
@@ -386,6 +409,7 @@ static const int8_t *wil(int l, int m, int N, int K) {
  * computed modulo 2^32: dot(a, w) fits in int32 (|a| <= 16383 with K <= 1024, qmax in quant16 for larger K), so
  * 256 * hi + lo - correction gives the same number as int64 in mm_vnni16. Conversion and scales as put. N and K
  * multiples of 8 and 32 */
+#ifdef NN_X86
 __attribute__((target("avx2,avxvnni"))) static void mm_vnni16x(int n, int K, const int8_t *WI, const float *s,
                                                                    const int32_t *ws, int N, float *out, int add) {
     uint8_t *bh8 = (uint8_t *)bq;
@@ -438,6 +462,9 @@ __attribute__((target("avx2,avxvnni"))) static void mm_vnni16x(int n, int K, con
         }
     }
 }
+#else
+#define mm_vnni16x(...) abort()
+#endif
 
 static void mm_scalar16(int n, int K, const int8_t *WT, const float *s, int N, float *out, int add) {
     for (int j = 0; j < N; j++) {
@@ -486,12 +513,16 @@ static inline __attribute__((always_inline)) void mm(const float *x, int n, int 
  * in order over e from s = 0, the product and the sum rounded separately. This is how the scalar loop s += q[e] * kk[e]
  * in forward_v3 computes it: gcc vectorises the products (vmulps) and adds them in order (vaddss), FMA only in the
  * remainder dh % 8. The function has no fma target, so gcc cannot fuse mul and add into FMA (-ffp-contract=fast) */
+#ifdef NN_X86
 __attribute__((target("avx2"))) static __attribute__((noinline)) void qk8(const float *q, const float *kt, int ld, int dh, float scale,
                                                             float *out) {
     __m256 s = _mm256_setzero_ps();
     for (int e = 0; e < dh; e++) s = _mm256_add_ps(s, _mm256_mul_ps(_mm256_set1_ps(q[e]), _mm256_loadu_ps(kt + (size_t)e * ld)));
     _mm256_storeu_ps(out, _mm256_mul_ps(s, _mm256_set1_ps(scale)));
 }
+#else
+#define qk8(...) abort()
+#endif
 
 /* shared body of mlk_forward (copies forward_v3 and forward_base at the end of the file); v3 = 1 in the AVX2+FMA copy */
 static inline __attribute__((always_inline)) int forward_impl(const float *feat, const int32_t *cat, const int32_t *typ, int n, float *logits,
@@ -568,10 +599,14 @@ static inline __attribute__((always_inline)) int forward_impl(const float *feat,
 }
 
 /* rest of the math (embeddings, LayerNorm, attention) in two copies: AVX2+FMA and base x86-64; selected like the product path */
+#ifdef NN_X86
 __attribute__((target("avx2,fma"))) static int forward_v3(const float *feat, const int32_t *cat, const int32_t *typ,
                                                           int n, float *logits, float *value) {
     return forward_impl(feat, cat, typ, n, logits, value, 1);
 }
+#else
+#define forward_v3(...) forward_base(__VA_ARGS__)
+#endif
 
 static int forward_base(const float *feat, const int32_t *cat, const int32_t *typ, int n, float *logits,
                         float *value) {

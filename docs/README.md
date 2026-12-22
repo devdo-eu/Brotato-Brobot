@@ -22,6 +22,8 @@ in the shop and on level-ups it sends the offer and gets back a choice. The weap
 - [PLAYING.md](PLAYING.md): every launcher option (Windows and Linux), the Mod Loader zip, the update check, logs and
   troubleshooting
 - [LINUX.md](LINUX.md): the Linux and Steam Deck build: requirements, what was tested and how
+- [MACOS.md](MACOS.md): running from a git clone on macOS (experimental): requirements, launcher options, what was
+  tested
 - [RESULTS.md](RESULTS.md): all test series, statistics and weight checksums
 - [COOP_SCALING.md](COOP_SCALING.md): how the game scales with 1–4 players and what the CPUs do about it
 - [HARNESS.md](HARNESS.md): headless games in Docker, policies, training
