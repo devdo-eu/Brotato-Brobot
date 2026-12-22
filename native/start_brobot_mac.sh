@@ -383,16 +383,19 @@ cleanup() {
 on_signal() {
     local n=0
     trap '' INT TERM HUP
-    kill -TERM "$game" 2>/dev/null
-    while [ $n -lt 20 ] && kill -0 "$game" 2>/dev/null; do sleep 0.25; n=$((n + 1)); done
-    kill -0 "$game" 2>/dev/null && kill -KILL "$game" 2>/dev/null
-    wait "$game" 2>/dev/null
+    if [ -n "$game" ]; then
+        kill -TERM "$game" 2>/dev/null
+        while [ $n -lt 20 ] && kill -0 "$game" 2>/dev/null; do sleep 0.25; n=$((n + 1)); done
+        kill -0 "$game" 2>/dev/null && kill -KILL "$game" 2>/dev/null
+        wait "$game" 2>/dev/null
+    fi
     cleanup now
     echo "$(T "Gra zakończona." "Game closed.")"
     case "$1" in INT) exit 130 ;; TERM) exit 143 ;; *) exit 129 ;; esac
 }
 
 : > "$CPU_PIDS"
+game=""
 trap 'on_signal INT' INT
 trap 'on_signal TERM' TERM
 trap 'on_signal HUP' HUP

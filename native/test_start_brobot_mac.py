@@ -840,5 +840,46 @@ class CleanupScope(RealRun):
         self.assertFalse(alive(brobot))
 
 
+class SignalBeforeGame(unittest.TestCase):
+    """A signal between the traps and game=$! must not hit an unbound $game (set -u)."""
+
+    @staticmethod
+    def function(text, name):
+        lines = text.split("\n")
+        start = next(i for i, l in enumerate(lines) if l.startswith(name + "() {"))
+        end = next(i for i in range(start, len(lines)) if lines[i] == "}" or lines[i].endswith("}") and i == start)
+        return "\n".join(lines[start:end + 1])
+
+    def test_game_set_before_first_trap(self):
+        with open(SCRIPT, encoding="utf-8") as f:
+            text = f.read()
+        self.assertLess(text.index('\ngame=""\n'), text.index("trap 'on_signal"))
+
+    def test_signal_with_empty_game(self):
+        with open(SCRIPT, encoding="utf-8") as f:
+            text = f.read()
+        funcs = "\n".join(self.function(text, n) for n in ("T", "say", "cpu_pids", "cleanup", "on_signal"))
+        with tempfile.TemporaryDirectory() as tmp:
+            for sig, rc in (("INT", 130), ("TERM", 143), ("HUP", 129)):
+                with self.subTest(sig=sig):
+                    calls = os.path.join(tmp, "calls-" + sig)
+                    # kill and wait are recorded (then run): with an empty $game on_signal must not call them
+                    rec = ('kill() { echo "kill $*" >> %s; builtin kill "$@"; }\n'
+                           'wait() { echo "wait $*" >> %s; builtin wait "$@"; }\n') % (shlex.quote(calls),
+                                                                                     shlex.quote(calls))
+                    prog = ("set -u\nPL=0\ngame=\"\"\nCPU_PIDS=%s\nENTRY=%s\n%s%s\non_signal %s\n"
+                            % (shlex.quote(os.path.join(tmp, "none")), shlex.quote(os.path.join(tmp, "entry.py")),
+                               rec, funcs, sig))
+                    r = subprocess.run(["/bin/bash", "-c", prog], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                       text=True, timeout=30)
+                    self.assertEqual(r.returncode, rc, r.stderr)
+                    self.assertNotIn("unbound variable", r.stderr)
+                    self.assertIn("Game closed.", r.stdout)
+                    if os.path.exists(calls):
+                        with open(calls) as f:
+                            recorded = f.read()
+                        self.assertEqual(recorded, "", "kill/wait called with an empty game: " + recorded)
+
+
 if __name__ == "__main__":
     unittest.main()
