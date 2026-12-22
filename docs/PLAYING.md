@@ -6,7 +6,7 @@
    [latest release](https://github.com/devdo-eu/Brotato-Brobot/releases/latest) and unpack it into a folder for
    the modded game (for example `C:\Games\BrotatoBrobot`). It has `python\` (the official Python 3.13 embeddable package from
    python.org, signed by the Python Software Foundation), `app\` (the CPU player program `app\native\brobot_main.py`,
-   its modules, `brobot_nn.dll` and the RL weights `move_rl.nn`, `move_rl_z2.nn` and `shop_rl.npz`),
+   its modules, `brobot_nn.dll` and the RL weights `move_rl.nn`, `move_rl_z2.nn` and `shop_rl.npz` in `app\harness\`),
    `godot/bridge.gd`, `start_brobot.ps1` with its shortcut `Start Brotato Brobot.bat` and `README_INSTALL.txt`. Since
    v1.2.19 the package has no .exe of its own: each CPU player is `python\pythonw.exe app\native\brobot_main.py`
    (`Brobot.exe` from PyInstaller up to v1.2.18). The release asset `SHA256SUMS.txt` has the sha256 of the packages and
@@ -26,8 +26,9 @@
    The options also work after the `.bat` in a command prompt (`"Start Brotato Brobot.bat" -NoUpdateCheck`).
    Other options: `-Port` (first CPU port, 47770), `-NoUpdateCheck`, `-Log`, `-CpuPolicy rl`.
 
-The launcher copies the game executable, its `.pck`, the `.dll` files and `steam_data.json` (when present) from the
-game directory into its own folder (nothing is written to the game directory) and copies them again when they change.
+The launcher copies the game executable, its `.pck`, the `.dll` files, `steam_data.json` (when present) and, since
+v1.2.21, the folder `data_Brotato` (the Mono runtime files of Brotato 1.2.0.8 and newer, when present) from the game
+directory into its own folder (nothing is written to the game directory) and copies them again when they change.
 On every start it writes an `override.cfg` with only the bridge autoload (by its absolute path) and, unless
 `-NoSteam`, a `steam_appid.txt` so that the Steam build starts from the copy. Then it starts the game with the
 `--bridge-*` options and runs the CPU player once in the background so the first CPU joins quickly. From v1.2.2 the
@@ -51,7 +52,8 @@ stores (GOG, Epic) should work, since the bridge does not depend on the platform
 The steps are in the [README](../README.md#install-on-linux-and-steam-deck-from-github-experimental). `start_brobot.sh` does the
 same as the Windows launcher: it finds the native Linux Brotato in your Steam libraries (`~/.local/share/Steam`,
 `~/.steam/steam` and the paths in `steamapps/libraryfolders.vdf`, so a game on the Steam Deck's SD card is found too),
-copies `Brotato.x86_64`, `Brotato.pck`, the `.so` files and `steam_data.json` into the package folder, writes
+copies `Brotato.x86_64`, `Brotato.pck`, the `.so` files, `steam_data.json` and `data_Brotato` (when present) into
+the package folder, writes
 `override.cfg` and `steam_appid.txt`, checks the package against `MANIFEST.sha256`, and starts the game. Messages
 appear in a desktop dialog (`kdialog` in the Steam Deck's Desktop Mode, `zenity` elsewhere) and in the terminal.
 
@@ -77,9 +79,10 @@ The launch options of the Steam entry of Brotato itself do not reach the launche
   Shift+F9 (since v1.2.12) add the other variant; a team has at most 4 players;
 - Helper: heuristic movement and shop (since v1.2.5 from wave 5 it sticks to the weapon family it holds most of and
   rerolls a level-up offer when the expected gain is worth the gold);
-  RL: movement from RL movement model v3 (v2 up to v1.2.12); shop, level-ups (including the level-up reroll) and crates from the S4d shop
-  model (since v1.2.6; before that the S3 shop model with level-ups and crates as Helper); an RL CPU plays the model
-  with any number of players;
+  RL: movement from RL movement model v3 (v2 up to v1.2.12), in the jungle (Primal Dread zone) from the separate
+  jungle net `move_rl_z2.nn` (since v1.2.15); shop, level-ups (including the level-up reroll) and crates from the
+  S4d shop model (since v1.2.6; before that the S3 shop model with level-ups and crates as Helper); an RL CPU plays
+  the model with any number of players;
 - without `move_rl.nn` next to the CPU program, or with a broken file or a build without `ML=...`, an RL CPU
   moves like Helper for the whole run; without `shop_rl.npz` (or with a broken file, or without `ML=...`) it buys,
   levels up and opens crates like Helper for the whole run;
@@ -107,7 +110,7 @@ Nothing is downloaded or installed. With no answer, a network error or a private
 ## Troubleshooting
 
 **"The package is incomplete or mixed with another version" (from v1.2.8).** Before the start the launcher checks the
-package files against `MANIFEST.sha256` and the version stamp in `godotridge.gd`. The message lists the files that
+package files against `MANIFEST.sha256` and the version stamp in `godot/bridge.gd`. The message lists the files that
 differ; usually a new zip was unpacked over an older folder and the unpack stopped halfway. Unpack the zip again into an
 empty folder. The check also stops a package whose files you edited by hand, including `start_brobot.ps1`.
 
@@ -119,7 +122,7 @@ take it and the bridge connects to that program instead. One case reported by a 
 prompt shows the process id of the program that holds the port. In v1.2.1 start the launcher with another base port,
 for example `-Port 7800` (the CPUs then use 7800–7803).
 
-From v1.2.2 the CPU ports start at 47770 (`-Port` changes that). Before starting `Brobot.exe` the bridge checks that it
-can listen on the port and skips ports another program holds, and it uses a connection only after `Brobot.exe` answers
-a handshake with the token the bridge gave it. A reply from a game message must come within 10 s; after that the CPU
-stands still and the bridge starts a new `Brobot.exe`, while the game goes on.
+From v1.2.2 the CPU ports start at 47770 (`-Port` changes that). Before starting the CPU player process the bridge
+checks that it can listen on the port and skips ports another program holds, and it uses a connection only after the
+process answers a handshake with the token the bridge gave it. A reply from a game message must come within 10 s;
+after that the CPU stands still and the bridge starts a new process, while the game goes on.

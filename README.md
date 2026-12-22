@@ -19,7 +19,9 @@ a chrome robot skull with red eyes.
 - Your own copy of Brotato, version 1.2 or newer (tested with 1.2.0.8, the current Steam version). The mod contains no
   game files.
 - Windows 10 or 11 (tested on Windows 11), or Linux with the native Linux version of the game (tested on Ubuntu 26.04
-  LTS). The Steam Deck is experimental. macOS has a test version (see below).
+  LTS). The Steam Deck is experimental. On macOS it runs from a copy of this repository from GitHub (experimental, see
+  below).
+- A 64-bit x86 PC (Intel or AMD).
 
 On Steam, keep the game up to date and do not use a beta branch (right-click Brotato > Properties > Betas: None).
 
@@ -28,10 +30,13 @@ On Steam, keep the game up to date and do not use a beta branch (right-click Bro
 1. Open [Brobot on the Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3860516524) and click
    Subscribe.
 2. Start Brotato from Steam as usual. Steam downloads the mod and the game loads it; on the first start the mod copies
-   its CPU program into the game's data folder.
+   its CPU program into the game's user data folder (`%APPDATA%\Brotato\brobot\<version>` on Windows).
 3. Choose co-op and add CPU players (see below).
 
 This works on Windows and on Linux with the native version of the game. To remove the mod, unsubscribe.
+
+Steam has paused Workshop uploads for Brotato, so the Workshop item stays at v1.2.20 for now. That version works with
+Brotato 1.2.0.8.
 
 ## Install on Windows from GitHub
 
@@ -43,6 +48,9 @@ Without the Workshop, the release zip has its own launcher:
 3. Double-click `Start Brotato Brobot.bat` in that folder. The first time, Windows may ask whether to run a file
    from the internet; allow it.
 4. The game starts. Choose co-op and add CPU players (see below).
+
+To update, unpack the new zip into a new, empty folder (or delete the old folder first); your saves are not in it.
+To remove the mod, delete the folder. The game folder and your saves were never changed.
 
 The Windows package and the Workshop mod have no .exe of their own: each CPU player runs our scripts on the official
 Python from [python.org](https://www.python.org/), which comes inside. Its Python files are signed by the Python
@@ -97,7 +105,9 @@ Details: [docs/MACOS.md](docs/MACOS.md).
 ## Mod zip
 
 `Brotato-Brobot-mod-1.2.21.zip` from the release is the Workshop mod as a file for Godot Mod Loader. It carries the CPU
-program for Windows and Linux and unpacks it by itself into the game's data folder, so it needs no launcher.
+program for Windows and Linux and unpacks it by itself into the game's user data folder, so it needs no launcher. The
+Steam version of the game loads mods from the Workshop only, so on Steam subscribe to the Workshop item instead. Game
+builds that load mods from a folder take the zip in `<game directory>/mods/`.
 
 ## Adding and removing CPU players
 
@@ -111,7 +121,8 @@ program for Windows and Linux and unpacks it by itself into the game's data fold
 
 Helper plays by rules we wrote by hand: keep away from danger, collect materials, buy what fits its weapons. RL
 learned to play by itself, by practising over many games, and moves and shops in its own way. In the jungle (Primal
-Dread) RL uses a model trained there on Brotato 1.2.0.5. Both play well; pick the one you like, or mix both in one team.
+Dread) RL uses a model trained there on Brotato 1.2.0.5 and checked again on 1.2.0.8, where it wins as often as
+before. The jungle is the zone of the Primal Dread DLC. Both play well; pick the one you like, or mix both in one team.
 
 ## Something went wrong
 

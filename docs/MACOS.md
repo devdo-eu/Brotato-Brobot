@@ -113,7 +113,8 @@ launcher behaves exactly as described above.
   when the Python or the clone path changes. The paths in it are written shell-quoted (`printf %q`), so `$`,
   backticks and `$(...)` in the Python or clone path stay literal. The work folder path must not contain `"`, `$`, a
   backtick or a newline: the bridge runs `chmod` on the script through Godot's `OS.execute`, which on macOS passes
-  the path through a shell. A path with `\` is refused too. The bridge in v1.2.19 and newer connects again on the
+  the path through a shell (up to v1.2.20 without escaping it; since v1.2.21 the bridge escapes it, and the launcher
+  still refuses such paths). A path with `\` is refused too. The bridge in v1.2.19 and newer connects again on the
   same port while the started Brobot is still starting (`--bridge-cpu-hs-same`, on by default on macOS), which a
   plain script needs there.
 - The game uses its own fullscreen setting from Options. The launcher does not change it.
@@ -172,12 +173,12 @@ native scripts), `native/test_start_brobot_mac.py`, `native/test_watch_game_mac.
 
 ## Not tested
 
-Intel Macs, other macOS versions, GOG, Epic and itch copies (`--game-dir`, `--no-steam`), a controller, RL CPUs in a
-normal (windowed, Steam) game, `--headless` with a copy that is not from Steam, Steam Input and the Steam overlay,
-more than one CPU through the launcher, the Mod Loader zip on macOS, `git pull` updates, Homebrew Python, any Python
-other than 3.13.5, the command line tools without Xcode, two games from the same clone at once with different work
-folders (tested with stand-in processes only; the same work folder is refused), and a normal start without the test
-walk on this version.
+Brotato 1.2.0.8 (the launcher was tested with 1.2.0.7), Intel Macs, other macOS versions, GOG, Epic and itch copies
+(`--game-dir`, `--no-steam`), a controller, RL CPUs in a normal (windowed, Steam) game, `--headless` with a copy that is
+not from Steam, Steam Input and the Steam overlay, more than one CPU through the launcher, the Mod Loader zip on macOS,
+`git pull` updates, Homebrew Python, any Python other than 3.13.5, the command line tools without Xcode, two games from
+the same clone at once with different work folders (tested with stand-in processes only; the same work folder is
+refused), and a normal start without the test walk on this version.
 
 ## Known problems
 

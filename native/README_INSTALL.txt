@@ -80,7 +80,8 @@ CPU types
           chrome robot skull with red glowing eyes. In the test series the v2 movement beat Helper in teams of
           2 and was level with it in teams of 4; the RL CPU of release v1.2 was level with Helper in teams of 3
           (see docs/RESULTS.md on GitHub). Since v1.2.15 it moves in the jungle (Primal Dread zone) with a
-          separate model trained there on Brotato 1.2.0.5 (move_rl_z2.nn); since v1.2.17 that model also sees
+          separate model trained there on Brotato 1.2.0.5 (move_rl_z2.nn; checked again on 1.2.0.8: 106
+          of 200 test games won with 2 players, 102 on 1.2.0.5); since v1.2.17 that model also sees
           the laser of the wave 20 tyrannosaurus along its beam. Since v1.2.18 it uses a later
           version of that model, stronger in teams of 4. In the other zones as before.
           Without move_rl.nn it moves like Helper; without shop_rl.npz it buys, levels up
@@ -88,10 +89,10 @@ CPU types
           Known issue: in a big crowd an RL CPU can get stuck for a few seconds in a map corner, pushing
           into the wall (movement model, unchanged since v1.2).
 
-The launcher copies the game executable, its .pck, the .dll files and steam_data.json (when present) into this
-folder and writes override.cfg and, unless -NoSteam, steam_appid.txt here. Nothing is written to the game
-directory. The game plays on your normal profile: nothing is unlocked, save files are not touched, and games with
-CPU teammates count toward your progress.
+The launcher copies the game executable, its .pck, the .dll files, steam_data.json and the data_Brotato folder
+(Brotato 1.2.0.8 and newer; both when present) into this folder and writes override.cfg and, unless -NoSteam,
+steam_appid.txt here. Nothing is written to the game directory. The game plays on your normal profile: nothing
+is unlocked, save files are not touched, and games with CPU teammates count toward your progress.
 
 Logs
   The CPU players write no files by default. For a bug report start the launcher with -Log; each CPU then writes
@@ -102,7 +103,7 @@ Logs
 Mod
   The release asset Brotato-Brobot-mod-<version>.zip is the same bridge as a Godot Mod Loader mod, the one on the
   Steam Workshop. It carries the CPU program for Windows and Linux and unpacks it by itself into the game's user
-  data folder (brobot\<version>\). Builds that load mods from a folder take it in <game directory>\mods\. The
-  launcher above does not need it.
+  data folder (brobot\<version>\). The Steam version of the game loads mods from the Workshop only; builds that
+  load mods from a folder take it in <game directory>\mods\. The launcher above does not need it.
 
 Source, results and issues: https://github.com/devdo-eu/Brotato-Brobot

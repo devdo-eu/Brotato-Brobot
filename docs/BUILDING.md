@@ -13,11 +13,13 @@ bash native/nn/build_nn.sh dist/ml                        # brobot_nn.dll and br
 ML=dist/ml bash native/build_brobot_embed.sh dist_win          # python/ and app/ for Windows (downloads the embeddable zip)
 ML=dist/ml bash native/build_brobot_linux.sh dist_linux        # the Linux Brobot binary
 python3 harness/nn_move.py export move_rl.npz dist/move_rl.nn  # needs numpy (Dockerfile.ml)
-cp shop_rl_v2_int8.npz dist/shop_rl.npz                          # the S4d shop weights, used as they are
+cp shop_rl.npz move_rl_z2.nn dist/                              # the S4d shop weights and the jungle net, used as they are
 ```
 
-`move_rl.npz` (RL movement model v3 since v1.2.13) and `shop_rl_v2_int8.npz` are assets of the GitHub release (see [RESULTS.md](RESULTS.md));
-`native/move_rl.txt` has the sha256 of the weight files. Without `ML=...` only the Helper CPU works.
+`move_rl.npz` (RL movement model v3 since v1.2.13), `shop_rl.npz` and `move_rl_z2.nn` are assets of the GitHub
+release (see [RESULTS.md](RESULTS.md)); `native/move_rl.txt` has the sha256 of the weight files. Without
+`move_rl_z2.nn` in `dist` the package has no jungle net and an RL CPU plays v3 in the jungle too. Without `ML=...`
+only the Helper CPU works.
 The Linux binary is built in `python:3.12-slim-bullseye` (`PIP_CA=<file>` adds a CA bundle for pip behind a
 TLS-inspecting proxy), see [LINUX.md](LINUX.md).
 
@@ -43,6 +45,7 @@ Wine); the bridge uses it when a folder has it and no `python\pythonw.exe`.
 | `native/start_brobot.ps1` | Windows launcher for a copy of your game: writes `override.cfg` with the bridge autoload, starts the game and warms up the CPU player (`python\pythonw.exe app\native\brobot_main.py`) |
 | `native/Start Brotato Brobot.bat` | double-click shortcut in the release zip: runs `start_brobot.ps1` with PowerShell, passes its options, pauses after a start error |
 | `native/start_brobot.sh` | Linux and Steam Deck launcher, the counterpart of `start_brobot.ps1` |
+| `native/start_brobot_mac.sh`, `native/brobot_mac.py`, `native/nn/build_nn_mac.sh` | macOS launcher for a git clone, its helper and the RL kernel build with `clang` ([MACOS.md](MACOS.md)) |
 | `native/start_coop.ps1` | launcher for a release folder with `godot_brotato.exe` |
 | `native/brobot_main.py`, `native/build_brobot_embed.sh`, `native/python_embed.txt` | the CPU process and its Windows build on the official Python embeddable package |
 | `native/build_brobot.sh`, `native/Dockerfile` | the PyInstaller `Brobot.exe` build under Wine (v1.2.18 and earlier) |
@@ -66,6 +69,7 @@ cd native && python3 test_brobot_main.py && python3 defaults_test.py && python3 
 BROBOT_NN_LIB=dist/ml/brobot_nn.so BROBOT_NN_RL_TEST=<move_rl.nn> python3 native/test_rl_fallback.py <game dir with states.jsonl.gz>
 BROBOT_NN_LIB=dist/ml/brobot_nn.so python3 native/test_shop_s3.py shop_rl_v1_int8.npz <game dirs with msgs.jsonl.gz>
 BROBOT_NN_LIB=dist/ml/brobot_nn.so python3 native/test_shop_s4.py shop_rl_v2_int8.npz <CPU player dirs with teacher.jsonl.gz>
+python3 native/test_start_brobot_mac.py && python3 native/test_watch_game_mac.py && python3 native/nn/test_build_nn_mac.py   # macOS
 ```
 
 `test_rl_fallback.py` checks that an RL CPU without weights, or with broken ones, moves like Helper, and with
