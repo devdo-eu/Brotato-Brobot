@@ -53,7 +53,11 @@ The work folder holds:
 - `rl/`: the RL kernel `brobot_nn.so` built by the launcher and the checked copies of the RL weights;
 - `override.cfg`, `steam_appid.txt`, `steam_data.json`: described below;
 - `.source`, `.version`, `.kernel`, `.cpu_pids`: bookkeeping of the launcher (`.cpu_pids` holds the pids of the CPU
-  players of the current game).
+  players of the current game);
+- `.launch`: a lock file with the pid of the launcher, kept while the launcher runs.
+
+One launch per work folder: a second launch on the same work folder is refused with a message until the first one
+ends. A lock left by a launcher that was killed is taken over.
 
 ## RL CPUs
 
@@ -73,6 +77,15 @@ in `~/BrotatoBrobot/rl` (or pass `--rl-dir DIR`).
   on an M1.
 - The weights folder must not be the work folder or inside it: the launcher replaces the copies in `rl/` of the work
   folder on every start. With `--work-dir ~/BrotatoBrobot` pass another `--rl-dir`, or keep the default work folder.
+  The check goes by file identity (device and inode of the existing folders), so a link or, on a case-insensitive
+  volume (the APFS default), a different letter case (`~/BrotatoBrobot`, `~/brotatobrobot`) is the same folder. The
+  work folder rule (not inside the game, Steam, save or clone folder) uses the same check.
+- `rl/` in the work folder must be a plain folder: the launcher refuses to start when it is a symbolic link or the
+  same folder as `--rl-dir`.
+- `build_nn_mac.sh` builds with `-ffp-contract=off`, so clang does not fuse multiply-adds on arm64 as it does by
+  default (87 fused instructions in the build without the option, 0 with it). With the release weights the two builds
+  made the same decision in all 223 move states and 72 shop decisions recorded on the test Mac (move logits differed
+  by at most 0.0032), and `native/nn/test_nn_move.py` and `native/test_rl_fallback.py` pass with the new build.
 - To build the kernel by hand: `native/nn/build_nn_mac.sh OUT_DIR` writes `OUT_DIR/brobot_nn.so` for the Mac's
   own architecture (arm64 tested; an Intel Mac build is not tested).
 
@@ -97,7 +110,9 @@ launcher behaves exactly as described above.
   from next to the executable, so the launcher starts the game with the work folder as its working directory.
 - The bridge looks for `Brobot` next to the game executable. The launcher writes it as a small script that records its
   pid in `<work>/.cpu_pids` and runs `native/brobot_main.py` from the clone with the chosen Python. It is rewritten
-  when the Python or the clone path changes. The bridge in v1.2.19 and newer connects again on the same port while the
+  when the Python or the clone path changes. The three paths in it (work folder, Python, clone) are written
+  shell-quoted (`printf %q`), so `$`, backticks and `$(...)` in them stay literal; a path with `"` or `\` and a work
+  folder path with a newline are refused. The bridge in v1.2.19 and newer connects again on the same port while the
   started Brobot is still starting (`--bridge-cpu-hs-same`, on by default on macOS), which a plain script needs there.
 - The game uses its own fullscreen setting from Options. The launcher does not change it.
 - CPU logs (`--log`) go to `~/BrotatoBrobot/runs/<time>_p<port>_<pid>/`.
@@ -105,9 +120,11 @@ launcher behaves exactly as described above.
   (`--game-pid`, kqueue). After 8 s the launcher stops those of this game that are left: only processes whose pid
   the Brobot script recorded and whose command line is this clone's `brobot_main.py`. This holds with and without
   `--log`: Brobot's own `main()` on other systems starts the game-pid watch only with `--log`; on macOS it is
-  started in both modes.
+  started in both modes. When the watch starts, only "process not found" (ESRCH) counts as the game being gone; any
+  other kqueue error gives one log line, and Brobot then ends when the game closes the connection, as on Linux.
 - Ctrl+C, TERM or HUP while the game runs: the launcher stops the game (TERM, KILL after 5 s), stops the CPU players
-  of this launch and exits 130 (INT), 143 (TERM) or 129 (HUP).
+  of this launch and exits 130 (INT), 143 (TERM) or 129 (HUP). A signal that comes before the game has started is
+  handled too; only the CPU players of this launch are then stopped.
 
 ## What was tested
 
@@ -143,15 +160,22 @@ native scripts), `native/test_start_brobot_mac.py`, `native/test_watch_game_mac.
 - The scoped cleanup, the `--rl-dir` refusal and `--game-pid`: tested with stand-in processes in the test files
   above. `--game-pid` is tested with a stand-in game both through `watch_game` and through `brobot_main.py` without
   `--log` (Brobot still waiting for a connection ends within about 5 s of the stand-in being killed), and Brobot
-  exiting while the watcher writes a log line ends normally.
+  exiting while the watcher writes a log line ends normally. Also with stand-ins: the work folder lock (second
+  launch, stale lock), a signal before the game starts, a kqueue error other than ESRCH and the path quoting.
+- After the changes for the lock, the folder checks, the path quoting, the signal and kqueue handling and the RL
+  build (same Mac and versions), a headless Helper walk and a headless RL walk (2 waves each) through the launcher
+  each ended with exit code 0 and nothing left running. The launcher refused a symbolic-link `rl/` and a letter-case
+  variant of the work folder as `--rl-dir` without changing the weights. A headless walk with
+  `--work-dir '/tmp/w$(touch /tmp/x)'` played normally and did not run the `touch`.
 
 ## Not tested
 
 Intel Macs, other macOS versions, GOG, Epic and itch copies (`--game-dir`, `--no-steam`), a controller, RL CPUs in a
 normal (windowed, Steam) game, `--headless` with a copy that is not from Steam, Steam Input and the Steam overlay,
 more than one CPU through the launcher, the Mod Loader zip on macOS, `git pull` updates, Homebrew Python, any Python
-other than 3.13.5, the command line tools without Xcode, two games from the same clone at once (the scoped cleanup
-was tested with stand-in processes only), and a normal start without the test walk on this version.
+other than 3.13.5, the command line tools without Xcode, two games from the same clone at once with different work
+folders (tested with stand-in processes only; the same work folder is refused), and a normal start without the test
+walk on this version.
 
 ## Known problems
 
