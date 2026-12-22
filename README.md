@@ -3,6 +3,10 @@
 Play Brotato co-op with computer teammates. This mod adds up to three CPU players to your team: they walk, fight,
 shop and level up on their own, so you can play a co-op run alone.
 
+[![Watch the Brotato-Brobot trailer](docs/trailer.jpg)](https://youtu.be/_6a0aeXc6wo)
+
+[Watch the trailer (52 s)](https://youtu.be/_6a0aeXc6wo)
+
 ![The shop with a human player (left) and two CPU teammates: RL with the robot skull (middle), Helper with the small screen (right)](docs/shop.png)
 
 You can tell the CPU players apart from humans at a glance: a Helper CPU wears a small screen over its eyes, an RL CPU
@@ -128,3 +132,5 @@ For the curious: how it works, test results, all launch options and building fro
 
 MIT, see `LICENSE`. Brotato is a game by Blobfish. This project is not made or endorsed by its developers and ships
 none of the game's files; you need your own copy.
+
+Trailer music: Boogie Party by Kevin MacLeod (incompetech.com), CC BY 4.0. Sound effects: Kenney (kenney.nl), CC0.
