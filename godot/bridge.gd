@@ -1298,6 +1298,14 @@ func _cpu_exe() -> String:
 	return "Brobot" if OS.get_name() == "Windows" else CPU_EXE_LINUX
 
 
+# Argument of a blocking OS.execute outside Windows: Godot 3 (OS_Unix::execute) builds the command for popen, i.e.
+# sh -c, with every argument in double quotes and nothing escaped. $(...), `...` and $X in a path would run, and " or \
+# would break the argument. Escaping \ " $ ` keeps the text literal inside the quotes. Windows (CreateProcessW) and a
+# non-blocking execute (fork and execvp) go without a shell and get the path unchanged.
+static func _sh_dq(s: String) -> String:
+	return s.replace("\\", "\\\\").replace("\"", "\\\"").replace("$", "\\$").replace("`", "\\`")
+
+
 # Path of the CPU program (for messages), "" when switched off.
 func _cpu_exe_path() -> String:
 	return _cpu_program()[0]
@@ -1336,7 +1344,7 @@ func _cpu_program() -> Array:
 		if File.new().file_exists(c):
 			if not win and not cpu_exe_chmod.has(c):
 				cpu_exe_chmod[c] = true
-				var _rc := OS.execute("chmod", PoolStringArray(["u+x", c]), true)
+				var _rc := OS.execute("chmod", PoolStringArray(["u+x", _sh_dq(c)]), true)
 			return [c]
 	var base: String = str(Engine.get_meta("brobot_exe_dir")) if Engine.has_meta("brobot_exe_dir") else d
 	return [base.plus_file("python").plus_file("pythonw.exe") if win else base.plus_file(n)]
