@@ -92,7 +92,8 @@ CPU types
 The launcher copies the game executable, its .pck, the .dll files, steam_data.json and the data_Brotato folder
 (Brotato 1.2.0.8 and newer; both when present) into this folder and writes override.cfg and, unless -NoSteam,
 steam_appid.txt here. Nothing is written to the game directory. The game plays on your normal profile: nothing
-is unlocked, save files are not touched, and games with CPU teammates count toward your progress.
+is unlocked, the launcher does not edit save files, and games with CPU teammates are saved and count toward your
+progress like any other game.
 
 Logs
   The CPU players write no files by default. For a bug report start the launcher with -Log; each CPU then writes

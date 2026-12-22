@@ -36,9 +36,9 @@ launcher window stays open while the game runs; when the game closes (Quit, the 
 Task Manager) it stops the CPU player processes the game started, prints "Game closed." and exits. The release also has
 the bridge as a Godot Mod Loader and Steam Workshop mod (`Brotato-Brobot-mod-<version>.zip`, see `README_INSTALL.txt`).
 
-The modded game plays on your normal profile. It unlocks nothing, the launcher never touches save files, and games
-with CPU teammates count toward your progress like any other game. DLC content is available only if you own it in your
-store. The modded Steam build also starts when Steam is not running, but then the game saves to a different profile
+The modded game plays on your normal profile. It unlocks nothing, the launcher does not edit save files, and games with
+CPU teammates are saved and count toward your progress like any other game. DLC content is available only if you own
+it in your store. The modded Steam build also starts when Steam is not running, but then the game saves to a different profile
 (`user://user` instead of `user://<steam_id>`): a run saved with Steam running does not show under Continue without
 Steam, and the other way round.
 
