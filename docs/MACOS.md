@@ -37,7 +37,7 @@ To update, run `git pull` in the clone; the launcher makes no network call.
 | `--port N` | First port for the bridge (default 47770). Busy ports are skipped; 4 free in a row are needed. |
 | `--cpu-policy helper\|rl` | CPU player type. See "RL CPUs" for `rl`. |
 | `--rl-dir DIR` | RL weights folder (default `~/BrotatoBrobot/rl`). Only read. Not the work folder or inside it. |
-| `--work-dir DIR` | Work folder (default `~/BrotatoBrobot/mac`). Not inside the game, Steam, save or clone folder. |
+| `--work-dir DIR` | Work folder (default `~/BrotatoBrobot/mac`). Not in the game, Steam, save or clone folder; no `"`, `$`, backtick. |
 | `--python PATH` | Use this Python instead of searching for 3.13 or newer. |
 | `--prepare-only` | Prepare the work folder and print the game command, but do not start the game. |
 | `--no-update-check` | Accepted and does nothing. |
@@ -110,10 +110,12 @@ launcher behaves exactly as described above.
   from next to the executable, so the launcher starts the game with the work folder as its working directory.
 - The bridge looks for `Brobot` next to the game executable. The launcher writes it as a small script that records its
   pid in `<work>/.cpu_pids` and runs `native/brobot_main.py` from the clone with the chosen Python. It is rewritten
-  when the Python or the clone path changes. The three paths in it (work folder, Python, clone) are written
-  shell-quoted (`printf %q`), so `$`, backticks and `$(...)` in them stay literal; a path with `"` or `\` and a work
-  folder path with a newline are refused. The bridge in v1.2.19 and newer connects again on the same port while the
-  started Brobot is still starting (`--bridge-cpu-hs-same`, on by default on macOS), which a plain script needs there.
+  when the Python or the clone path changes. The paths in it are written shell-quoted (`printf %q`), so `$`,
+  backticks and `$(...)` in the Python or clone path stay literal. The work folder path must not contain `"`, `$`, a
+  backtick or a newline: the bridge runs `chmod` on the script through Godot's `OS.execute`, which on macOS passes
+  the path through a shell. A path with `\` is refused too. The bridge in v1.2.19 and newer connects again on the
+  same port while the started Brobot is still starting (`--bridge-cpu-hs-same`, on by default on macOS), which a
+  plain script needs there.
 - The game uses its own fullscreen setting from Options. The launcher does not change it.
 - CPU logs (`--log`) go to `~/BrotatoBrobot/runs/<time>_p<port>_<pid>/`.
 - CPU players end when the game closes the connection, and at the latest about 5 s after the game process is gone
@@ -165,8 +167,8 @@ native scripts), `native/test_start_brobot_mac.py`, `native/test_watch_game_mac.
 - After the changes for the lock, the folder checks, the path quoting, the signal and kqueue handling and the RL
   build (same Mac and versions), a headless Helper walk and a headless RL walk (2 waves each) through the launcher
   each ended with exit code 0 and nothing left running. The launcher refused a symbolic-link `rl/` and a letter-case
-  variant of the work folder as `--rl-dir` without changing the weights. A headless walk with
-  `--work-dir '/tmp/w$(touch /tmp/x)'` played normally and did not run the `touch`.
+  variant of the work folder as `--rl-dir` without changing the weights, and refused
+  `--work-dir '/tmp/w$(touch /tmp/x)'` before creating anything (the `touch` did not run).
 
 ## Not tested
 
