@@ -18,6 +18,9 @@ OUT=$(cd "$OUT" && pwd)
 TMP="$OUT/brobot_nn.so.tmp"
 trap 'rm -f "$TMP"' EXIT
 cd "$HERE"
-clang -arch "$ARCH" -O3 -fno-math-errno -fPIC -shared -fvisibility=hidden -Wall -Wno-unused-function -o "$TMP" nn_move.c nn_shop.c -lm
+# -ffp-contract=off: clang on arm64 fuses a*b+c into one fused multiply-add by default, which rounds differently
+# from the x86-64 builds of build_nn.sh; off keeps the same separate multiply and add
+clang -arch "$ARCH" -O3 -ffp-contract=off -fno-math-errno -fPIC -shared -fvisibility=hidden -Wall \
+    -Wno-unused-function -o "$TMP" nn_move.c nn_shop.c -lm
 mv -f "$TMP" "$OUT/brobot_nn.so"
 file "$OUT/brobot_nn.so"
