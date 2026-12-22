@@ -21,7 +21,7 @@ a chrome robot skull with red eyes.
 - Windows 10 or 11 (tested on Windows 11), or Linux with the native Linux version of the game (tested on Ubuntu 26.04
   LTS). The Steam Deck is experimental. On macOS it runs from a copy of this repository from GitHub (experimental, see
   below).
-- A 64-bit x86 PC (Intel or AMD).
+- Windows and Linux: a 64-bit x86 PC (Intel or AMD). macOS: tested on Apple Silicon.
 
 On Steam, keep the game up to date and do not use a beta branch (right-click Brotato > Properties > Betas: None).
 
@@ -36,10 +36,9 @@ On Steam, keep the game up to date and do not use a beta branch (right-click Bro
 This works on Windows and on Linux with the native version of the game. To remove the mod, unsubscribe.
 
 The Workshop subscription and the release zip can be installed together. A game started with the zip's launcher
-uses the launcher's own copy of the mod and does not load the Workshop item, and the bridge is never added twice.
+loads the bridge from the zip's folder and does not load the Workshop item, so the bridge is never added twice.
 
-Steam has paused Workshop uploads for Brotato, so the Workshop item stays at v1.2.20 for now. That version works with
-Brotato 1.2.0.8.
+The Workshop item is v1.2.20 for now; it works with Brotato 1.2.0.8.
 
 ## Install on Windows from GitHub
 
@@ -53,8 +52,8 @@ Without the Workshop, the release zip has its own launcher:
 4. The game starts. Choose co-op and add CPU players (see below).
 
 To update, unpack the new zip into a new, empty folder (or delete the old folder first); your saves are not in it.
-To remove the mod, delete the folder. The game folder is never changed. Games played with the mod use your normal
-Steam saves, so progress made in them stays.
+To remove the mod, delete the folder. The game folder is never changed. Games played with the mod use the game's normal
+saves, so progress made in them stays.
 
 The Windows package and the Workshop mod have no .exe of their own: each CPU player runs our scripts on the official
 Python from [python.org](https://www.python.org/), which comes inside. Its Python files are signed by the Python

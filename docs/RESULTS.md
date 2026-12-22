@@ -74,8 +74,8 @@ on that. The net was not retrained. Zone 2, teams of the human stand-in and the 
 | 1.2.0.5 (build 27087826) | 200 | 102 (51.0%) |
 | 1.2.0.8 (build 27597900) | 200 | 106 (53.0%) |
 
-1.2.0.8 also changed the jungle backgrounds, which can change the game a seed gives; the two series are compared
-as wholes, not in pairs. The wins did not drop on 1.2.0.8.
+1.2.0.8 also changed the jungle backgrounds and the draw of evolved elites, which can change the game a seed gives; the
+two series are compared as wholes, not in pairs. The wins did not drop on 1.2.0.8.
 
 ## Helper in the jungle: silesaurus skip
 
