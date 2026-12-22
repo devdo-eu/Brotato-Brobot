@@ -43,7 +43,7 @@ Steam, and the other way round.
 
 The game must be version 1.2.x: in older versions such as 1.1.13.2 the bridge does not load, and the launcher stops
 with a message when it finds an older version in the game's `.pck`. The bridge was tested with game versions 1.2.0.1,
-1.2.0.5 and 1.2.0.7 (Steam); 1.2.0.3 checked by code review. Other
+1.2.0.5, 1.2.0.7 and 1.2.0.8 (Steam); 1.2.0.3 checked by code review. Other
 stores (GOG, Epic) should work, since the bridge does not depend on the platform, but they have not been tested.
 
 ## Install on Linux and Steam Deck (experimental)

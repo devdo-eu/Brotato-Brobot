@@ -12,6 +12,8 @@
 #
 # Directory layout (game files are copied from the game directory, or by hand):
 #   <Game>.exe, <Game>.pck, *.dll    from your game directory (the .exe next to the .pck with the same name)
+#   data_<Game>\                     from your game directory when it is there (the Mono build of the game, 1.2.0.8
+#                                    and newer, keeps its Mono runtime files there)
 #   steam_data.json                  from your game directory when it is there (the Steam build has it; the mod loader
 #                                    reads the app id from it)
 #   python\                          the official Python embeddable package from python.org (signed by the PSF); the
@@ -163,6 +165,23 @@ function Get-NewerRelease([string]$url, [string]$current, [int]$timeoutMs = 3000
     } catch { }
     return $null
 }
+# data_<Game>\ (the Mono runtime files of the Mono build of the game, 1.2.0.8 and newer) from the game directory into
+# $To, file by file, each when missing or with a different timestamp, as the other game files. Nothing to do when the
+# game has no such directory (older versions).
+function Copy-GameData([string]$From, [string]$Base, [string]$To) {
+    $srcRoot = Join-Path $From ("data_" + $Base)
+    if (-not (Test-Path -LiteralPath $srcRoot -PathType Container)) { return }
+    $root = (Get-Item -LiteralPath $srcRoot).FullName.TrimEnd('\')
+    $dstRoot = Join-Path $To ("data_" + $Base)
+    foreach ($f in Get-ChildItem -LiteralPath $root -Recurse -File) {
+        $dst = Join-Path $dstRoot $f.FullName.Substring($root.Length + 1)
+        if (-not (Test-Path -LiteralPath $dst) -or $f.LastWriteTimeUtc -ne (Get-Item -LiteralPath $dst).LastWriteTimeUtc) {
+            New-Item -ItemType Directory -Force -Path (Split-Path $dst -Parent) | Out-Null
+            Copy-Item -LiteralPath $f.FullName -Destination $dst -Force
+        }
+    }
+}
+
 # Game version from the .pck: the mod loader options script keeps the game version as a string constant ("1.2.0.1");
 # the highest "1.x.y.z" string constant in the pck is the version. $null when none is found (then no check).
 function Get-GameVersion([string]$path) {
@@ -222,6 +241,7 @@ try {
                 Copy-Item -LiteralPath $src -Destination $dst -Force
             }
         }
+        Copy-GameData $GameDir $pck.BaseName $Dir
     }
     $pckHere = Get-Pck $Dir
     if ($pckHere -eq $null) { Fail (T "Brak plików gry: uruchom raz z -GameDir `"<katalog gry>`"" "Game files missing: run once with -GameDir `"<game directory>`"") }

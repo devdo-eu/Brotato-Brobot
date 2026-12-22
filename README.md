@@ -16,7 +16,7 @@ a chrome robot skull with red eyes.
 
 ## What you need
 
-- Your own copy of Brotato, version 1.2 or newer (tested with 1.2.0.7, the current Steam version). The mod contains no
+- Your own copy of Brotato, version 1.2 or newer (tested with 1.2.0.8, the current Steam version). The mod contains no
   game files.
 - Windows 10 or 11 (tested on Windows 11), or Linux with the native Linux version of the game (tested on Ubuntu 26.04
   LTS). The Steam Deck is experimental. macOS has a test version (see below).

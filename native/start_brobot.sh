@@ -12,6 +12,8 @@
 #
 # Directory layout (game files are copied from the game directory):
 #   <Game>.x86_64 (or <Game>), <Game>.pck, *.so   from your game directory (the executable next to the .pck)
+#   data_<Game>/                                  from your game directory when it is there (the Mono build of the
+#                                                 game, 1.2.0.8 and newer, keeps its Mono runtime files there)
 #   steam_data.json                               from your game directory when it is there (the mod loader reads the
 #                                                 app id from it)
 #   Brobot, move_rl.nn, shop_rl.npz            the CPU player process (network kernel inside) and the RL weights
@@ -69,6 +71,20 @@ test_package() {
 }
 
 find_pck() { ls "$1"/*.pck 2>/dev/null | head -n1; }
+
+# copy_game_data <game dir> <pck base name>: data_<base>/ (the Mono runtime files of the Mono build, 1.2.0.8 and newer)
+# into this directory, file by file, each when missing or with a different modification time. Nothing to do when the
+# game has no such directory (older versions).
+copy_game_data() {
+    local src_root="$1/data_$2" src rel dst
+    [ -d "$src_root" ] || return 0
+    while IFS= read -r -d "" src; do
+        rel=${src#"$src_root"/}; dst="$DIR/data_$2/$rel"
+        if [ ! -f "$dst" ] || [ "$(stat -c %Y "$src")" != "$(stat -c %Y "$dst")" ]; then
+            mkdir -p "$(dirname "$dst")" && cp -p "$src" "$dst" || fail "$(T "Kopiowanie nie powiodło się: $src" "Copy failed: $src")"
+        fi
+    done < <(find "$src_root" -type f -print0)
+}
 
 # the game executable next to the .pck: <base>.x86_64, <base>.x86_64.sh is not used (it is a wrapper), else <base>
 game_exe() {
@@ -130,6 +146,7 @@ if [ -n "$GAME_DIR" ]; then
         # copied when missing or when the source has a different modification time
         if [ ! -f "$dst" ] || [ "$(stat -c %Y "$src")" != "$(stat -c %Y "$dst")" ]; then cp -p "$src" "$dst" || fail "$(T "Kopiowanie nie powiodło się: $src" "Copy failed: $src")"; fi
     done
+    copy_game_data "$GAME_DIR" "$(basename "${pck%.pck}")"
 fi
 pck_here=$(find_pck "$DIR")
 [ -n "$pck_here" ] || fail "$(T "Brak plików gry: uruchom raz z --game-dir <katalog gry>" "Game files missing: run once with --game-dir <game directory>")"

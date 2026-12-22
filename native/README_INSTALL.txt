@@ -1,7 +1,8 @@
 Brotato-Brobot: CPU teammates for Brotato co-op (Windows; Linux and Steam Deck experimental)
 
-You need your own copy of Brotato, version 1.2.x (tested with 1.2.0.1, 1.2.0.5 and 1.2.0.7). The bridge does not
-load in older versions such as 1.1.13.2; on Steam update the game and leave any beta (Properties > Betas: None).
+You need your own copy of Brotato, version 1.2.x (tested with 1.2.0.1, 1.2.0.5, 1.2.0.7 and 1.2.0.8). The bridge
+does not load in older versions such as 1.1.13.2; on Steam update the game and leave any beta (Properties > Betas:
+None).
 This package contains no game files.
 
 Contents
