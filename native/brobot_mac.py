@@ -73,8 +73,9 @@ def game_version(path):
 
 def anchor(path):
     """(ids, tail) of PATH: ids = (st_dev, st_ino) of its deepest existing ancestor (links resolved) and of each parent
-    of that up to /, tail = the components below it that do not exist yet."""
-    p = os.path.abspath(path)
+    of that up to /, tail = the components below it that do not exist yet. realpath first: it resolves each link
+    before the ".." after it, as the kernel does (abspath would drop "<link>/.." as text)."""
+    p = os.path.realpath(path)
     tail = []
     while not os.path.exists(p):
         parent = os.path.dirname(p)

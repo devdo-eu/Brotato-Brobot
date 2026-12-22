@@ -88,6 +88,18 @@ class Inside(unittest.TestCase):
             self.assertFalse(brobot_mac.inside(os.path.join(t, "New", "w2"), [missing]))
             self.assertFalse(brobot_mac.inside(os.path.join(t, "New", "other"), [missing]))
 
+    def test_link_then_dotdot(self):
+        # ".." after a link goes to the parent of the link's target, as the kernel resolves it
+        with tempfile.TemporaryDirectory() as t:
+            root = os.path.join(t, "root")
+            os.makedirs(os.path.join(root, "sub"))
+            os.mkdir(os.path.join(t, "away"))
+            link = os.path.join(t, "away", "lnk")
+            os.symlink(os.path.join(root, "sub"), link)
+            self.assertTrue(brobot_mac.inside(link + "/..", [root]))
+            self.assertTrue(brobot_mac.inside(link + "/../new/dir", [root]))
+            self.assertFalse(brobot_mac.inside(os.path.join(t, "away", "x", ".."), [root]))
+
 
 class FakeGame(unittest.TestCase):
     """A fake Steam game and HOME in a temp dir, and a runner of the launcher."""
@@ -219,6 +231,25 @@ class Launcher(FakeGame):
             self.assertNotEqual(r.returncode, 0, target)
             self.assertFalse(os.path.exists(target), target)
         self.assertFalse(os.path.exists(self.save))
+        self.assertEqual(before, self.snapshot())
+
+    def test_work_dir_through_link_and_dotdot_is_refused(self):
+        # <link>/.. is the parent of the link's target for the kernel, the game directory here; a text-only
+        # collapse of ".." would see the folder holding the link and let the launcher remove the game's Brotato.app
+        sub = os.path.join(self.game, "sub")
+        os.makedirs(sub)
+        outside = os.path.join(self.tmp, "links")
+        os.makedirs(outside)
+        link = os.path.join(outside, "lnk")
+        os.symlink(sub, link)
+        before = self.snapshot()
+        for target in (link + "/..", link + "/../w"):
+            r = self.run_launcher("--prepare-only", "--work-dir", target, "--rl-dir",
+                                  os.path.join(self.home, "rl"), work=False)
+            self.assertNotEqual(r.returncode, 0, target)
+            self.assertIn("must not be inside the game directory", r.stderr, target)
+        self.assertTrue(os.path.isfile(os.path.join(self.game, "Brotato.app", "Contents", "MacOS", "Brotato")))
+        self.assertFalse(os.path.exists(os.path.join(self.game, "w")))
         self.assertEqual(before, self.snapshot())
 
     def test_old_game_version_refused(self):
