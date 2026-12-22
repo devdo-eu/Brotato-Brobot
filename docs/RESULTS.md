@@ -38,8 +38,9 @@ the same teams with v3:
 
 Since v1.2.17 the jungle net is a newer PPO snapshot trained in zone 2 on 1.2.0.5 with the laser encoding: the
 tyrannosaurus laser of wave 20 is a token at the point of the beam closest to the player, with its direction, half width
-and phase (active, time to switch on and off); up to v1.2.16 the net saw the laser only at its origin, usually off the
-map. Zone 2 series on build 27087826, wins in teams with 2 and 4 players:
+and phase (active, time to switch on and off). Up to v1.2.16 the net saw this laser as a single point in the middle of
+the beam, which is about 4000 px long, so the point lay off the arena, and the net got no direction or phase. Zone 2
+series on build 27087826, wins in teams with 2 and 4 players:
 
 | Comparison | Pairs | 2 players | 4 players |
 | --- | --- | --- | --- |
