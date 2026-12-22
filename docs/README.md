@@ -7,9 +7,11 @@ works, and for developers.
 
 The launcher copies the game's executable and `.pck` into the mod folder and starts that copy with a small script,
 the bridge (`godot/bridge.gd`), loaded through `override.cfg`. Your game folder and save files are only read. When you
-add a CPU player, the bridge joins it to the co-op team like a gamepad and starts one `Brobot` process for it
-(`Brobot.exe` on Windows). The two talk over a local TCP port: many times per second during a wave the bridge sends what the player
-sees (enemies and projectiles inside the screen frame and fog, materials, the team) and gets back a direction to move;
+add a CPU player, the bridge joins it to the co-op team like a gamepad and starts one CPU player process for it (on
+Windows the official Python in the package runs `app\native\brobot_main.py`, on Linux the `Brobot` binary). The
+Workshop mod loads the same bridge through Godot Mod Loader, without the launcher. The two talk over a local TCP
+port: many times per second during a wave the bridge sends what the player sees (enemies and projectiles inside the
+screen frame and fog, materials, the team) and gets back a direction to move;
 in the shop and on level-ups it sends the offer and gets back a choice. The weapon aiming is the game's own.
 
 - Helper: hand-written rules for movement (`helper`) and the shop (`helper_shop`).
@@ -27,7 +29,7 @@ in the shop and on level-ups it sends the offer and gets back a choice. The weap
 - [RESULTS.md](RESULTS.md): all test series, statistics and weight checksums
 - [COOP_SCALING.md](COOP_SCALING.md): how the game scales with 1–4 players and what the CPUs do about it
 - [HARNESS.md](HARNESS.md): headless games in Docker, policies, training
-- [BUILDING.md](BUILDING.md): building `Brobot.exe`, the Linux binary and the release packages from source,
+- [BUILDING.md](BUILDING.md): building the Windows part, the Linux binary and the release packages from source,
   repository layout, tests
 
 ## Results in short
@@ -50,26 +52,28 @@ CPU used the same code):
   pairs against the Helper shop without it, last wave +0.81 ± 0.32 uncapped, +0.35 ± 0.17 capped at wave 20, wins
   188 / 166;
 - from wave 5 it rerolls a level-up offer when the expected gain of the new offer is worth the gold: 800 pairs with 2,
-  3 and 4 players against the Helper without it, last wave +0.57 uncapped, +0.32 capped at wave 20 (p 0.041), wins
+  3 and 4 players against the Helper without it, last wave +0.57 uncapped (p 0.04), +0.32 capped at wave 20, wins
   177 / 129 (p 0.008).
 
 Since v1.2.6 the RL CPU picks shop offers, level-ups (including the level-up reroll) and crates with the shop model
 S4d; see [RESULTS.md](RESULTS.md#shop-model-s4d).
 
-Since v1.2.13 RL moves with RL movement model v3: v2 fine-tuned with PPO for 40 updates with far enemies taken only from the
-player's view (screen frame and fog), up to 48 of them. Against the previous RL CPU (v2) in teams of a human
-stand-in and the RL CPU, 400 pairs each: 2 players wins 286 / 284 and last wave capped at 20 +0.05; 4 players wins
-257 / 257 and −0.07. It met the "not worse" criterion; there is no
-significant gain. See [RESULTS.md](RESULTS.md#rl-movement-model-v3).
+Since v1.2.13 RL moves with RL movement model v3: v2 fine-tuned with PPO for 40 updates with far enemies taken only from
+the player's view (screen frame and fog), up to 48 of them. Against the previous RL CPU (v2) in teams of a human
+stand-in and the RL CPU, 400 pairs each: 2 players wins 286 / 284 and last wave capped at 20 +0.05; 4 players wins 257 /
+257 and −0.07. It met the "not worse" criterion; there is no significant gain. See
+[RESULTS.md](RESULTS.md#rl-movement-model-v3).
 
 Since v1.2.15 the RL CPU moves in the jungle (Primal Dread zone) with a separate net, v3 trained further with PPO in
 that zone on Brotato 1.2.0.5 (`move_rl_z2.nn`). Against v3 in the jungle, 100 pairs each in teams of a human stand-in
 and the RL CPU: 2 players last wave capped at 20 +4.42 and wins 19 / 2; 4 players +4.49 and wins 4 / 2. In the other
 zones RL plays v3 as before. Since v1.2.17 the jungle net also sees the tyrannosaurus laser of wave 20 along its beam;
-against the v1.2.15 net (100 pairs) it won 57 against 19 games with 2 players and 49 against 4 with 4 players; the
-human stand-in died about as often (differences not significant). Since v1.2.18 a later snapshot of that net wins
-123 against 89 games with 4 players over the v1.2.17 net and is level with it with 2 players (102 / 110).
-Helper no longer targets silesaurus in the jungle (wins 88 / 81 with 2 CPUs and 75 / 63 with 4 CPUs on 200
-pairs). See [RESULTS.md](RESULTS.md#rl-jungle-net-zone-2).
+against the v1.2.15 net (100 pairs) it won 57 against 19 games with 2 players and 49 against 4 with 4 players; the human
+stand-in died about as often (differences not significant). Since v1.2.18 a later snapshot of that net wins 123 against
+89 games with 4 players over the v1.2.17 net and is level with it with 2 players (102 / 110). Helper no longer targets
+silesaurus in the jungle (200 pairs in teams of a human stand-in and Helper: wins 88 / 81 with 2 players and 75 / 63
+with 4 players). On Brotato 1.2.0.8 the jungle net, not retrained, won 106 of 200 games with 2 players (102 of 200 on
+1.2.0.5), although the brachiosaurus foot projectiles of wave 20 now deal full damage. See
+[RESULTS.md](RESULTS.md#rl-jungle-net-zone-2).
 
 Full tables, tests and weight checksums: [RESULTS.md](RESULTS.md).

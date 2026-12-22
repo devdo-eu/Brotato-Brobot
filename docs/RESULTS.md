@@ -26,7 +26,8 @@ and no loss in the other team sizes.
 ## RL jungle net (zone 2)
 
 Shipped since v1.2.15 as `move_rl_z2.nn`. In the jungle (Primal Dread zone, zone 2) the RL CPU loads this net in
-place of RL movement model v3 (`policies.RLMove.ZONE_W`, set by `Brobot.exe`); in zones 0 and 1 it plays v3 as before.
+place of RL movement model v3 (`policies.RLMove.ZONE_W`, set by the CPU player program); in zones 0 and 1 it plays v3
+as before.
 The net is v3 fine-tuned with PPO in zone 2 on game build 27087826 (1.2.0.5), with the same far view
 (`FAR_FROM_VIEW=1 FAR_MAX=48`). Series in zone 2 on build 27087826, seeds 101–200, RL CPUs with the jungle net against
 the same teams with v3:
@@ -62,32 +63,49 @@ build 27087826, seeds 101–300, 200 pairs per team size:
 With 2 players the two nets are level; with 4 players the new net wins clearly more often. Deaths of the human
 stand-in in the same team: 0.004 more per wave on the waves both teams reached (p 0.60, not significant).
 
+### The jungle net on Brotato 1.2.0.8
+
+Brotato 1.2.0.8 (game build 27597900) changed one thing the jungle net sees: the projectiles of the brachiosaurus foot
+(wave 20 boss) now deal full damage that grows with the wave. Before, they took 1 HP per hit, and the net was trained
+on that. The net was not retrained. Zone 2, teams of the human stand-in and the RL CPU (2 players), seeds 101–300:
+
+| Game version | Games | Wins |
+| --- | --- | --- |
+| 1.2.0.5 (build 27087826) | 200 | 102 (51.0%) |
+| 1.2.0.8 (build 27597900) | 200 | 106 (53.0%) |
+
+1.2.0.8 also changed the jungle backgrounds and the draw of evolved elites, which can change the game a seed gives; the
+two series are compared as wholes, not in pairs. The wins did not drop on 1.2.0.8.
+
 ## Helper in the jungle: silesaurus skip
 
-Since v1.2.15 Helper does not pick a silesaurus as its target in zone 2 (`policies.HelperMove.SIL_SKIP`, on by zone).
-In 400 zone 2 test games silesaurus projectiles killed a Helper 120 times, and in 112 of those deaths the silesaurus
-was its target. Zone 2 series on build 26406319, 200 pairs per team size: wins 88 against 81 with 2 CPUs and 75
-against 63 with 4 CPUs (McNemar p 0.023), capped difference +0.36. Zones 0 and 1 have no silesaurus and are unchanged.
+Since v1.2.15 Helper does not pick a silesaurus as its target in zone 2 (`policies.HelperMove.SIL_SKIP`, on by zone). In
+400 zone 2 test games silesaurus projectiles killed a Helper 120 times, and in 112 of those deaths the silesaurus was
+its target. Zone 2 series on build 26406319, teams of the `human` stand-in and `helper` (2 players: one of each; 4
+players: two of each), 200 pairs per team size: 2 players wins 88 against 81, last wave capped at 20 +0.26 (p 0.016); 4
+players wins 75 against 63 (McNemar p 0.023), +0.45. Deaths of the human stand-in rose by 1.2% with 4 players (p 0.022),
+because a silesaurus that is no longer chased shoots at the humans. Zones 0 and 1 have no silesaurus and are unchanged.
 
 ## RL movement model v3
 
-Shipped since v1.2.13. RL movement model v3 is v2 fine-tuned with PPO for 40 updates (rewards as for v2) with an honest far
-view: the `enemy_far` tokens come only from the enemies the player sees (screen frame and fog, `enemies_seen`), at most
-48 of them (`encode.encode(far_from_view=True, far_max=48)`, `--move-set FAR_FROM_VIEW=1 FAR_MAX=48`; v2 took them from the
-whole map). These weights need those settings; `Brobot.exe --policy rl` sets them.
+Shipped since v1.2.13. RL movement model v3 is v2 fine-tuned with PPO for 40 updates (rewards as for v2) with an honest
+far view: the `enemy_far` tokens come only from the enemies the player sees (screen frame and fog, `enemies_seen`), at
+most 48 of them (`encode.encode(far_from_view=True, far_max=48)`, `--move-set FAR_FROM_VIEW=1 FAR_MAX=48`; v2 took them
+from the whole map). These weights need those settings; the CPU player program sets them with `--policy rl`.
 
-RL movement model v3 against v2, both as the RL CPU of v1.2.12 (S4d shop, meca fruit, next-wave ban, ball_and_chain ban), in
-teams of the `human` stand-in and the RL CPU (2 players: one of each; 4 players: two of each), seeds 101–500, paired:
+RL movement model v3 against v2, both as the RL CPU of v1.2.12 (S4d shop, meca fruit, next-wave ban, ball_and_chain
+ban), in teams of the `human` stand-in and the RL CPU (2 players: one of each; 4 players: two of each), seeds 101–500,
+paired:
 
 | Team | Pairs | Last wave capped at 20, Δ | Wins RL movement model v3 / v2 |
 | --- | --- | --- | --- |
 | 2 players | 400 | +0.05 | 286 / 284 |
 | 4 players | 400 | −0.07 | 257 / 257 (p 1.00) |
 
-Over all 800 pairs the capped difference is −0.01 (the mean of the two team sizes). The decision was taken at
-200 pairs per team size (seeds 101–300: 2 players +0.17, wins 147 / 140; 4 players +0.07, wins 127 / 134). The criterion for replacing the RL model was "not worse":
-capped Δ ≥ −0.1 and no significant drop in wins (p ≥ 0.1) in both team sizes. RL movement model v3 meets it; it shows no
-significant gain.
+Over all 800 pairs the capped difference is −0.01 (the mean of the two team sizes). The decision was taken at 200
+pairs per team size (seeds 101–300: 2 players +0.17, wins 147 / 140; 4 players +0.07, wins 127 / 134). The criterion
+for replacing the RL model was "not worse": capped Δ ≥ −0.1 and no significant drop in wins (p ≥ 0.1) in both
+team sizes. RL movement model v3 meets it; it shows no significant gain.
 
 The RL movement model v3 weights (`move_rl.npz`, 12 737 312 bytes, sha256
 `cd314f74f54e650f5a47de5a210cea9abc570cfa41ea2853e4a1635fd0cc8d9b`) are attached to the GitHub release;
@@ -149,13 +167,13 @@ model in 77 states (0.52%).
 
 ## Shop model S3
 
-The default shop is `helper_shop`. `--shop-policy ml --model shop_rl_v1_int8.npz` lets a small set-transformer (2 layers,
-d 64, `harness/shop_model.py`, numpy, `Dockerfile.ml`) make the shop-loop decisions (buy, lock, reroll, go, discard);
-level-ups, crates and the starting weapon stay with `helper_shop`. It was trained by behaviour cloning on `helper_shop` with a
-DAgger relabel (`ml/shop_prep.py`, `ml/shop_train.py`, `ml/shop_dag.py`). The RL CPU in `Brobot.exe` buys with it
-through the C kernel (`harness/nn_shop.py`, `native/nn/nn_shop.c`, weights `shop_rl.npz`); the Helper CPU keeps
-`helper_shop`. On 1116 shop, level-up and crate messages from 64 native games the C kernel gave the same answers as the
-numpy model (largest logit difference 1.1e-5, about 3.6 ms per decision; `native/test_shop_s3.py`).
+The default shop is `helper_shop`. `--shop-policy ml --model shop_rl_v1_int8.npz` lets a small set-transformer (2
+layers, d 64, `harness/shop_model.py`, numpy, `Dockerfile.ml`) make the shop-loop decisions (buy, lock, reroll, go,
+discard); level-ups, crates and the starting weapon stay with `helper_shop`. It was trained by behaviour cloning on
+`helper_shop` with a DAgger relabel (`ml/shop_prep.py`, `ml/shop_train.py`, `ml/shop_dag.py`). Up to v1.2.5 the RL CPU
+bought with it through the C kernel (`harness/nn_shop.py`, `native/nn/nn_shop.c`, weights `shop_rl.npz`); the Helper CPU
+keeps `helper_shop`. On 1116 shop, level-up and crate messages from 64 native games the C kernel gave the same answers
+as the numpy model (largest logit difference 1.1e-5, about 3.6 ms per decision; `native/test_shop_s3.py`).
 
 All CPUs play `helper` movement; paired series against the same team with `helper_shop`:
 
@@ -164,9 +182,9 @@ All CPUs play `helper` movement; paired series against the same team with `helpe
 | 2 CPU | 101–200 | 100 | 94 / 89 | 1.061 (median 1906.9 vs 1797.0) |
 | 4 CPU | 1101–1200 | 100 | 85 / 85 | 0.999 (median 1608.6 vs 1609.5) |
 
-The uncapped last wave differed by +0.22 with 2 CPU (p 0.56) and −0.33 with 4 CPU (p 0.49).
-The model matches `helper_shop` within these thresholds (wins and DPS at least 0.95 of `helper_shop`); it does not beat it.
-These series use `helper` movement; the v2 results above use `helper_shop`.
+The uncapped last wave differed by +0.22 with 2 CPU (p 0.56) and −0.33 with 4 CPU (p 0.49). The model matches
+`helper_shop` within these thresholds (wins and DPS at least 0.95 of `helper_shop`); it does not beat it. These series
+use `helper` movement; the v2 results above use `helper_shop`.
 
 The RL CPU type with the earlier movement model v1 and the S3 shop (`Brobot.exe --policy rl` with those weights)
 was measured with 2 CPU, seeds 6001–6200, 200 pairs:
@@ -185,7 +203,7 @@ repository; they are attached to the GitHub release (`ml/shop_rl_v1.txt`); up to
 
 ## Shop model S4d
 
-Since v1.2.6 the RL CPU in `Brobot.exe` uses the shop model S4d (`shop_rl.npz`) for the shop loop, level-ups
+Since v1.2.6 the RL CPU uses the shop model S4d (`shop_rl.npz`) for the shop loop, level-ups
 (the pick and whether to reroll the offer, at most once per level-up) and crates (take or recycle). The network,
 tokens and 16 actions are those of S3; encoder version 4 (`harness/shop_encode.py`: `encode_up`, `encode_box`) marks a
 level-up or crate state in the player token and puts the options in the offer slots. `NNShop` and `RLShop` use the
@@ -224,13 +242,13 @@ repository; they are attached to the GitHub release (`ml/shop_rl_v2.txt`), and t
 
 ## Primal Dread item pricing in `helper_shop` (PD_VAL)
 
-`helper_shop` priced these Primal Dread items at 0 or only with their penalty, because their effects have no entry in the
-shop's tables (smelly_rafflesia, raptor_eye, mosquitor, hungry_hungry_dinosaur, dart_trap, the fossils,
-cybernetic_arm, bleeding_turret, dino_egg, eldritch_figurine, jamming_backpack, virus, exothermic_reaction,
-mud_lover, pocket_watch, failsafe_core, pyromaniac). `PD_VAL` in `HelperShop` (`harness/policies.py`) prices them
-from the game code; the sources and the guessed shares are in the comment above `_pd_val`. It is on by default;
-`--move-set PD_VAL=0` turns it off, and then the shop makes the same decisions as before. It changes the item
-prices of `helper_shop` and crates, so up to v1.2.5 it also changed the crate choices of the RL CPU (S3 left crates to `helper_shop`).
+`helper_shop` priced these Primal Dread items at 0 or only with their penalty, because their effects have no entry in
+the shop's tables (smelly_rafflesia, raptor_eye, mosquitor, hungry_hungry_dinosaur, dart_trap, the fossils,
+cybernetic_arm, bleeding_turret, dino_egg, eldritch_figurine, jamming_backpack, virus, exothermic_reaction, mud_lover,
+pocket_watch, failsafe_core, pyromaniac). `PD_VAL` in `HelperShop` (`harness/policies.py`) prices them from the game
+code; the sources and the guessed shares are in the comment above `_pd_val`. It is on by default; `--move-set PD_VAL=0`
+turns it off, and then the shop makes the same decisions as before. It changes the item prices of `helper_shop` and
+crates, so up to v1.2.5 it also changed the crate choices of the RL CPU (S3 left crates to `helper_shop`).
 
 Teams of the `human` stand-in and `helper` (2 players: one of each; 4 players: two of each), all with the `helper_shop`
 shop, with `PD_VAL` against without it, paired:
