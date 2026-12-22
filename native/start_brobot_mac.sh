@@ -33,8 +33,10 @@
 #                                                 working directory, which is where Steamworks looks for it)
 #   rl/                                           the RL kernel brobot_nn.so (built here by nn/build_nn_mac.sh) and the
 #                                                 checked copies of the RL weights (see below)
-#   .source .version .kernel .cpu_pids            bookkeeping of this script (.cpu_pids: the pids of the CPU players
-#                                                 started for the current game, written by the Brobot script)
+#   .source .version .kernel .cpu_pids .launch    bookkeeping of this script (.cpu_pids: the pids of the CPU players
+#                                                 started for the current game, written by the Brobot script; .launch:
+#                                                 the pid of the launcher that uses the work folder now)
+# One launch per work folder at a time: a second one is refused; a lock left by a killed launcher is taken over.
 # The work folder must be outside the game directory, the Steam folder, the save folder and this clone, and the RL
 # weights folder must not be the work folder or inside it (the launcher replaces the files in $WORK/rl). These
 # checks go by file identity: links and a different letter case on a case-insensitive volume count. $WORK/rl must not
@@ -188,6 +190,36 @@ if [ "$WORK/rl" -ef "$RL_DIR" ]; then
 "replaces files in $WORK/rl). Pass another --rl-dir or --work-dir.")"
 fi
 mkdir -p "$WORK" || fail "$(T "Nie można utworzyć folderu: $WORK" "Cannot create the folder: $WORK")"
+
+# one launch per work folder: $LOCK holds the pid of its launcher. Taken before anything in the folder is written,
+# copied or removed, and released on every exit after that. noclobber makes the creation atomic.
+LOCK="$WORK/.launch"
+take_lock() { ( set -o noclobber; echo $$ > "$LOCK" ) 2>/dev/null; }
+# live only when the pid runs and is a launcher (a reused pid of another program does not hold the lock)
+lock_live() {
+    case "$1" in ''|*[!0-9]*) return 1 ;; esac
+    [ "$1" != "$$" ] && kill -0 "$1" 2>/dev/null || return 1
+    case "$(ps -ww -o command= -p "$1" 2>/dev/null)" in *start_brobot_mac.sh*) return 0 ;; esac
+    return 1
+}
+busy() {
+    fail "$(T "Inne uruchomienie używa folderu roboczego $WORK (pid skryptu $1). Najpierw zamknij tamtą grę albo "\
+"podaj inny --work-dir." "Another launch uses the work folder $WORK (launcher pid $1). Quit that game first or "\
+"pass another --work-dir.")"
+}
+if ! take_lock; then
+    owner=$(cat "$LOCK" 2>/dev/null)
+    # an empty file: another launcher may have created it and not written its pid yet
+    [ -n "$owner" ] || { sleep 1; owner=$(cat "$LOCK" 2>/dev/null); }
+    lock_live "$owner" && busy "$owner"
+    rm -f "$LOCK"
+    if ! take_lock; then
+        [ -e "$LOCK" ] || fail "$(T "Nie można zapisać pliku: $LOCK" "Cannot write the file: $LOCK")"
+        busy "$(cat "$LOCK" 2>/dev/null)"
+    fi
+fi
+unlock() { [ "$(cat "$LOCK" 2>/dev/null)" = "$$" ] && rm -f "$LOCK"; }
+trap unlock EXIT
 
 fstamp() { stat -f '%m %z' "$1" 2>/dev/null; }
 STAMP="exe $(fstamp "$SRC_EXE") pck $(fstamp "$SRC_PCK")"

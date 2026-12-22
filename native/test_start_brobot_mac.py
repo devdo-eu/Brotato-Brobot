@@ -782,6 +782,7 @@ class SignalTrap(RealRun):
         self.assertIn("Game closed.", out)
         self.assertTrue(self.wait_gone(game, 1), "game still running")
         self.assertTrue(self.wait_gone(brobot, 1), "Brobot still running")
+        self.assertFalse(os.path.exists(os.path.join(self.work, ".launch")))
 
     def test_sigint(self):
         self.signalled(signal.SIGINT, 130)
@@ -838,6 +839,84 @@ class CleanupScope(RealRun):
         out, err = p.communicate(timeout=25)
         self.assertEqual(p.returncode, 0, err)
         self.assertFalse(alive(brobot))
+
+
+class WorkFolderLock(RealRun):
+    """One launch per work folder: $WORK/.launch holds the pid of the launcher that uses it."""
+
+    def lock(self):
+        return os.path.join(self.work, ".launch")
+
+    def state(self):
+        files = [os.path.join(self.work, n) for n in (".cpu_pids", "override.cfg", ".source", "steam_appid.txt")]
+        files.append(os.path.join(self.work, "Brotato.app", "Contents", "MacOS", "Brobot"))
+        return {p: (os.stat(p).st_mtime_ns, os.stat(p).st_size) for p in files}
+
+    def test_second_launch_is_refused(self):
+        # the stand-in game runs 20 s, so launch A is still running while B starts (checked before and after B)
+        a = self.start(20)
+        game, brobot = self.wait_running(a)
+        self.extra += [game, brobot]
+        self.assertEqual(self.read_pids(os.path.join(self.work, ".cpu_pids")), [brobot])
+        self.assertTrue(alive(brobot))
+        before = self.state()
+        self.assertIsNone(a.poll(), "launch A ended before launch B started")
+        r = self.run_launcher()
+        self.assertIsNone(a.poll(), "launch A ended while launch B ran")
+        self.assertEqual(r.returncode, 1, r.stderr)
+        lines = r.stderr.splitlines()
+        self.assertEqual(len(lines), 1, r.stderr)
+        self.assertIn(self.work, lines[0])
+        self.assertIn("launcher pid %d" % a.pid, lines[0])
+        self.assertEqual(r.stdout, "")
+        self.assertEqual(self.state(), before)
+        self.assertTrue(alive(brobot))
+        self.assertEqual(self.read_pids(self.lock()), [a.pid])
+        out, err = a.communicate(timeout=30)
+        self.assertEqual(a.returncode, 0, err)
+        self.assertTrue(self.wait_gone(brobot, 10), "Brobot still running")
+        self.assertFalse(os.path.exists(self.lock()))
+
+    def test_stale_lock_of_killed_launcher(self):
+        a = self.start(60)
+        game, brobot = self.wait_running(a)
+        self.extra += [game, brobot]
+        a.kill()
+        a.wait()
+        for pid in (game, brobot):
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            self.assertTrue(self.wait_gone(pid, 10))
+        a.communicate(timeout=10)  # closes the pipes; the stand-in game no longer holds them
+        self.assertEqual(self.read_pids(self.lock()), [a.pid])
+        r = self.run_launcher("--prepare-only")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse(os.path.exists(self.lock()))
+
+    def test_lock_with_reused_pid(self):
+        other = subprocess.Popen(["sleep", "30"])
+        self.procs.append(other)
+        os.makedirs(self.work)
+        with open(self.lock(), "w") as f:
+            f.write("%d\n" % other.pid)
+        r = self.run_launcher("--prepare-only")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIsNone(other.poll(), "a process that is not the launcher was signalled")
+        self.assertFalse(os.path.exists(self.lock()))
+
+    def test_prepare_only_releases_lock(self):
+        r = self.run_launcher("--prepare-only")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse(os.path.exists(self.lock()))
+
+    def test_failure_after_the_lock_releases_it(self):
+        self.make_game(b"1.1.0.1")
+        r = self.run_launcher("--prepare-only")
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertIn("1.2", r.stderr)
+        self.assertFalse(os.path.exists(self.lock()))
 
 
 class SignalBeforeGame(unittest.TestCase):
