@@ -37,10 +37,11 @@
 #                                                 started for the current game, written by the Brobot script; .launch:
 #                                                 the pid of the launcher that uses the work folder now)
 # One launch per work folder at a time: a second one is refused; a lock left by a killed launcher is taken over.
-# The work folder must be outside the game directory, the Steam folder, the save folder and this clone, and the RL
-# weights folder must not be the work folder or inside it (the launcher replaces the files in $WORK/rl). These
-# checks go by file identity: links and a different letter case on a case-insensitive volume count. $WORK/rl must not
-# be a symbolic link and must not be the weights folder.
+# The work folder path must not contain ", $, ` or a newline (the bridge passes it through a shell when it runs
+# chmod on the Brobot script). It must be outside the game directory, the Steam folder, the save folder and this
+# clone, and the RL weights folder must not be the work folder or inside it (the launcher replaces the files in
+# $WORK/rl). These checks go by file identity: links and a different letter case on a case-insensitive volume
+# count. $WORK/rl must not be a symbolic link and must not be the weights folder.
 #
 # RL weights (--cpu-policy rl): downloaded by you from https://github.com/devdo-eu/Brotato-Brobot/releases into
 # --rl-dir (default ~/BrotatoBrobot/rl, outside the clone): move_rl.nn, shop_rl.npz and, when present, move_rl_z2.nn.
@@ -150,9 +151,11 @@ SRC_JSON="$GAME_DIR/steam_data.json"
 [ -n "$WORK" ] || WORK="$HOME/BrotatoBrobot/mac"
 case "$WORK" in /*) ;; *) WORK="$PWD/$WORK" ;; esac
 WORK=${WORK%/}
+# no $ or backtick either: the bridge makes the Brobot script executable with Godot's OS.execute("chmod", ...),
+# which on macOS runs the command through a shell with the path in double quotes
 case "$WORK" in
-    *'"'*|*$'\n'*) fail "$(T "Ścieżka folderu roboczego nie może zawierać znaku \" ani nowej linii" "The "\
-"work folder path must not contain a \" character or a newline")" ;;
+    *'"'*|*'$'*|*'`'*|*$'\n'*) fail "$(T "Ścieżka folderu roboczego nie może zawierać znaków \", \$, \` ani nowej "\
+"linii: $WORK" "The work folder path must not contain a \", \$ or \` character or a newline: $WORK")" ;;
 esac
 if "$PY" -E "$SHIM" --inside "$WORK" "$GAME_DIR" "$STEAM_ROOT" "$SAVE_DIR" "$REPO"; then
     fail "$(T "Folder roboczy nie może leżeć w katalogu gry, Steama, zapisów gry ani w repozytorium: "\

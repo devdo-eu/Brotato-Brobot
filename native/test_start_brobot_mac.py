@@ -320,30 +320,29 @@ class PlainScript(FakeGame):
         with open(out) as f:
             return p, json.load(f)
 
-    def check_literal_work_dir(self, name, marker):
-        """A work folder whose name holds shell syntax: nothing runs, the folder name stays literal."""
+    def check_refused_work_dir(self, name, marker):
+        """A $ or a backtick in the work folder path is refused before anything is created: the bridge runs chmod
+        on the Brobot script through Godot's OS.execute, which passes the path through a shell on macOS."""
         work = os.path.join(self.tmp, name)
-        fake = self.fake_python("fakepy")
-        r = self.run_launcher("--prepare-only", "--work-dir", work, python=fake, work=False)
-        self.assertEqual(r.returncode, 0, r.stderr)
+        r = self.run_launcher("--prepare-only", "--work-dir", work, work=False)
+        self.assertEqual(r.returncode, 1, r.stderr)
+        lines = r.stderr.splitlines()
+        self.assertEqual(len(lines), 1, r.stderr)
+        self.assertIn("must not contain", lines[0])
+        self.assertIn(work, lines[0])
         self.assertFalse(os.path.exists(marker))
-        self.work = work
-        _, argv = self.run_script("--x=1")
-        self.assertFalse(os.path.exists(marker))
-        self.assertEqual(argv, ["-E", self.ENTRY, "--x=1"])
-        pids = os.path.join(work, ".cpu_pids")
-        self.assertTrue(os.path.exists(pids))
-        with open(pids) as f:
-            self.assertRegex(f.read(), r"^\d+\n$")
-        self.assertEqual(self.read(), self.expected(fake))
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, name.split(os.sep)[0])))
 
-    def test_dollar_paren_in_work_dir(self):
+    def test_dollar_paren_in_work_dir_is_refused(self):
         marker = os.path.join(self.tmp, "marker")
-        self.check_literal_work_dir("w$(touch %s)" % marker, marker)
+        self.check_refused_work_dir("w$(touch %s)" % marker, marker)
 
-    def test_backtick_in_work_dir(self):
+    def test_backtick_in_work_dir_is_refused(self):
         marker = os.path.join(self.tmp, "marker")
-        self.check_literal_work_dir("w`touch %s`" % marker, marker)
+        self.check_refused_work_dir("w`touch %s`" % marker, marker)
+
+    def test_dollar_in_work_dir_is_refused(self):
+        self.check_refused_work_dir("w$HOME", os.path.join(self.tmp, "marker"))
 
     def test_dollar_paren_in_python_path(self):
         marker = os.path.join(self.tmp, "marker")
@@ -361,12 +360,19 @@ class PlainScript(FakeGame):
         self.assertEqual(self.read(), self.expected(py))
 
     def test_home_variable_stays_literal(self):
-        self.check_literal_work_dir("w$HOME", os.path.join(self.tmp, "marker"))
-        self.assertFalse(os.path.exists(os.path.join(self.tmp, "w" + self.home, ".cpu_pids")))
+        folder = os.path.join(self.tmp, "py$HOME")
+        os.makedirs(folder)
+        py = os.path.join(folder, "python3")
+        shutil.copy(self.fake_python("fakepy"), py)
+        r = self.run_launcher("--prepare-only", python=py)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.read(), self.expected(py))
+        _, argv = self.run_script("--x=1")
+        self.assertEqual(argv, ["-E", self.ENTRY, "--x=1"])
 
     def test_clone_path_is_quoted_like_the_others(self):
         """The clone path reaches the script only as $ENTRY on the same printf %q line as the python and the
-        work folder, so the tests above, with the exact-text check in expected(), cover it."""
+        work folder paths, so the python path tests above, with the exact-text check in expected(), cover it."""
         r = self.run_launcher("--prepare-only")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn(" -E %s " % self.q(self.ENTRY), self.read())
