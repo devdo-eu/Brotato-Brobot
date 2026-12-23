@@ -1,0 +1,154 @@
+# Allowlist of the Windows Python embeddable package in the Brobot packages (native/slim_embed.py, called by
+# native/build_brobot_embed.sh). Everything else from the official zip is left out; kept files are copied byte for
+# byte, so the PSF and Microsoft signatures stay valid. python313.zip (the stdlib) is rewritten with only the modules
+# below; its .pyc entries are copied unchanged.
+# How the list was made (v1.2.22): the modules loaded by brobot_main.py in movement and shop replays (helper, rl,
+# zones 0 and 2) plus the static import closure of brobot_main.py (modulefinder, imports inside functions too), minus
+# the stdlib packages the bot never reaches (asyncio, email, http, urllib, xml, ssl, multiprocessing, unittest, pdb
+# and similar). Every stdlib module imported anywhere in app/ (also inside functions, e.g. copy in policies.py) is
+# kept. Optional C modules with a pure-Python or built-in fallback are left out: _hashlib (hashlib uses the built-in
+# _sha2), _bz2 and _lzma (zipfile and shutil work without them); unicodedata stays (see its line).
+# native/test_slim_embed.py imports every module below with the slim package.
+#
+# file <name>: a file of python/ that is kept
+file LICENSE.txt
+file python313._pth
+file python313.dll
+file python313.zip
+file pythonw.exe
+file vcruntime140.dll
+file vcruntime140_1.dll
+file _ctypes.pyd
+file libffi-8.dll
+file _decimal.pyd
+file _socket.pyd
+file select.pyd
+# unicodedata: traceback needs it to print a line with non-ASCII characters (many lines in app/ have them), and the
+# idna codec (socket.getaddrinfo with a host name) needs it through stringprep
+file unicodedata.pyd
+# pkg <name>: a stdlib package kept whole (codecs are looked up by name at run time)
+pkg encodings
+# drop <name>: a module of a kept package that is left out (these codecs need modules that are not kept; the bot never
+# uses them)
+drop encodings.base64_codec
+drop encodings.bz2_codec
+drop encodings.quopri_codec
+# mod <name>: a stdlib module kept in python313.zip (a package entry keeps only its __init__)
+mod __future__
+mod _collections_abc
+mod _colorize
+mod _compression
+mod _weakrefset
+mod abc
+mod argparse
+mod ast
+mod bisect
+mod codecs
+mod collections
+mod contextlib
+mod contextvars
+mod copy
+mod copyreg
+mod ctypes
+mod ctypes._aix
+mod ctypes._endian
+mod ctypes.macholib
+mod ctypes.macholib.dyld
+mod ctypes.macholib.dylib
+mod ctypes.macholib.framework
+mod ctypes.util
+mod datetime
+mod decimal
+mod enum
+mod fnmatch
+mod fractions
+mod functools
+mod genericpath
+mod gettext
+mod glob
+mod gzip
+mod hashlib
+mod heapq
+mod importlib
+mod importlib._abc
+mod importlib._bootstrap
+mod importlib._bootstrap_external
+mod importlib.machinery
+mod importlib.util
+mod io
+mod json
+mod json.decoder
+mod json.encoder
+mod json.scanner
+mod keyword
+mod linecache
+mod locale
+mod ntpath
+mod numbers
+mod operator
+mod os
+mod pathlib
+mod pathlib._abc
+mod pathlib._local
+mod pkgutil
+mod posixpath
+mod random
+mod re
+mod re._casefix
+mod re._compiler
+mod re._constants
+mod re._parser
+mod reprlib
+mod selectors
+mod shutil
+mod signal
+mod socket
+mod stat
+mod statistics
+mod stringprep
+mod struct
+mod subprocess
+mod sysconfig
+mod tempfile
+mod textwrap
+mod threading
+mod token
+mod tokenize
+mod traceback
+mod types
+mod typing
+mod warnings
+mod weakref
+mod zipfile
+mod zipfile._path
+mod zipfile._path.glob
+# opt <name>: imported somewhere in the kept code but left out on purpose (native/check_keep_deps.py accepts it):
+# a fallback that is not used because the C module is there, a path for another OS, or code the bot never runs
+opt _py_abc
+opt _pydatetime
+opt _pydecimal
+opt _threading_local
+opt posix
+opt _posixsubprocess
+opt fcntl
+opt grp
+opt pwd
+opt resource
+opt _aix_support
+opt _osx_support
+# _hashlib: hashlib uses its built-in hashes; logging: only when a built-in hash is missing
+opt _hashlib
+opt logging
+# shutil archives, zipfile.PyZipFile.writepy, heapq self-test, warnings with -X tracemalloc
+opt bz2
+opt lzma
+opt tarfile
+opt py_compile
+opt doctest
+opt tracemalloc
+# ast (only literal_eval is used), typing (runtime protocol checks), pathlib (file: URIs)
+opt inspect
+opt urllib
+# app/: numpy only for the numpy policies (mlmodel, shop_model), watchfeed is not packaged
+opt numpy
+opt watchfeed

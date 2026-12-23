@@ -123,9 +123,9 @@ class Mlkc:
         self.lib_path, self.weights_path = lib or default_lib(), weights or default_weights()
         for f in (self.lib_path, self.weights_path):
             if not os.path.isfile(f):
-                raise FileNotFoundError(f"nn_move: missing {f} (Brobot.exe without the model kernel: build_brobot.sh with "
-                                        f"ML=...; --policy rl needs move_rl.nn next to the exe; outside the exe "
-                                        f"BROBOT_NN_LIB and BROBOT_NN_WEIGHTS or --model)")
+                raise FileNotFoundError(f"nn_move: missing {f} (the CPU player needs the network kernel brobot_nn and, "
+                                        f"for --policy rl, move_rl.nn in its program directory; outside the release "
+                                        f"package BROBOT_NN_LIB and BROBOT_NN_WEIGHTS or --model)")
         self.lib = C.CDLL(self.lib_path)
         self.lib.mlk_load_mem.restype = C.c_int
         self.lib.mlk_load_mem.argtypes = [C.c_char_p, C.c_size_t]

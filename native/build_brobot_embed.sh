@@ -3,7 +3,9 @@
 # (native/python_embed.txt, sha256 checked) plus brobot_main.py, the harness modules and the network kernel
 # brobot_nn.dll. The bridge starts python/pythonw.exe app/native/brobot_main.py (mod/mod_main.gd, bridge _cpu_exe_path).
 # Layout of OUTPUT:
-#   python/                  the embeddable package unchanged, except python313._pth (paths: the stdlib zip and ".")
+#   python/                  the embeddable package cut down to native/python_keep.txt (native/slim_embed.py: kept
+#                            files byte for byte, the stdlib zip with only the listed modules) and python313._pth
+#                            (paths: the stdlib zip and ".")
 #   app/native/              brobot_main.py, brobot_commit.txt (commit, +ml)
 #   app/harness/             the harness modules Brobot runs (no tests or tools), brobot_nn.dll
 # The RL weights are not here: the mod puts bin/common/ into app/harness/ (module directory, nn_move.rl_weights).
@@ -40,6 +42,7 @@ mkdir -p /out/python /out/app/native /out/app/harness
 python -I -m zipfile -e $Z /out/python
 P=$(ls /out/python/python3*._pth)
 printf "%s\n.\n" "$(basename "$P" ._pth).zip" > "$P"
+python -I /src/native/slim_embed.py /out/python /src/native/python_keep.txt
 cp /src/native/brobot_main.py /out/app/native/
 echo "'"$COMMIT"'+ml" > /out/app/native/brobot_commit.txt
 for f in /src/harness/*.py; do case $(basename $f) in test_*|watchfeed.py) ;; *) cp $f /out/app/harness/;; esac; done

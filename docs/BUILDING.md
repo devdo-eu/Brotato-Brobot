@@ -5,7 +5,11 @@ The release zip is all you need to play. This page is for building the CPU progr
 ## Build (needs Docker)
 
 Since v1.2.19 the Windows package runs the CPU player on the official Python embeddable package from python.org
-(`native/python_embed.txt` pins its version, URL and sha256); no .exe of ours is built for a release:
+(`native/python_embed.txt` pins its version, URL and sha256); no .exe of ours is built for a release. Since v1.2.22 the
+package keeps only the files and stdlib modules listed in `native/python_keep.txt` (`native/slim_embed.py`; the kept
+files are not changed, so their signatures stay valid), and the Linux binary leaves out the modules in `EXCLUDE` of
+`native/build_brobot_linux.sh`; `native/test_slim_embed.py` checks the cut-down Python (run it with its
+`python/pythonw.exe`, e.g. under Wine). The build:
 
 ```
 git clone https://github.com/devdo-eu/Brotato-Brobot.git && cd Brotato-Brobot
@@ -48,6 +52,7 @@ Wine); the bridge uses it when a folder has it and no `python\pythonw.exe`.
 | `native/start_brobot_mac.sh`, `native/brobot_mac.py`, `native/nn/build_nn_mac.sh` | macOS launcher for a git clone, its helper and the RL kernel build with `clang` ([MACOS.md](MACOS.md)) |
 | `native/start_coop.ps1` | launcher for a release folder with `godot_brotato.exe` |
 | `native/brobot_main.py`, `native/build_brobot_embed.sh`, `native/python_embed.txt` | the CPU process and its Windows build on the official Python embeddable package |
+| `native/python_keep.txt`, `native/slim_embed.py`, `native/check_keep_deps.py`, `native/test_slim_embed.py` | the files and stdlib modules kept from the embeddable package, the script that cuts it down, the import check of the list (run with the full package), the test of the cut-down Python |
 | `native/build_brobot.sh`, `native/Dockerfile` | the PyInstaller `Brobot.exe` build under Wine (v1.2.18 and earlier) |
 | `harness/` | policies (`policies.py`: `helper` movement, `helper_shop` and others), state encoders, `run.py` for games in Docker |
 | `harness/mlmodel.py`, `harness/encode.py` | numpy inference for the learned movement policy (`--move-policy ml`) |

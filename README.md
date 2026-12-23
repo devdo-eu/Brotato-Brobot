@@ -44,7 +44,7 @@ The Workshop item is v1.2.20 for now; it works with Brotato 1.2.0.8.
 
 Without the Workshop, the release zip has its own launcher:
 
-1. Download `Brotato-Brobot-1.2.21.zip` from the
+1. Download `Brotato-Brobot-1.2.22.zip` from the
    [latest release](https://github.com/devdo-eu/Brotato-Brobot/releases/latest).
 2. Unpack it into a new, empty folder, for example `C:\Games\BrotatoBrobot`.
 3. Double-click `Start Brotato Brobot.bat` in that folder. The first time, Windows may ask whether to run a file
@@ -82,9 +82,9 @@ below).
    With that switch on, Steam installs the Windows version of the game (it then runs through Proton), and the mod
    cannot use it.
 2. On the Steam Deck, switch to Desktop Mode (Steam button > Power > Switch to Desktop).
-3. Download `Brotato-Brobot-1.2.21-linux.tar.gz` from the
+3. Download `Brotato-Brobot-1.2.22-linux.tar.gz` from the
    [latest release](https://github.com/devdo-eu/Brotato-Brobot/releases/latest).
-4. Right-click the file > Extract > Extract archive here. You get a folder `Brotato-Brobot-1.2.21-linux`.
+4. Right-click the file > Extract > Extract archive here. You get a folder `Brotato-Brobot-1.2.22-linux`.
 5. Open that folder, right-click an empty spot > Open Terminal Here, type `./start_brobot.sh` and press Enter.
 6. To play from Game Mode later: in Steam (still in Desktop Mode) choose Games > Add a Non-Steam Game to My Library >
    Browse, switch the file type to "All files" and pick `start_brobot.sh`. From then on start it from your library.
@@ -107,7 +107,7 @@ Details: [docs/MACOS.md](docs/MACOS.md).
 
 ## Mod zip
 
-`Brotato-Brobot-mod-1.2.21.zip` from the release is the Workshop mod as a file for Godot Mod Loader. It carries the CPU
+`Brotato-Brobot-mod-1.2.22.zip` from the release is the Workshop mod as a file for Godot Mod Loader. It carries the CPU
 program for Windows and Linux and unpacks it by itself into the game's user data folder, so it needs no launcher. The
 Steam version of the game loads mods from the Workshop only, so on Steam subscribe to the Workshop item instead. Game
 builds that load mods from a folder take the zip in `<game directory>/mods/`.
