@@ -26,9 +26,11 @@
  * Build: build_nn.sh (Linux .so and Windows .dll with mingw), build_nn_mac.sh (macOS). */
 /* x86-64 only: the AVX2 / AVX-VNNI paths. Other CPUs (arm64, Apple Silicon) build only the scalar path. */
 #if defined(__x86_64__) || defined(_M_X64)
+#include <cpuid.h>
 #include <immintrin.h>
 #define NN_X86 1
 #endif
+#include <float.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -68,12 +70,25 @@ static float bsa[MAXN];
 static int cap_n = 0, cap_d = 0; /* activation buffers for cap_n tokens at width cap_d */
 static int path = -1; /* 2 VNNI, 1 AVX2, 0 scalar; -1 not selected yet */
 
+/* x86-64 features from cpuid (gcc, clang and mingw; clang rejects __builtin_cpu_supports("avxvnni")): AVX2 with
+ * FMA (forward_v3 has the avx2,fma target) and the YMM state enabled by the OS (OSXSAVE, XCR0 bits 1 and 2), AVX-VNNI
+ * on top for path 2 */
 static int detect(void) {
 #ifdef NN_X86
-    __builtin_cpu_init();
-    if (__builtin_cpu_supports("avx2") && __builtin_cpu_supports("avxvnni")) return 2;
-    if (__builtin_cpu_supports("avx2")) return 1;
-    return 0;
+    unsigned a, b, c, d;
+    if (!__get_cpuid(1, &a, &b, &c, &d)) return 0;
+    int fma = (c >> 12) & 1, osx = (c >> 27) & 1;
+    if (!osx) return 0;
+    unsigned xlo, xhi;
+    __asm__ volatile("xgetbv" : "=a"(xlo), "=d"(xhi) : "c"(0));
+    (void)xhi;
+    if ((xlo & 6) != 6) return 0;
+    if (__get_cpuid_max(0, NULL) < 7) return 0;
+    __cpuid_count(7, 0, a, b, c, d);
+    int avx2 = (b >> 5) & 1;
+    if (!avx2 || !fma) return 0;
+    __cpuid_count(7, 1, a, b, c, d);
+    return (a >> 4) & 1 ? 2 : 1; /* AVX-VNNI: CPUID.(7,1):EAX bit 4 */
 #else
     return 0;
 #endif
@@ -250,23 +265,43 @@ static inline __attribute__((always_inline)) void quant16(const float *x, int n,
     }
 }
 
+/* row i of quant16 (the same code): for the rows quant16_avx2 leaves to scalar code */
+static __attribute__((noinline)) void quant16_row(const float *r, int K, int i) {
+    float qmax = K <= 1024 ? 16383.0f : (float)(2147483647LL / (127LL * K));
+    float amax = 0;
+    for (int k = 0; k < K; k++) { float a = fabsf(r[k]); if (a > amax) amax = a; }
+    float sa = amax > 0 ? amax / qmax : 1.0f, inv = 1.0f / sa;
+    int16_t *q = bq16 + (size_t)i * K;
+    for (int k = 0; k < K; k++) q[k] = (int16_t)lrintf(r[k] * inv);
+    bsa[i] = sa;
+}
+
 /* quant16 in AVX2 (CPU with AVX2, K a multiple of 16): the same numbers as quant16. amax with vmaxps on |x| (max is
- * exact, so the order does not matter; vmaxps(v, m) keeps m for a NaN, as the scalar a > amax does), the scale in
- * scalar code as in quant16, rounding with vcvtps2dq (round to nearest even, like lrintf in the default rounding mode),
- * |q| <= qmax, so the int16 pack does not saturate */
+ * exact, so the order does not matter), the scale in scalar code as in quant16, rounding with vcvtps2dq (round to
+ * nearest even, like lrintf in the default rounding mode); for a finite row with sa >= FLT_MIN every |x * inv| <= qmax,
+ * so the int16 pack does not saturate. A row with a NaN, an infinity or sa < FLT_MIN (inv infinite or huge) goes to
+ * quant16_row: there vcvtps2dq and the pack give -32768 where (int16_t)lrintf gives 0 (review 47, 23.12.2026) */
 #ifdef NN_X86
 __attribute__((target("avx2"), noinline)) static void quant16_avx2(const float *x, int n, int K) {
     float qmax = K <= 1024 ? 16383.0f : (float)(2147483647LL / (127LL * K));
     const __m256 absm = _mm256_castsi256_ps(_mm256_set1_epi32(0x7fffffff));
     for (int i = 0; i < n; i++) {
         const float *r = x + (size_t)i * K;
-        __m256 m = _mm256_setzero_ps();
-        for (int k = 0; k < K; k += 8) m = _mm256_max_ps(_mm256_and_ps(_mm256_loadu_ps(r + k), absm), m);
+        __m256 m = _mm256_setzero_ps(), un = m;
+        for (int k = 0; k < K; k += 8) {
+            __m256 v = _mm256_loadu_ps(r + k);
+            un = _mm256_or_ps(un, _mm256_cmp_ps(v, v, _CMP_UNORD_Q));
+            m = _mm256_max_ps(_mm256_and_ps(v, absm), m);
+        }
         __m128 h = _mm_max_ps(_mm256_castps256_ps128(m), _mm256_extractf128_ps(m, 1));
         h = _mm_max_ps(h, _mm_movehl_ps(h, h));
         h = _mm_max_ss(h, _mm_shuffle_ps(h, h, 1));
         float amax = _mm_cvtss_f32(h);
         float sa = amax > 0 ? amax / qmax : 1.0f, inv = 1.0f / sa;
+        if (_mm256_movemask_ps(un) || !(amax <= FLT_MAX) || sa < FLT_MIN) {
+            quant16_row(r, K, i);
+            continue;
+        }
         __m256 iv = _mm256_set1_ps(inv);
         int16_t *q = bq16 + (size_t)i * K;
         for (int k = 0; k < K; k += 16) {
@@ -513,6 +548,13 @@ __attribute__((target("avx2,avxvnni"))) static void mm_vnni16x(int n, int K, con
  * For the m2 input (after ReLU, so every activation >= 0) a list of the k blocks of each group with at least one
  * non-zero activation (bkl, count in bkn); a block that is zero in every token of the group adds 0 to the integer sum,
  * so skipping it does not change the result. About 88% of m2 input activations are zero (runs/b6_nnspeed). */
+/* 4 bytes as one int32 (memcpy: no aliasing of the int16 / uint8 activation buffers through int32_t *) */
+static inline int32_t ld32(const void *p) {
+    int32_t v;
+    memcpy(&v, p, 4);
+    return v;
+}
+
 static int nz_lists(int n, int K, int bw) {
     int nb = K / bw, ng = 0;
     for (int i = 0; i < n; ng++) {
@@ -536,7 +578,7 @@ static int nz_lists(int n, int K, int bw) {
  * row sum correction, and k blocks of 4 that are zero in the whole token group are skipped (nz_lists). The integer
  * sum is the same as in mm_vnni16x, conversion and scales as there. N and K multiples of 8 and 32 */
 #ifdef NN_X86
-__attribute__((target("avx2,avxvnni"))) static void mm_vnni16r(int n, int K, const int8_t *WI, const float *s, int N,
+__attribute__((target("avx2,avxvnni"), noinline)) static void mm_vnni16r(int n, int K, const int8_t *WI, const float *s, int N,
                                                                    float *out, int add) {
     uint8_t *bh8 = (uint8_t *)bq;
     for (size_t k = 0; k < (size_t)n * K; k++) {
@@ -554,19 +596,19 @@ __attribute__((target("avx2,avxvnni"))) static void mm_vnni16r(int n, int K, con
             int c = bkn[g];
             if (i + 4 <= n) {
                 __m256i h0 = _mm256_setzero_si256(), h1 = h0, h2 = h0, h3 = h0, l0 = h0, l1 = h0, l2 = h0, l3 = h0;
-                const int32_t *p0 = (const int32_t *)(bh8 + (size_t)i * K), *p1 = p0 + K4, *p2 = p1 + K4, *p3 = p2 + K4;
-                const int32_t *r0 = (const int32_t *)(blo + (size_t)i * K), *r1 = r0 + K4, *r2 = r1 + K4, *r3 = r2 + K4;
+                const uint8_t *p0 = bh8 + (size_t)i * K, *p1 = p0 + K, *p2 = p1 + K, *p3 = p2 + K;
+                const uint8_t *r0 = blo + (size_t)i * K, *r1 = r0 + K, *r2 = r1 + K, *r3 = r2 + K;
                 for (int e = 0; e < c; e++) {
                     int kb = L[e];
                     __m256i wv = _mm256_loadu_si256((const __m256i *)(w + (size_t)kb * 32));
-                    h0 = _mm256_dpbusd_avx_epi32(h0, _mm256_set1_epi32(p0[kb]), wv);
-                    l0 = _mm256_dpbusd_avx_epi32(l0, _mm256_set1_epi32(r0[kb]), wv);
-                    h1 = _mm256_dpbusd_avx_epi32(h1, _mm256_set1_epi32(p1[kb]), wv);
-                    l1 = _mm256_dpbusd_avx_epi32(l1, _mm256_set1_epi32(r1[kb]), wv);
-                    h2 = _mm256_dpbusd_avx_epi32(h2, _mm256_set1_epi32(p2[kb]), wv);
-                    l2 = _mm256_dpbusd_avx_epi32(l2, _mm256_set1_epi32(r2[kb]), wv);
-                    h3 = _mm256_dpbusd_avx_epi32(h3, _mm256_set1_epi32(p3[kb]), wv);
-                    l3 = _mm256_dpbusd_avx_epi32(l3, _mm256_set1_epi32(r3[kb]), wv);
+                    h0 = _mm256_dpbusd_avx_epi32(h0, _mm256_set1_epi32(ld32(4 * kb + p0)), wv);
+                    l0 = _mm256_dpbusd_avx_epi32(l0, _mm256_set1_epi32(ld32(4 * kb + r0)), wv);
+                    h1 = _mm256_dpbusd_avx_epi32(h1, _mm256_set1_epi32(ld32(4 * kb + p1)), wv);
+                    l1 = _mm256_dpbusd_avx_epi32(l1, _mm256_set1_epi32(ld32(4 * kb + r1)), wv);
+                    h2 = _mm256_dpbusd_avx_epi32(h2, _mm256_set1_epi32(ld32(4 * kb + p2)), wv);
+                    l2 = _mm256_dpbusd_avx_epi32(l2, _mm256_set1_epi32(ld32(4 * kb + r2)), wv);
+                    h3 = _mm256_dpbusd_avx_epi32(h3, _mm256_set1_epi32(ld32(4 * kb + p3)), wv);
+                    l3 = _mm256_dpbusd_avx_epi32(l3, _mm256_set1_epi32(ld32(4 * kb + r3)), wv);
                 }
                 __m256i hh[4] = {h0, h1, h2, h3}, ll[4] = {l0, l1, l2, l3};
                 for (int t = 0; t < 4; t++) {
@@ -578,12 +620,12 @@ __attribute__((target("avx2,avxvnni"))) static void mm_vnni16r(int n, int K, con
                 i += 4;
             } else {
                 __m256i h0 = _mm256_setzero_si256(), l0 = h0;
-                const int32_t *p0 = (const int32_t *)(bh8 + (size_t)i * K), *r0 = (const int32_t *)(blo + (size_t)i * K);
+                const uint8_t *p0 = bh8 + (size_t)i * K, *r0 = blo + (size_t)i * K;
                 for (int e = 0; e < c; e++) {
                     int kb = L[e];
                     __m256i wv = _mm256_loadu_si256((const __m256i *)(w + (size_t)kb * 32));
-                    h0 = _mm256_dpbusd_avx_epi32(h0, _mm256_set1_epi32(p0[kb]), wv);
-                    l0 = _mm256_dpbusd_avx_epi32(l0, _mm256_set1_epi32(r0[kb]), wv);
+                    h0 = _mm256_dpbusd_avx_epi32(h0, _mm256_set1_epi32(ld32(4 * kb + p0)), wv);
+                    l0 = _mm256_dpbusd_avx_epi32(l0, _mm256_set1_epi32(ld32(4 * kb + r0)), wv);
                 }
                 __m256i a = _mm256_add_epi32(_mm256_slli_epi32(h0, 8), l0);
                 __m256 u = _mm256_mul_ps(_mm256_cvtepi32_ps(a), _mm256_set1_ps(bsa[i]));
@@ -619,14 +661,14 @@ __attribute__((target("avx2"), noinline)) static void mm_avx2x(int n, int K, con
             int c = relu ? bkn[g] : K2;
             if (i + 4 <= n) {
                 __m256i a0 = _mm256_setzero_si256(), a1 = a0, a2 = a0, a3 = a0;
-                const int32_t *p0 = (const int32_t *)(bq16 + (size_t)i * K), *p1 = p0 + K2, *p2 = p1 + K2, *p3 = p2 + K2;
+                const int16_t *p0 = bq16 + (size_t)i * K, *p1 = p0 + K, *p2 = p1 + K, *p3 = p2 + K;
 #define AVX2X_STEP4(kp)                                                                                   \
     do {                                                                                                  \
         __m256i wv = _mm256_loadu_si256((const __m256i *)(w + (size_t)(kp) * 16));                        \
-        a0 = _mm256_add_epi32(a0, _mm256_madd_epi16(_mm256_set1_epi32(p0[kp]), wv));                     \
-        a1 = _mm256_add_epi32(a1, _mm256_madd_epi16(_mm256_set1_epi32(p1[kp]), wv));                     \
-        a2 = _mm256_add_epi32(a2, _mm256_madd_epi16(_mm256_set1_epi32(p2[kp]), wv));                     \
-        a3 = _mm256_add_epi32(a3, _mm256_madd_epi16(_mm256_set1_epi32(p3[kp]), wv));                     \
+        a0 = _mm256_add_epi32(a0, _mm256_madd_epi16(_mm256_set1_epi32(ld32(p0 + 2 * (kp))), wv));                     \
+        a1 = _mm256_add_epi32(a1, _mm256_madd_epi16(_mm256_set1_epi32(ld32(p1 + 2 * (kp))), wv));                     \
+        a2 = _mm256_add_epi32(a2, _mm256_madd_epi16(_mm256_set1_epi32(ld32(p2 + 2 * (kp))), wv));                     \
+        a3 = _mm256_add_epi32(a3, _mm256_madd_epi16(_mm256_set1_epi32(ld32(p3 + 2 * (kp))), wv));                     \
     } while (0)
                 if (L) for (int e = 0; e < c; e++) AVX2X_STEP4(L[e]);
                 else for (int kp = 0; kp < K2; kp++) AVX2X_STEP4(kp);
@@ -640,16 +682,16 @@ __attribute__((target("avx2"), noinline)) static void mm_avx2x(int n, int K, con
                 i += 4;
             } else {
                 __m256i a0 = _mm256_setzero_si256();
-                const int32_t *p0 = (const int32_t *)(bq16 + (size_t)i * K);
+                const int16_t *p0 = bq16 + (size_t)i * K;
                 if (L)
                     for (int e = 0; e < c; e++) {
                         int kp = L[e];
-                        a0 = _mm256_add_epi32(a0, _mm256_madd_epi16(_mm256_set1_epi32(p0[kp]),
+                        a0 = _mm256_add_epi32(a0, _mm256_madd_epi16(_mm256_set1_epi32(ld32(p0 + 2 * (kp))),
                                                                     _mm256_loadu_si256((const __m256i *)(w + (size_t)kp * 16))));
                     }
                 else
                     for (int kp = 0; kp < K2; kp++)
-                        a0 = _mm256_add_epi32(a0, _mm256_madd_epi16(_mm256_set1_epi32(p0[kp]),
+                        a0 = _mm256_add_epi32(a0, _mm256_madd_epi16(_mm256_set1_epi32(ld32(p0 + 2 * (kp))),
                                                                     _mm256_loadu_si256((const __m256i *)(w + (size_t)kp * 16))));
                 __m256 u = _mm256_mul_ps(_mm256_cvtepi32_ps(a0), _mm256_set1_ps(bsa[i]));
                 float *o = out + (size_t)i * N + jb * 8;
@@ -707,6 +749,18 @@ static void mm_scalar(int n, int K, const int8_t *WT, const float *s, int N, flo
 static inline __attribute__((always_inline)) void mm(const float *x, int n, int K, int l, int m, int N, float *out, int add,
                                                       int qlast) {
     int p = mlk_path();
+#ifndef NN_X86
+    /* no SIMD products outside x86-64: the scalar path */
+    (void)p;
+    (void)qlast;
+    if (abits == 15) {
+        quant16(x, n, K);
+        mm_scalar16(n, K, M.wq[l][m], M.ws[l][m], N, out, add);
+    } else {
+        quant(x, n, K);
+        mm_scalar(n, K, M.wq[l][m], M.ws[l][m], N, out, add);
+    }
+#else
     if (abits == 15) {
         if (p >= 1 && K % 16 == 0) quant16_avx2(x, n, K);
         else quant16(x, n, K);
@@ -736,6 +790,7 @@ static inline __attribute__((always_inline)) void mm(const float *x, int n, int 
         for (size_t k = 0; k < (size_t)n * K; k++) bq16[k] = bq[k];
         mm_avx2(n, K, w16(l, m, N, K), M.ws[l][m], N, out, add);
     } else mm_scalar(n, K, M.wq[l][m], M.ws[l][m], N, out, add);
+#endif
 }
 
 /* q.k for 8 keys in 8 lanes (only the AVX2+FMA copy and dh divisible by 8): lane j computes s + q[e] * k_j[e]
