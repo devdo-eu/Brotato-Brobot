@@ -77,8 +77,8 @@ static int detect(void) {
 #ifdef NN_X86
     unsigned a, b, c, d;
     if (!__get_cpuid(1, &a, &b, &c, &d)) return 0;
-    int fma = (c >> 12) & 1, osx = (c >> 27) & 1;
-    if (!osx) return 0;
+    int fma = (c >> 12) & 1, osx = (c >> 27) & 1, avx = (c >> 28) & 1;
+    if (!osx || !avx) return 0;
     unsigned xlo, xhi;
     __asm__ volatile("xgetbv" : "=a"(xlo), "=d"(xhi) : "c"(0));
     (void)xhi;
@@ -87,6 +87,7 @@ static int detect(void) {
     __cpuid_count(7, 0, a, b, c, d);
     int avx2 = (b >> 5) & 1;
     if (!avx2 || !fma) return 0;
+    if (a < 1) return 1; /* a: highest subleaf of leaf 7, AVX-VNNI is in subleaf 1 */
     __cpuid_count(7, 1, a, b, c, d);
     return (a >> 4) & 1 ? 2 : 1; /* AVX-VNNI: CPUID.(7,1):EAX bit 4 */
 #else
