@@ -1503,6 +1503,8 @@ class RLMove:
     # (e.g. move_rl_z2.nn next to move_rl.nn) when that file exists, otherwise the base weights. NNMove settings from
     # --move-set (FAR_FROM_VIEW, FAR_MAX, SAMPLE, TEMP) and the previous direction carry over to the new model. 0 = unchanged.
     ZONE_W = 0
+    # zones with their own net in the release (move_rl_z2.nn): a missing file is noted in the log once
+    ZONE_FILES = (2,)
 
     def __init__(self, seed, model=None, **_):
         import nn_move
@@ -1510,6 +1512,7 @@ class RLMove:
         self.shadow = self.helper
         self._seed, self._base = seed, model or nn_move.rl_weights()
         self._ml_path = self._base
+        self._zone_noted = set()
         # missing or broken weights or brobot_nn.dll (antivirus, Brobot.exe copied alone): helper movement for the whole run
         # instead of an exception, after which the exe exits with code 1 and the bridge restarts it without end
         try:
@@ -1558,6 +1561,12 @@ class RLMove:
 
     def _zone_model(self, z):
         p = self.zone_path(z)
+        if p == self._base and z in self.ZONE_FILES and z not in self._zone_noted:
+            # the release has a net for this zone, but the file is missing (e.g. deleted with the package check skipped)
+            self._zone_noted.add(z)
+            root, ext = os.path.splitext(self._base)
+            print(f"{self.NOTE}: zone {z} model {os.path.basename(f'{root}_z{z}{ext}')} missing, "
+                  f"keep {os.path.basename(self._ml_path)}", flush=True)
         if p == self._ml_path:
             return
         old = self.ml
