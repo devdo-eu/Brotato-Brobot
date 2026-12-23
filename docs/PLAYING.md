@@ -4,9 +4,10 @@
 
 1. Download `Brotato-Brobot-<version>.zip` from the
    [latest release](https://github.com/devdo-eu/Brotato-Brobot/releases/latest) and unpack it into a folder for
-   the modded game (for example `C:\Games\BrotatoBrobot`). It has `python\` (the official Python 3.13 embeddable package from
-   python.org, signed by the Python Software Foundation), `app\` (the CPU player program `app\native\brobot_main.py`,
-   its modules, `brobot_nn.dll` and the RL weights `move_rl.nn`, `move_rl_z2.nn` and `shop_rl.npz` in `app\harness\`),
+   the modded game (for example `C:\Games\BrotatoBrobot`). It has `python\` (the parts of the official Python 3.13
+   embeddable package from python.org that the CPU player uses, signed by the Python Software Foundation), `app\` (the CPU
+   player program `app\native\brobot_main.py`, its modules, `brobot_nn.dll` and the RL weights `move_rl.nn`,
+   `move_rl_z2.nn` and `shop_rl.npz` in `app\harness\`),
    `godot/bridge.gd`, `start_brobot.ps1` with its shortcut `Start Brotato Brobot.bat` and `README_INSTALL.txt`. Since
    v1.2.19 the package has no .exe of its own: each CPU player is `python\pythonw.exe app\native\brobot_main.py`
    (`Brobot.exe` from PyInstaller up to v1.2.18). The release asset `SHA256SUMS.txt` has the sha256 of the packages and
