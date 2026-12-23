@@ -14,6 +14,11 @@
  * (qk8) in the AVX2+FMA copy; forward 3.5 -> about 2.6-2.8 ms on 1 core.
  *  - in the last layer attention, o and MLP only for token 0 (the player), since the output takes x[0]; k and v from
  *    all tokens.
+ * Faster again (23.12.2026, logits bit for bit with the previous version on 39 595 decisions of runs/ternary_00, VNNI,
+ * AVX2 and scalar paths, .so and the .dll under Wine): activation quantization in AVX2 (quant16_avx2), the m2 product
+ * without the +16384 offset with zero blocks skipped (mm_vnni16r; 88% of m2 input activations are zero after ReLU),
+ * the AVX2 path with 8 outputs in lanes (mm_avx2x) and zero pairs skipped in m2, q of the last layer only for token 0.
+ * Forward on 1 core (i9-13900K, WSL): move_rl VNNI 1.38 -> about 1.1 ms, AVX2 1.70 -> about 1.2 ms (runs/b6_nnspeed).
  * Measurement (u106 d256 L4, i9-13900K, 1 core, 2479 states): numpy fp32 median 6.45 ms, p99 16.8;
  * abits 15 VNNI 3.57 / 11.5 ms, AVX2 3.71 / 11.4 ms (KL vs fp32 0.00032, argmax 99.4%); abits 8 VNNI 2.44 / 10.0 ms
  * (KL 0.0047, argmax 98.4%). ml/mlk.c median 12 ms.
@@ -46,6 +51,7 @@ typedef struct {
     int32_t *wsum[MAXL][4];            /* row sum of WT[j] (VNNI path correction) */
     int16_t *w16[MAXL][4];             /* WT widened to int16 (AVX2 path, built on first use) */
     int8_t *wi[MAXL][4];               /* WT interleaved [N/8][K/4][8][4] (VNNI path, 8 outputs in lanes) */
+    int16_t *wi16[MAXL][4];            /* WT int16 interleaved [N/8][K/2][8][2] (AVX2 path, 8 outputs in lanes) */
     const float *g1[MAXL], *b1[MAXL], *g2[MAXL], *b2[MAXL], *gf, *bf;
     const float *v;                    /* value head [d] (version 2 .nn file), NULL without it */
 } Model;
@@ -55,6 +61,8 @@ static float *bx, *bh, *bh2, *ba, *bkt; /* bkt: attention keys transposed [d][n 
 static int8_t *bq;   /* int8 activations (abits 8); with abits 15 the high byte (a + 16384) >> 8 for VNNI */
 static uint8_t *blo; /* with abits 15 the low byte (a + 16384) & 255 for VNNI */
 static int16_t *bq16;
+static uint16_t *bkl; /* non-zero k blocks per token group (nz_lists) */
+static int *bkn;
 static int abits = 15; /* activation bits: 15 (int16, default) or 8 (int8, the first version) */
 static float bsa[MAXN];
 static int cap_n = 0, cap_d = 0; /* activation buffers for cap_n tokens at width cap_d */
@@ -107,6 +115,8 @@ API void mlk_set_layer(int l, const int8_t *qkv, const float *sqkv, const int8_t
         free(M.w16[l][m]);
         M.w16[l][m] = NULL;
         free(M.wi[l][m]);
+        free(M.wi16[l][m]);
+        M.wi16[l][m] = NULL;
         M.wi[l][m] = NULL;
         free(M.wsum[l][m]);
         M.wsum[l][m] = malloc(sizeof(int32_t) * Ns[m]);
@@ -159,7 +169,7 @@ API int mlk_load_mem(const void *buf, size_t size) {
     if (!w) return -4;
     uint8_t *a = (uint8_t *)(((uintptr_t)w + 63) & ~(uintptr_t)63); /* file offsets aligned to 64, here too */
     memcpy(a, b, size);
-    for (int l = 0; l < MAXL; l++) for (int m = 0; m < 4; m++) { free(M.w16[l][m]); M.w16[l][m] = NULL; free(M.wi[l][m]); M.wi[l][m] = NULL; }
+    for (int l = 0; l < MAXL; l++) for (int m = 0; m < 4; m++) { free(M.w16[l][m]); M.w16[l][m] = NULL; free(M.wi[l][m]); M.wi[l][m] = NULL; free(M.wi16[l][m]); M.wi16[l][m] = NULL; }
     free(wbuf);
     wbuf = w;
     int i = 0;
@@ -186,7 +196,7 @@ static void ensure(int n) {
     if (n <= cap_n && M.d <= cap_d) return;
     if (n < cap_n) n = cap_n;
     int d = M.d;
-    free(bx); free(bh); free(bh2); free(ba); free(bq); free(blo); free(bq16); free(bkt);
+    free(bx); free(bh); free(bh2); free(ba); free(bq); free(blo); free(bq16); free(bkt); free(bkl); free(bkn);
     bx = malloc(sizeof(float) * n * d);
     bh = malloc(sizeof(float) * n * 4 * d);
     bh2 = malloc(sizeof(float) * n * 4 * d);
@@ -195,6 +205,8 @@ static void ensure(int n) {
     blo = malloc((size_t)n * 4 * d);
     bq16 = malloc(sizeof(int16_t) * (size_t)n * 4 * d);
     bkt = malloc(sizeof(float) * (size_t)d * ((n + 7) & ~7));
+    bkl = malloc(sizeof(uint16_t) * (size_t)n * 2 * d); /* at most n groups, K / 2 = 2d blocks (m2, AVX2) */
+    bkn = malloc(sizeof(int) * (size_t)n);
     cap_n = n; cap_d = d;
 }
 
@@ -237,6 +249,37 @@ static inline __attribute__((always_inline)) void quant16(const float *x, int n,
         bsa[i] = sa;
     }
 }
+
+/* quant16 in AVX2 (CPU with AVX2, K a multiple of 16): the same numbers as quant16. amax with vmaxps on |x| (max is
+ * exact, so the order does not matter; vmaxps(v, m) keeps m for a NaN, as the scalar a > amax does), the scale in
+ * scalar code as in quant16, rounding with vcvtps2dq (round to nearest even, like lrintf in the default rounding mode),
+ * |q| <= qmax, so the int16 pack does not saturate */
+#ifdef NN_X86
+__attribute__((target("avx2"), noinline)) static void quant16_avx2(const float *x, int n, int K) {
+    float qmax = K <= 1024 ? 16383.0f : (float)(2147483647LL / (127LL * K));
+    const __m256 absm = _mm256_castsi256_ps(_mm256_set1_epi32(0x7fffffff));
+    for (int i = 0; i < n; i++) {
+        const float *r = x + (size_t)i * K;
+        __m256 m = _mm256_setzero_ps();
+        for (int k = 0; k < K; k += 8) m = _mm256_max_ps(_mm256_and_ps(_mm256_loadu_ps(r + k), absm), m);
+        __m128 h = _mm_max_ps(_mm256_castps256_ps128(m), _mm256_extractf128_ps(m, 1));
+        h = _mm_max_ps(h, _mm_movehl_ps(h, h));
+        h = _mm_max_ss(h, _mm_shuffle_ps(h, h, 1));
+        float amax = _mm_cvtss_f32(h);
+        float sa = amax > 0 ? amax / qmax : 1.0f, inv = 1.0f / sa;
+        __m256 iv = _mm256_set1_ps(inv);
+        int16_t *q = bq16 + (size_t)i * K;
+        for (int k = 0; k < K; k += 16) {
+            __m256i a = _mm256_cvtps_epi32(_mm256_mul_ps(_mm256_loadu_ps(r + k), iv));
+            __m256i b = _mm256_cvtps_epi32(_mm256_mul_ps(_mm256_loadu_ps(r + k + 8), iv));
+            _mm256_storeu_si256((__m256i *)(q + k), _mm256_permute4x64_epi64(_mm256_packs_epi32(a, b), 0xD8));
+        }
+        bsa[i] = sa;
+    }
+}
+#else
+#define quant16_avx2(...) abort()
+#endif
 
 static inline __attribute__((always_inline)) void put(float *out, int N, int i, int j, int64_t acc, float sj, int add) {
     float v = (float)acc * bsa[i] * sj;
@@ -411,7 +454,7 @@ static const int8_t *wil(int l, int m, int N, int K) {
  * multiples of 8 and 32 */
 #ifdef NN_X86
 __attribute__((target("avx2,avxvnni"))) static void mm_vnni16x(int n, int K, const int8_t *WI, const float *s,
-                                                                   const int32_t *ws, int N, float *out, int add) {
+                                                                   const int32_t *ws, int N, float *out, int add, int jb0, int jb1) {
     uint8_t *bh8 = (uint8_t *)bq;
     for (size_t k = 0; k < (size_t)n * K; k++) {
         int u = bq16[k] + 16384;
@@ -419,7 +462,7 @@ __attribute__((target("avx2,avxvnni"))) static void mm_vnni16x(int n, int K, con
         blo[k] = (uint8_t)(u & 255);
     }
     int K4 = K / 4;
-    for (int jb = 0; jb < N / 8; jb++) {
+    for (int jb = jb0; jb < jb1; jb++) {
         const int8_t *w = WI + (size_t)jb * K4 * 32;
         __m256i corr = _mm256_slli_epi32(_mm256_loadu_si256((const __m256i *)(ws + jb * 8)), 14);
         __m256 sj = _mm256_loadu_ps(s + jb * 8);
@@ -466,6 +509,174 @@ __attribute__((target("avx2,avxvnni"))) static void mm_vnni16x(int n, int K, con
 #define mm_vnni16x(...) abort()
 #endif
 
+/* Token groups of the product kernels below: 4 tokens while 4 are left, then single tokens (as in mm_vnni16x).
+ * For the m2 input (after ReLU, so every activation >= 0) a list of the k blocks of each group with at least one
+ * non-zero activation (bkl, count in bkn); a block that is zero in every token of the group adds 0 to the integer sum,
+ * so skipping it does not change the result. About 88% of m2 input activations are zero (runs/b6_nnspeed). */
+static int nz_lists(int n, int K, int bw) {
+    int nb = K / bw, ng = 0;
+    for (int i = 0; i < n; ng++) {
+        int nt = i + 4 <= n ? 4 : 1, c = 0;
+        uint16_t *L = bkl + (size_t)ng * nb;
+        for (int b = 0; b < nb; b++) {
+            int nz = 0;
+            for (int t = 0; t < nt && !nz; t++) {
+                const int16_t *q = bq16 + (size_t)(i + t) * K + (size_t)b * bw;
+                for (int k = 0; k < bw; k++) nz |= q[k];
+            }
+            if (nz) L[c++] = (uint16_t)b;
+        }
+        bkn[ng] = c;
+        i += nt;
+    }
+    return ng;
+}
+
+/* mm_vnni16x for the m2 input (activations 0..16383 after ReLU): a = 256 * hi + lo without the +16384 offset, so no
+ * row sum correction, and k blocks of 4 that are zero in the whole token group are skipped (nz_lists). The integer
+ * sum is the same as in mm_vnni16x, conversion and scales as there. N and K multiples of 8 and 32 */
+#ifdef NN_X86
+__attribute__((target("avx2,avxvnni"))) static void mm_vnni16r(int n, int K, const int8_t *WI, const float *s, int N,
+                                                                   float *out, int add) {
+    uint8_t *bh8 = (uint8_t *)bq;
+    for (size_t k = 0; k < (size_t)n * K; k++) {
+        int u = bq16[k];
+        bh8[k] = (uint8_t)(u >> 8);
+        blo[k] = (uint8_t)(u & 255);
+    }
+    int K4 = K / 4, ng = nz_lists(n, K, 4);
+    for (int jb = 0; jb < N / 8; jb++) {
+        const int8_t *w = WI + (size_t)jb * K4 * 32;
+        __m256 sj = _mm256_loadu_ps(s + jb * 8);
+        int i = 0;
+        for (int g = 0; g < ng; g++) {
+            const uint16_t *L = bkl + (size_t)g * K4;
+            int c = bkn[g];
+            if (i + 4 <= n) {
+                __m256i h0 = _mm256_setzero_si256(), h1 = h0, h2 = h0, h3 = h0, l0 = h0, l1 = h0, l2 = h0, l3 = h0;
+                const int32_t *p0 = (const int32_t *)(bh8 + (size_t)i * K), *p1 = p0 + K4, *p2 = p1 + K4, *p3 = p2 + K4;
+                const int32_t *r0 = (const int32_t *)(blo + (size_t)i * K), *r1 = r0 + K4, *r2 = r1 + K4, *r3 = r2 + K4;
+                for (int e = 0; e < c; e++) {
+                    int kb = L[e];
+                    __m256i wv = _mm256_loadu_si256((const __m256i *)(w + (size_t)kb * 32));
+                    h0 = _mm256_dpbusd_avx_epi32(h0, _mm256_set1_epi32(p0[kb]), wv);
+                    l0 = _mm256_dpbusd_avx_epi32(l0, _mm256_set1_epi32(r0[kb]), wv);
+                    h1 = _mm256_dpbusd_avx_epi32(h1, _mm256_set1_epi32(p1[kb]), wv);
+                    l1 = _mm256_dpbusd_avx_epi32(l1, _mm256_set1_epi32(r1[kb]), wv);
+                    h2 = _mm256_dpbusd_avx_epi32(h2, _mm256_set1_epi32(p2[kb]), wv);
+                    l2 = _mm256_dpbusd_avx_epi32(l2, _mm256_set1_epi32(r2[kb]), wv);
+                    h3 = _mm256_dpbusd_avx_epi32(h3, _mm256_set1_epi32(p3[kb]), wv);
+                    l3 = _mm256_dpbusd_avx_epi32(l3, _mm256_set1_epi32(r3[kb]), wv);
+                }
+                __m256i hh[4] = {h0, h1, h2, h3}, ll[4] = {l0, l1, l2, l3};
+                for (int t = 0; t < 4; t++) {
+                    __m256i a = _mm256_add_epi32(_mm256_slli_epi32(hh[t], 8), ll[t]);
+                    __m256 u = _mm256_mul_ps(_mm256_cvtepi32_ps(a), _mm256_set1_ps(bsa[i + t]));
+                    float *o = out + (size_t)(i + t) * N + jb * 8;
+                    { __m256 v = _mm256_mul_ps(u, sj); _mm256_storeu_ps(o, add ? _mm256_add_ps(_mm256_loadu_ps(o), v) : v); }
+                }
+                i += 4;
+            } else {
+                __m256i h0 = _mm256_setzero_si256(), l0 = h0;
+                const int32_t *p0 = (const int32_t *)(bh8 + (size_t)i * K), *r0 = (const int32_t *)(blo + (size_t)i * K);
+                for (int e = 0; e < c; e++) {
+                    int kb = L[e];
+                    __m256i wv = _mm256_loadu_si256((const __m256i *)(w + (size_t)kb * 32));
+                    h0 = _mm256_dpbusd_avx_epi32(h0, _mm256_set1_epi32(p0[kb]), wv);
+                    l0 = _mm256_dpbusd_avx_epi32(l0, _mm256_set1_epi32(r0[kb]), wv);
+                }
+                __m256i a = _mm256_add_epi32(_mm256_slli_epi32(h0, 8), l0);
+                __m256 u = _mm256_mul_ps(_mm256_cvtepi32_ps(a), _mm256_set1_ps(bsa[i]));
+                float *o = out + (size_t)i * N + jb * 8;
+                { __m256 v = _mm256_mul_ps(u, sj); _mm256_storeu_ps(o, add ? _mm256_add_ps(_mm256_loadu_ps(o), v) : v); }
+                i++;
+            }
+        }
+    }
+}
+#else
+#define mm_vnni16r(...) abort()
+#endif
+
+/* AVX2 with 8 outputs j in 8 lanes (as mm_vnni16x): weights int16 WI16 [N/8][K/2][8][2], a pair of activations
+ * (two int16 as one int32) broadcast, vpmaddwd gives a_k * w_kj + a_k+1 * w_k+1,j per lane, int32 accumulation; no
+ * horizontal sums. The same exact integer sums as mm_avx2 (the order does not matter), conversion and scales as
+ * mm_vnni16x (the same logits as the VNNI path, as before). relu = 1 (m2 input): pairs of k that are zero in the whole
+ * token group are skipped (nz_lists). N and K multiples of 8 and 16 */
+#ifdef NN_X86
+/* noinline: inlined into forward_v3 (avx2,fma) gcc would fuse the output multiply and add into FMA and change the
+ * rounding (-ffp-contract=fast); kept a separate function the rounding is as in mm_vnni16x */
+__attribute__((target("avx2"), noinline)) static void mm_avx2x(int n, int K, const int16_t *WI, const float *s, int N, float *out,
+                                                     int add, int relu, int jb0, int jb1) {
+    int K2 = K / 2;
+    if (relu) nz_lists(n, K, 2);
+    for (int jb = jb0; jb < jb1; jb++) {
+        const int16_t *w = WI + (size_t)jb * K2 * 16;
+        __m256 sj = _mm256_loadu_ps(s + jb * 8);
+        int i = 0;
+        for (int g = 0; i < n; g++) {
+            const uint16_t *L = relu ? bkl + (size_t)g * K2 : NULL;
+            int c = relu ? bkn[g] : K2;
+            if (i + 4 <= n) {
+                __m256i a0 = _mm256_setzero_si256(), a1 = a0, a2 = a0, a3 = a0;
+                const int32_t *p0 = (const int32_t *)(bq16 + (size_t)i * K), *p1 = p0 + K2, *p2 = p1 + K2, *p3 = p2 + K2;
+#define AVX2X_STEP4(kp)                                                                                   \
+    do {                                                                                                  \
+        __m256i wv = _mm256_loadu_si256((const __m256i *)(w + (size_t)(kp) * 16));                        \
+        a0 = _mm256_add_epi32(a0, _mm256_madd_epi16(_mm256_set1_epi32(p0[kp]), wv));                     \
+        a1 = _mm256_add_epi32(a1, _mm256_madd_epi16(_mm256_set1_epi32(p1[kp]), wv));                     \
+        a2 = _mm256_add_epi32(a2, _mm256_madd_epi16(_mm256_set1_epi32(p2[kp]), wv));                     \
+        a3 = _mm256_add_epi32(a3, _mm256_madd_epi16(_mm256_set1_epi32(p3[kp]), wv));                     \
+    } while (0)
+                if (L) for (int e = 0; e < c; e++) AVX2X_STEP4(L[e]);
+                else for (int kp = 0; kp < K2; kp++) AVX2X_STEP4(kp);
+#undef AVX2X_STEP4
+                __m256i aa[4] = {a0, a1, a2, a3};
+                for (int t = 0; t < 4; t++) {
+                    __m256 u = _mm256_mul_ps(_mm256_cvtepi32_ps(aa[t]), _mm256_set1_ps(bsa[i + t]));
+                    float *o = out + (size_t)(i + t) * N + jb * 8;
+                    { __m256 v = _mm256_mul_ps(u, sj); _mm256_storeu_ps(o, add ? _mm256_add_ps(_mm256_loadu_ps(o), v) : v); }
+                }
+                i += 4;
+            } else {
+                __m256i a0 = _mm256_setzero_si256();
+                const int32_t *p0 = (const int32_t *)(bq16 + (size_t)i * K);
+                if (L)
+                    for (int e = 0; e < c; e++) {
+                        int kp = L[e];
+                        a0 = _mm256_add_epi32(a0, _mm256_madd_epi16(_mm256_set1_epi32(p0[kp]),
+                                                                    _mm256_loadu_si256((const __m256i *)(w + (size_t)kp * 16))));
+                    }
+                else
+                    for (int kp = 0; kp < K2; kp++)
+                        a0 = _mm256_add_epi32(a0, _mm256_madd_epi16(_mm256_set1_epi32(p0[kp]),
+                                                                    _mm256_loadu_si256((const __m256i *)(w + (size_t)kp * 16))));
+                __m256 u = _mm256_mul_ps(_mm256_cvtepi32_ps(a0), _mm256_set1_ps(bsa[i]));
+                float *o = out + (size_t)i * N + jb * 8;
+                { __m256 v = _mm256_mul_ps(u, sj); _mm256_storeu_ps(o, add ? _mm256_add_ps(_mm256_loadu_ps(o), v) : v); }
+                i++;
+            }
+        }
+    }
+}
+#else
+#define mm_avx2x(...) abort()
+#endif
+
+static const int16_t *wil16(int l, int m, int N, int K) {
+    if (!M.wi16[l][m]) {
+        int16_t *w = malloc(sizeof(int16_t) * (size_t)N * K);
+        const int8_t *s = M.wq[l][m];
+        for (int jb = 0; jb < N / 8; jb++)
+            for (int kp = 0; kp < K / 2; kp++)
+                for (int c = 0; c < 8; c++)
+                    for (int e = 0; e < 2; e++)
+                        w[(((size_t)jb * (K / 2) + kp) * 8 + c) * 2 + e] = s[(size_t)(jb * 8 + c) * K + 2 * kp + e];
+        M.wi16[l][m] = w;
+    }
+    return M.wi16[l][m];
+}
+
 static void mm_scalar16(int n, int K, const int8_t *WT, const float *s, int N, float *out, int add) {
     for (int j = 0; j < N; j++) {
         const int8_t *w = WT + (size_t)j * K;
@@ -490,12 +701,30 @@ static void mm_scalar(int n, int K, const int8_t *WT, const float *s, int N, flo
     }
 }
 
-/* out[n][N] (= or +=) x[n][K] @ W, W int8 transposed [N][K] with scale s[N] */
-static inline __attribute__((always_inline)) void mm(const float *x, int n, int K, int l, int m, int N, float *out, int add) {
+/* out[n][N] (= or +=) x[n][K] @ W, W int8 transposed [N][K] with scale s[N]; qlast = 1 (qkv of the last layer, only
+ * token 0 reads its q): on the VNNI and AVX2 paths the q outputs (the first N / 3) only for token 0, the others are
+ * never read (k and v for all tokens) */
+static inline __attribute__((always_inline)) void mm(const float *x, int n, int K, int l, int m, int N, float *out, int add,
+                                                      int qlast) {
     int p = mlk_path();
     if (abits == 15) {
-        quant16(x, n, K);
-        if (p == 2 && K % 32 == 0 && N % 8 == 0) mm_vnni16x(n, K, wil(l, m, N, K), M.ws[l][m], M.wsum[l][m], N, out, add);
+        if (p >= 1 && K % 16 == 0) quant16_avx2(x, n, K);
+        else quant16(x, n, K);
+        /* m2: input after ReLU (activations >= 0) */
+        if (p == 2 && m == 3 && K % 32 == 0 && N % 8 == 0) mm_vnni16r(n, K, wil(l, m, N, K), M.ws[l][m], N, out, add);
+        else if (p == 2 && K % 32 == 0 && N % 8 == 0) {
+            const int8_t *wi = wil(l, m, N, K);
+            if (qlast && N % 24 == 0) {
+                mm_vnni16x(n, K, wi, M.ws[l][m], M.wsum[l][m], N, out, add, N / 24, N / 8);
+                mm_vnni16x(1, K, wi, M.ws[l][m], M.wsum[l][m], N, out, add, 0, N / 24);
+            } else mm_vnni16x(n, K, wi, M.ws[l][m], M.wsum[l][m], N, out, add, 0, N / 8);
+        } else if (p == 1 && K % 16 == 0 && N % 8 == 0) {
+            const int16_t *wi = wil16(l, m, N, K);
+            if (qlast && N % 24 == 0) {
+                mm_avx2x(n, K, wi, M.ws[l][m], N, out, add, 0, N / 24, N / 8);
+                mm_avx2x(1, K, wi, M.ws[l][m], N, out, add, 0, 0, N / 24);
+            } else mm_avx2x(n, K, wi, M.ws[l][m], N, out, add, m == 3, 0, N / 8);
+        }
         else if (p == 2 && K % 32 == 0) mm_vnni16(n, K, M.wq[l][m], M.ws[l][m], M.wsum[l][m], N, out, add);
         else if (p >= 1 && K % 16 == 0) mm_avx2(n, K, w16(l, m, N, K), M.ws[l][m], N, out, add);
         else mm_scalar16(n, K, M.wq[l][m], M.ws[l][m], N, out, add);
@@ -544,7 +773,7 @@ static inline __attribute__((always_inline)) int forward_impl(const float *feat,
     float scale = 1.0f / sqrtf((float)dh);
     for (int l = 0; l < M.L; l++) {
         ln(x, bh, n, d, M.g1[l], M.b1[l]);
-        mm(bh, n, d, l, 0, 3 * d, bh2, 0); /* bh2 [n][3d] */
+        mm(bh, n, d, l, 0, 3 * d, bh2, 0, l == M.L - 1); /* bh2 [n][3d] */
         int nq = (l == M.L - 1) ? 1 : n;   /* last layer: token 0 only */
         float *att = bh;                   /* [nq][d] head output */
         int ld = (n + 7) & ~7, n8 = v3 && dh % 8 == 0 ? n & ~7 : 0;
@@ -576,11 +805,11 @@ static inline __attribute__((always_inline)) int forward_impl(const float *feat,
                 }
             }
         }
-        mm(att, nq, d, l, 1, d, x, 1);
+        mm(att, nq, d, l, 1, d, x, 1, 0);
         ln(x, bh, nq, d, M.g2[l], M.b2[l]);
-        mm(bh, nq, d, l, 2, 4 * d, bh2, 0);
+        mm(bh, nq, d, l, 2, 4 * d, bh2, 0, 0);
         for (int k = 0; k < nq * 4 * d; k++) if (bh2[k] < 0) bh2[k] = 0;
-        mm(bh2, nq, 4 * d, l, 3, d, x, 1);
+        mm(bh2, nq, 4 * d, l, 3, d, x, 1, 0);
     }
     float z[1024];
     ln(x, z, 1, d, M.gf, M.bf);
