@@ -1,8 +1,9 @@
 #!/bin/bash
 # Builds brobot_nn.so for macOS from nn_move.c (movement model) and nn_shop.c (S3 shop model) with clang.
 # Usage: native/nn/build_nn_mac.sh OUTPUT_DIR
-# Builds for the host CPU (uname -m): arm64 (Apple Silicon) is tested, x86_64 is allowed but untested. On arm64 only the
-# scalar path is built (the AVX2 / AVX-VNNI code is x86-64 only, see NN_X86 in nn_move.c). Same flags as build_nn.sh:
+# Builds for the host CPU (uname -m): arm64 (Apple Silicon) is tested, x86_64 is allowed but untested. On arm64 the
+# NEON paths are built (sdot on every Apple M chip, see NN_ARM in nn_move.c), on x86_64 AVX2 / AVX-VNNI. Same flags as
+# build_nn.sh:
 # -O3 without -march, -fno-math-errno: lrintf and sqrtf as instructions, -fvisibility=hidden: only the mlk_ / mls_ API
 # is exported. Needs the Xcode command line tools (clang); no network.
 set -eu

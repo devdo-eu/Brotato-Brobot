@@ -72,9 +72,13 @@ in `~/BrotatoBrobot/rl` (or pass `--rl-dir DIR`).
   the game starts anyway; RL CPUs then play like Helper (Brobot's own fallback).
 - At the first start with checked weights the launcher builds the RL kernel `rl/brobot_nn.so` with `clang`
   (`native/nn/build_nn_mac.sh`). It is rebuilt only when the kernel sources change.
-- On Apple Silicon the kernel runs its portable scalar code; the AVX2 and AVX-VNNI code is built only for x86-64.
-  In a 2-wave headless test game an RL move decision took a median 8.4 ms (95th percentile 14.8 ms, max 24 ms)
-  on an M1.
+- On Apple Silicon the kernel uses NEON products (with the sdot instructions, which every Apple M chip has; the log
+  line `NNMove: ... path=neon-dotprod`). The logits are bit for bit those of the portable scalar path of the same
+  build, so the moves do not change. Up to v1.2.22 the kernel ran only the scalar code there: in a 2-wave headless
+  test game an RL move decision took a median 8.4 ms (95th percentile 14.8 ms, max 24 ms) on an M1.
+- `native/nn/time_nn_mac.sh [RL_DIR]` builds the kernel in a temporary folder and times the scalar path against the
+  NEON paths on synthetic states, with a bit-for-bit check of the logits (exit code 0 when they match). Its output
+  has no host name, user or path.
 - The weights folder must not be the work folder or inside it: the launcher replaces the copies in `rl/` of the work
   folder on every start. With `--work-dir ~/BrotatoBrobot` pass another `--rl-dir`, or keep the default work folder.
   The check goes by file identity (device and inode of the existing folders), so a link or, on a case-insensitive

@@ -23,12 +23,32 @@
  * abits 15 VNNI 3.57 / 11.5 ms, AVX2 3.71 / 11.4 ms (KL vs fp32 0.00032, argmax 99.4%); abits 8 VNNI 2.44 / 10.0 ms
  * (KL 0.0047, argmax 98.4%). ml/mlk.c median 12 ms.
  * Weights are passed by the caller (ctypes) as pointers and must stay alive; matrices transposed [N][K]. Single thread.
+ * arm64 (24.12.2026): NEON products (vmlal_lane_s16, with FEAT_DotProd sdot) and quantization, the integer sums of
+ * mm_scalar16, so the logits are bit for bit those of the scalar path of the same build.
  * Build: build_nn.sh (Linux .so and Windows .dll with mingw), build_nn_mac.sh (macOS). */
-/* x86-64 only: the AVX2 / AVX-VNNI paths. Other CPUs (arm64, Apple Silicon) build only the scalar path. */
+/* x86-64: the AVX2 / AVX-VNNI paths; arm64 (Apple Silicon, Linux aarch64): the NEON paths (NN_ARM); other CPUs build
+ * only the scalar path. */
 #if defined(__x86_64__) || defined(_M_X64)
 #include <cpuid.h>
 #include <immintrin.h>
 #define NN_X86 1
+#elif defined(__aarch64__)
+#include <arm_neon.h>
+#define NN_ARM 1
+/* sdot for mm_neon_dp only: the compiler target already has it (Apple clang for arm64 macOS targets apple-m1 by
+ * default), otherwise a function target attribute; the path is selected at run time (detect) */
+#if defined(__ARM_FEATURE_DOTPROD)
+#define NN_DOTPROD
+#elif defined(__clang__)
+#define NN_DOTPROD __attribute__((target("dotprod")))
+#else
+#define NN_DOTPROD __attribute__((target("arch=armv8.2-a+dotprod")))
+#endif
+#if defined(__APPLE__)
+#include <sys/sysctl.h>
+#elif defined(__linux__)
+#include <sys/auxv.h>
+#endif
 #endif
 #include <float.h>
 #include <math.h>
@@ -68,7 +88,7 @@ static int *bkn;
 static int abits = 15; /* activation bits: 15 (int16, default) or 8 (int8, the first version) */
 static float bsa[MAXN];
 static int cap_n = 0, cap_d = 0; /* activation buffers for cap_n tokens at width cap_d */
-static int path = -1; /* 2 VNNI, 1 AVX2, 0 scalar; -1 not selected yet */
+static int path = -1; /* see mlk_path; -1 not selected yet */
 
 /* x86-64 features from cpuid (gcc, clang and mingw; clang rejects __builtin_cpu_supports("avxvnni")): AVX2 with
  * FMA (forward_v3 has the avx2,fma target) and the YMM state enabled by the OS (OSXSAVE, XCR0 bits 1 and 2), AVX-VNNI
@@ -90,12 +110,27 @@ static int detect(void) {
     if (a < 1) return 1; /* a: highest subleaf of leaf 7, AVX-VNNI is in subleaf 1 */
     __cpuid_count(7, 1, a, b, c, d);
     return (a >> 4) & 1 ? 2 : 1; /* AVX-VNNI: CPUID.(7,1):EAX bit 4 */
+#elif defined(NN_ARM)
+    /* NEON is part of arm64; 2 with the sdot instructions (FEAT_DotProd: every Apple M chip, most cores since
+     * Cortex-A55/A76), otherwise 1 (vmlal) */
+    int dp = 0;
+#if defined(__APPLE__)
+    int v = 0;
+    size_t sz = sizeof v;
+    if (sysctlbyname("hw.optional.arm.FEAT_DotProd", &v, &sz, NULL, 0) == 0) dp = v != 0;
+#elif defined(__linux__)
+#ifndef HWCAP_ASIMDDP
+#define HWCAP_ASIMDDP (1 << 20)
+#endif
+    dp = (getauxval(AT_HWCAP) & HWCAP_ASIMDDP) != 0;
+#endif
+    return dp ? 2 : 1;
 #else
     return 0;
 #endif
 }
 
-/* product path: 2 VNNI, 1 AVX2, 0 scalar */
+/* product path: 2 VNNI, 1 AVX2, 0 scalar on x86-64; 2 NEON sdot, 1 NEON, 0 scalar on arm64 */
 API int mlk_path(void) {
     if (path < 0) path = detect();
     return path;
@@ -744,13 +779,199 @@ static void mm_scalar(int n, int K, const int8_t *WT, const float *s, int N, flo
     }
 }
 
+/* arm64 (Apple Silicon, Linux aarch64): NEON products with the same exact integer sums as mm_scalar16 and the same
+ * conversion and scales as put (the float code outside products is the base copy on every arm64 path), so the logits
+ * are bit for bit those of the scalar path of the same build. Path 1: vmlal_lane_s16 (int16 activations x int8 weights
+ * widened to int16, int32 accumulation), path 2 (FEAT_DotProd, detected at run time): sdot with a = 128 * hi + lo,
+ * hi = a >> 7 in -128..127 and lo = a & 127 in 0..127, both int8, so no offset and no row sum correction. Weights in
+ * the wil layout [N/8][K/4][8][4]; 8 outputs j in two int32x4 lanes, token groups as nz_lists, k blocks of 4 that are
+ * zero in the whole group skipped on the m2 input (relu = 1). jb0..jb1: output blocks of 8 as in mm_vnni16x */
+#ifdef NN_ARM
+static void quant16_neon(const float *x, int n, int K) { /* quant16 with NEON, K a multiple of 8: the same numbers */
+    float qmax = K <= 1024 ? 16383.0f : (float)(2147483647LL / (127LL * K));
+    for (int i = 0; i < n; i++) {
+        const float *r = x + (size_t)i * K;
+        float32x4_t m0 = vdupq_n_f32(0.0f), m1 = m0;
+        uint32x4_t ok = vdupq_n_u32(~0u);
+        /* max is exact in any order; ok drops to 0 in a lane that saw a NaN (x == x is false) */
+        for (int k = 0; k < K; k += 8) {
+            float32x4_t v0 = vld1q_f32(r + k), v1 = vld1q_f32(r + k + 4);
+            ok = vandq_u32(ok, vandq_u32(vceqq_f32(v0, v0), vceqq_f32(v1, v1)));
+            m0 = vmaxnmq_f32(m0, vabsq_f32(v0));
+            m1 = vmaxnmq_f32(m1, vabsq_f32(v1));
+        }
+        float amax = vmaxnmvq_f32(vmaxnmq_f32(m0, m1));
+        float sa = amax > 0 ? amax / qmax : 1.0f, inv = 1.0f / sa;
+        /* a NaN, an infinity or sa < FLT_MIN: fcvtns and vqmovn saturate where (int16_t)lrintf truncates, so the
+         * row goes to the scalar code (as quant16_avx2) */
+        if (vminvq_u32(ok) == 0 || !(amax <= FLT_MAX) || sa < FLT_MIN) {
+            quant16_row(r, K, i);
+            continue;
+        }
+        float32x4_t iv = vdupq_n_f32(inv);
+        int16_t *q = bq16 + (size_t)i * K;
+        /* fcvtns: round to nearest even, as lrintf in the default rounding mode; |q| <= qmax here, no saturation */
+        for (int k = 0; k < K; k += 8) {
+            int32x4_t a = vcvtnq_s32_f32(vmulq_f32(vld1q_f32(r + k), iv));
+            int32x4_t b = vcvtnq_s32_f32(vmulq_f32(vld1q_f32(r + k + 4), iv));
+            vst1q_s16(q + k, vcombine_s16(vqmovn_s32(a), vqmovn_s32(b)));
+        }
+        bsa[i] = sa;
+    }
+}
+
+static inline void neon_out(float *out, int N, int i, int jb, int32x4_t a0, int32x4_t a1, float32x4_t s0,
+                            float32x4_t s1, int add) {
+    float32x4_t b = vdupq_n_f32(bsa[i]);
+    float *o = out + (size_t)i * N + jb * 8;
+    float32x4_t v0 = vmulq_f32(vmulq_f32(vcvtq_f32_s32(a0), b), s0);
+    float32x4_t v1 = vmulq_f32(vmulq_f32(vcvtq_f32_s32(a1), b), s1);
+    if (add) {
+        v0 = vaddq_f32(vld1q_f32(o), v0);
+        v1 = vaddq_f32(vld1q_f32(o + 4), v1);
+    }
+    vst1q_f32(o, v0);
+    vst1q_f32(o + 4, v1);
+}
+
+/* path 1: one k block (4 k) of one token x: lane u of x times the 8 weights of k = 4 kb + u (vld4 de-interleaves wil) */
+#define NEON_MLAL(A0, A1, X, W)                                                                     \
+    do {                                                                                            \
+        int16x8_t w0_ = vmovl_s8((W).val[0]), w1_ = vmovl_s8((W).val[1]);                           \
+        int16x8_t w2_ = vmovl_s8((W).val[2]), w3_ = vmovl_s8((W).val[3]);                           \
+        int16x4_t x_ = (X);                                                                         \
+        A0 = vmlal_lane_s16(A0, vget_low_s16(w0_), x_, 0); A1 = vmlal_lane_s16(A1, vget_high_s16(w0_), x_, 0); \
+        A0 = vmlal_lane_s16(A0, vget_low_s16(w1_), x_, 1); A1 = vmlal_lane_s16(A1, vget_high_s16(w1_), x_, 1); \
+        A0 = vmlal_lane_s16(A0, vget_low_s16(w2_), x_, 2); A1 = vmlal_lane_s16(A1, vget_high_s16(w2_), x_, 2); \
+        A0 = vmlal_lane_s16(A0, vget_low_s16(w3_), x_, 3); A1 = vmlal_lane_s16(A1, vget_high_s16(w3_), x_, 3); \
+    } while (0)
+
+static void mm_neon(int n, int K, const int8_t *WI, const float *s, int N, float *out, int add, int relu, int jb0,
+                    int jb1) {
+    int K4 = K / 4;
+    if (relu) nz_lists(n, K, 4);
+    for (int jb = jb0; jb < jb1; jb++) {
+        const int8_t *w = WI + (size_t)jb * K4 * 32;
+        float32x4_t s0 = vld1q_f32(s + jb * 8), s1 = vld1q_f32(s + jb * 8 + 4);
+        int i = 0;
+        for (int g = 0; i < n; g++) {
+            const uint16_t *L = relu ? bkl + (size_t)g * K4 : NULL;
+            int c = relu ? bkn[g] : K4;
+            if (i + 4 <= n) {
+                int32x4_t a00 = vdupq_n_s32(0), a01 = a00, a10 = a00, a11 = a00, a20 = a00, a21 = a00, a30 = a00, a31 = a00;
+                const int16_t *q0 = bq16 + (size_t)i * K, *q1 = q0 + K, *q2 = q1 + K, *q3 = q2 + K;
+                for (int e = 0; e < c; e++) {
+                    int kb = L ? L[e] : e;
+                    int8x8x4_t wv = vld4_s8(w + (size_t)kb * 32);
+                    NEON_MLAL(a00, a01, vld1_s16(q0 + 4 * kb), wv);
+                    NEON_MLAL(a10, a11, vld1_s16(q1 + 4 * kb), wv);
+                    NEON_MLAL(a20, a21, vld1_s16(q2 + 4 * kb), wv);
+                    NEON_MLAL(a30, a31, vld1_s16(q3 + 4 * kb), wv);
+                }
+                neon_out(out, N, i, jb, a00, a01, s0, s1, add);
+                neon_out(out, N, i + 1, jb, a10, a11, s0, s1, add);
+                neon_out(out, N, i + 2, jb, a20, a21, s0, s1, add);
+                neon_out(out, N, i + 3, jb, a30, a31, s0, s1, add);
+                i += 4;
+            } else {
+                int32x4_t a00 = vdupq_n_s32(0), a01 = a00;
+                const int16_t *q0 = bq16 + (size_t)i * K;
+                for (int e = 0; e < c; e++) {
+                    int kb = L ? L[e] : e;
+                    int8x8x4_t wv = vld4_s8(w + (size_t)kb * 32);
+                    NEON_MLAL(a00, a01, vld1_s16(q0 + 4 * kb), wv);
+                }
+                neon_out(out, N, i, jb, a00, a01, s0, s1, add);
+                i++;
+            }
+        }
+    }
+}
+#undef NEON_MLAL
+
+/* 4 bytes of activations (one k block) broadcast to the 4 lanes of an int8x16 */
+static inline int8x16_t neon_bc4(const int8_t *p) {
+    int32_t v;
+    memcpy(&v, p, 4);
+    return vreinterpretq_s8_s32(vdupq_n_s32(v));
+}
+
+NN_DOTPROD static void mm_neon_dp(int n, int K, const int8_t *WI, const float *s, int N, float *out, int add, int relu,
+                                  int jb0, int jb1) {
+    int8_t *hi = bq, *lo = (int8_t *)blo;
+    for (size_t k = 0; k < (size_t)n * K; k++) {
+        int a = bq16[k];
+        hi[k] = (int8_t)(a >> 7); /* arithmetic shift: floor(a / 128) */
+        lo[k] = (int8_t)(a & 127);
+    }
+    int K4 = K / 4;
+    if (relu) nz_lists(n, K, 4);
+    for (int jb = jb0; jb < jb1; jb++) {
+        const int8_t *w = WI + (size_t)jb * K4 * 32;
+        float32x4_t s0 = vld1q_f32(s + jb * 8), s1 = vld1q_f32(s + jb * 8 + 4);
+        int i = 0;
+        for (int g = 0; i < n; g++) {
+            const uint16_t *L = relu ? bkl + (size_t)g * K4 : NULL;
+            int c = relu ? bkn[g] : K4;
+            int nt = i + 4 <= n ? 4 : 1;
+            int32x4_t h[4][2], l[4][2];
+            for (int t = 0; t < 4; t++) h[t][0] = h[t][1] = l[t][0] = l[t][1] = vdupq_n_s32(0);
+            if (nt == 4) {
+                const int8_t *p0 = hi + (size_t)i * K, *r0 = lo + (size_t)i * K;
+                for (int e = 0; e < c; e++) {
+                    int kb = L ? L[e] : e;
+                    int8x16_t w0 = vld1q_s8(w + (size_t)kb * 32), w1 = vld1q_s8(w + (size_t)kb * 32 + 16);
+                    for (int t = 0; t < 4; t++) {
+                        int8x16_t xh = neon_bc4(p0 + (size_t)t * K + 4 * kb), xl = neon_bc4(r0 + (size_t)t * K + 4 * kb);
+                        h[t][0] = vdotq_s32(h[t][0], w0, xh); h[t][1] = vdotq_s32(h[t][1], w1, xh);
+                        l[t][0] = vdotq_s32(l[t][0], w0, xl); l[t][1] = vdotq_s32(l[t][1], w1, xl);
+                    }
+                }
+            } else {
+                const int8_t *p0 = hi + (size_t)i * K, *r0 = lo + (size_t)i * K;
+                for (int e = 0; e < c; e++) {
+                    int kb = L ? L[e] : e;
+                    int8x16_t w0 = vld1q_s8(w + (size_t)kb * 32), w1 = vld1q_s8(w + (size_t)kb * 32 + 16);
+                    int8x16_t xh = neon_bc4(p0 + 4 * kb), xl = neon_bc4(r0 + 4 * kb);
+                    h[0][0] = vdotq_s32(h[0][0], w0, xh); h[0][1] = vdotq_s32(h[0][1], w1, xh);
+                    l[0][0] = vdotq_s32(l[0][0], w0, xl); l[0][1] = vdotq_s32(l[0][1], w1, xl);
+                }
+            }
+            /* 128 * hi + lo: the exact dot product (it fits in int32 as on the other paths) */
+            for (int t = 0; t < nt; t++)
+                neon_out(out, N, i + t, jb, vaddq_s32(vshlq_n_s32(h[t][0], 7), l[t][0]),
+                         vaddq_s32(vshlq_n_s32(h[t][1], 7), l[t][1]), s0, s1, add);
+            i += nt;
+        }
+    }
+}
+#endif
+
 /* out[n][N] (= or +=) x[n][K] @ W, W int8 transposed [N][K] with scale s[N]; qlast = 1 (qkv of the last layer, only
  * token 0 reads its q): on the VNNI and AVX2 paths the q outputs (the first N / 3) only for token 0, the others are
  * never read (k and v for all tokens) */
 static inline __attribute__((always_inline)) void mm(const float *x, int n, int K, int l, int m, int N, float *out, int add,
                                                       int qlast) {
     int p = mlk_path();
-#ifndef NN_X86
+#if defined(NN_ARM)
+    if (abits == 15 && p >= 1 && K % 32 == 0 && N % 8 == 0) {
+        quant16_neon(x, n, K);
+        const int8_t *wi = wil(l, m, N, K);
+        void (*f)(int, int, const int8_t *, const float *, int, float *, int, int, int, int) = p == 2 ? mm_neon_dp : mm_neon;
+        if (qlast && N % 24 == 0) {
+            f(n, K, wi, M.ws[l][m], N, out, add, 0, N / 24, N / 8);
+            f(1, K, wi, M.ws[l][m], N, out, add, 0, 0, N / 24);
+        } else f(n, K, wi, M.ws[l][m], N, out, add, m == 3, 0, N / 8);
+        return;
+    }
+    if (abits == 15) {
+        quant16(x, n, K);
+        mm_scalar16(n, K, M.wq[l][m], M.ws[l][m], N, out, add);
+        return;
+    }
+    quant(x, n, K);
+    mm_scalar(n, K, M.wq[l][m], M.ws[l][m], N, out, add);
+#elif !defined(NN_X86)
     /* no SIMD products outside x86-64: the scalar path */
     (void)p;
     (void)qlast;

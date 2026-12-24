@@ -13,12 +13,14 @@ from an fp32 file without quantization (older .nn files have them quantized and 
 """
 import ctypes as C
 import os
+import platform
 import struct
 import sys
 from array import array
 from itertools import chain
 
-PATHS = {2: "avxvnni", 1: "avx2", 0: "scalar"}
+ARM = platform.machine().lower() in ("arm64", "aarch64")
+PATHS = {2: "neon-dotprod", 1: "neon", 0: "scalar"} if ARM else {2: "avxvnni", 1: "avx2", 0: "scalar"}
 LOAD_ERR = {-1: "bad header", -2: "bad version or dimensions", -3: "bad file size", -4: "out of memory"}
 VERSION = 2
 

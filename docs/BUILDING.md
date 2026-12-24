@@ -49,7 +49,7 @@ Wine); the bridge uses it when a folder has it and no `python\pythonw.exe`.
 | `native/start_brobot.ps1` | Windows launcher for a copy of your game: writes `override.cfg` with the bridge autoload, starts the game and warms up the CPU player (`python\pythonw.exe app\native\brobot_main.py`) |
 | `native/Start Brotato Brobot.bat` | double-click shortcut in the release zip: runs `start_brobot.ps1` with PowerShell, passes its options, pauses after a start error |
 | `native/start_brobot.sh` | Linux and Steam Deck launcher, the counterpart of `start_brobot.ps1` |
-| `native/start_brobot_mac.sh`, `native/brobot_mac.py`, `native/nn/build_nn_mac.sh` | macOS launcher for a git clone, its helper and the RL kernel build with `clang` ([MACOS.md](MACOS.md)) |
+| `native/start_brobot_mac.sh`, `native/brobot_mac.py`, `native/nn/build_nn_mac.sh`, `native/nn/time_nn_mac.sh` | macOS launcher for a git clone, its helper, the RL kernel build with `clang` and its timing (`native/nn/nn_time.py`) ([MACOS.md](MACOS.md)) |
 | `native/start_coop.ps1` | launcher for a release folder with `godot_brotato.exe` |
 | `native/brobot_main.py`, `native/build_brobot_embed.sh`, `native/python_embed.txt` | the CPU process and its Windows build on the official Python embeddable package |
 | `native/python_keep.txt`, `native/slim_embed.py`, `native/check_keep_deps.py`, `native/test_slim_embed.py` | the files and stdlib modules kept from the embeddable package, the script that cuts it down, the import check of the list (run with the full package), the test of the cut-down Python |

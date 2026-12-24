@@ -1,7 +1,7 @@
 """Test of build_nn_mac.sh (macOS build of the brobot_nn kernel).
 
 Run: python3 native/nn/test_build_nn_mac.py. Builds into a temporary directory; skipped when not on macOS or without
-clang. On arm64 (Apple Silicon) the library has only the scalar path.
+clang. On arm64 (Apple Silicon) the library picks a NEON path (2 with sdot, on every Apple M chip).
 """
 import ctypes
 import os
@@ -26,7 +26,7 @@ class BuildNnMac(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, True)
 
     @unittest.skipUnless(HAVE_CLANG, "clang not installed")
-    def test_builds_scalar_library_for_host(self):
+    def test_builds_library_for_host(self):
         out = os.path.join(self.tmp, "out")
         r = subprocess.run(["bash", SCRIPT, out], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -39,11 +39,8 @@ class BuildNnMac(unittest.TestCase):
         lib.mlk_force.argtypes = [ctypes.c_int]
         lib.mlk_force.restype = ctypes.c_int
         path = lib.mlk_path()
-        if platform.machine() == "arm64":
-            self.assertEqual(path, 0)
-            self.assertEqual(lib.mlk_force(2), 0)
-        else:
-            self.assertTrue(0 <= path <= 2)
+        self.assertTrue(1 <= path <= 2 if platform.machine() == "arm64" else 0 <= path <= 2)
+        self.assertEqual(lib.mlk_force(0), 0)
 
     def test_clang_missing(self):
         r = subprocess.run(["/bin/bash", SCRIPT, os.path.join(self.tmp, "out")], capture_output=True, text=True,
