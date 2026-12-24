@@ -2,6 +2,7 @@
 also the Python of the Windows package under Wine with brobot_nn.dll):
 
   python3 test_nn_file.py --lib brobot_nn.so --nn move.nn [--mlk3 move.mlk3 --mlk3-nn move_expanded.nn]
+                          [--mlk3v3 mixed.mlk3 --mlk3v3-nn mixed.nn]
 
 --nn: a version 2 file. Checks: a version 3 copy with flag bit 0 sets 8-bit activations on load (Mlkc.abits 8) and gives
 the logits and V of the version 2 file with mlk_abits(8) on every path, bit for bit (random inputs); a version 2 file
@@ -9,7 +10,8 @@ loaded after it goes back to 15 bits; a version 3 copy without the flag gives 15
 and a cut file (-3) are rejected and Mlkc names the reason. --mlk3: the kernel expands the packed file to the bytes of
 --mlk3-nn (unpack() in runs/ternary_00/src/warianty.py) and loads it; a copy with version 2 and flag byte 37 = 1 gives
 8-bit activations; an unknown packing code, a bit width other than 8 (int8), 2 or 4 (bits) and 2 (base 3), a 2-bit
-code 3 (-5) and a cut file (-3) are rejected. Exit code 0 when everything holds.
+code 3 (-5) and a cut file (-3) are rejected. --mlk3v3: the version 3 file with a packing per matrix (check_v3).
+Exit code 0 when everything holds.
 """
 import argparse
 import ctypes as C
@@ -53,12 +55,67 @@ def load_file(lib_path, raw, tmp):
     return nn_move.Mlkc(lib_path, tmp)
 
 
+def v3_layer0_start(p3):
+    """Offset of the layer 0 qkv weights in an MLK3 version 3 file, counted back from the end of the file."""
+    d, L = struct.unpack_from("<ii", p3, 8)
+    N, K = (3 * d, d, 4 * d, d), (d, d, d, 4 * d)
+    o = len(p3)
+    for l in range(L - 1, -1, -1):
+        o -= 16 * d  # LayerNorm vectors
+        for m in range(3, -1, -1):
+            wp, wb = p3[40 + 8 * l + 2 * m], p3[41 + 8 * l + 2 * m]
+            n = N[m] * K[m]
+            o -= 4 * N[m] + (n if wp == 0 else (n * wb + 7) // 8 if wp == 1 else (n + 4) // 5)
+    return o
+
+
+def check_v3(a, lib, res, tmp):
+    """MLK3 version 3 (a packing per matrix, 00 24.12): the expansion has the dimensions and the arrays (from byte 64)
+    of --mlk3v3-nn (MLK2 version 2 from k6_pack.py), the flag gives 8 bits and the logits of the version 2 file with
+    mlk_abits(8) on every path; bad tables, a v3 header with wp or wb, a cut table and a 4-bit code 15 are rejected."""
+    p3 = open(a.mlk3v3, "rb").read()
+    want = open(a.mlk3v3_nn, "rb").read()
+    n = lib.mlk_expand(p3, len(p3), None, 0)
+    buf = C.create_string_buffer(max(n, 1))
+    lib.mlk_expand(p3, len(p3), buf, n)
+    same = n == len(want) and buf.raw[8:32] == want[8:32] and buf.raw[64:n] == want[64:]
+    res["v3pk_expand"] = "identical from byte 64" if same else f"differs ({n})"
+    k = load_file(a.lib, p3, tmp)
+    res["v3pk_abits"] = k.abits
+    kn = nn_move.Mlkc(a.lib, a.mlk3v3_nn)
+    rnd = random.Random(11)
+    cases = [inputs(kn, m, rnd) for m in [1, 2, 3, 4, 5, 8, 9, 17, 33, 64] * (a.n // 10)]
+    kn.lib.mlk_abits(8)
+    ref = outputs(kn, cases)
+    k = load_file(a.lib, p3, tmp)
+    got = outputs(k, cases)
+    res["v3pk_diff_vs_nn_abits8"] = {nn_move.PATHS[p]: sum(x != y for x, y in zip(got[p], ref[p])) for p in got}
+    ok = same and k.abits == 8 and all(v == 0 for v in res["v3pk_diff_vs_nn_abits8"].values())
+    L = struct.unpack_from("<i", p3, 12)[0]
+    tab = lambda i, wp, wb: p3[:40 + 2 * i] + bytes([wp, wb]) + p3[42 + 2 * i:]  # noqa: E731
+    bad = [(f"tab{i}_wp{wp}_wb{wb}", tab(i, wp, wb), -5) for i in (0, 4 * L - 1)
+           for wp, wb in ((0, 0), (0, 4), (1, 3), (1, 8), (2, 4), (3, 2), (255, 255))]
+    bad += [("hdr_wp", p3[:34] + b"\x01" + p3[35:], -5), ("hdr_wb", p3[:35] + b"\x02" + p3[36:], -5),
+            ("version4", p3[:4] + struct.pack("<i", 4) + p3[8:], -2), ("cut_table", p3[:40 + 8 * L - 1], -3),
+            ("cut", p3[:-3], -3)]
+    if p3[40] == 1 and p3[41] == 4:
+        i = v3_layer0_start(p3)
+        bad.append(("code15", p3[:i] + b"\xff" + p3[i + 1:], -5))
+    for name, b, want_rc in bad:
+        rc = lib.mlk_load_mem(b, len(b))
+        res[f"v3pk_bad_{name}"] = rc
+        ok = ok and rc == want_rc
+    return ok
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--lib", required=True)
     ap.add_argument("--nn", required=True)
     ap.add_argument("--mlk3")
     ap.add_argument("--mlk3-nn")
+    ap.add_argument("--mlk3v3", help="MLK3 version 3 file (a packing per matrix)")
+    ap.add_argument("--mlk3v3-nn", help="its expansion as MLK2 version 2 (k6_pack.py)")
     ap.add_argument("--n", type=int, default=40)
     a = ap.parse_args()
     lib = lib_open(a.lib)
@@ -131,6 +188,8 @@ def main():
             rc = lib.mlk_load_mem(b, len(b))
             res[f"mlk3_bad_{name}"] = rc
             ok = ok and rc == want_rc
+    if a.mlk3v3:
+        ok = check_v3(a, lib, res, tmp) and ok
     res["ok"] = ok
     print(json.dumps(res))
     sys.exit(0 if ok else 1)

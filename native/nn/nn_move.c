@@ -29,7 +29,7 @@
  * bits of path 1).
  * Nets with 8-bit activations (24.12.2026, runs/b6_nntern/j8): a version 3 .nn file with flag bit 0 (or the packed
  * MLK3 file with the flag) sets the 8-bit mode on load. On x86 the 8-bit products have 8 outputs in lanes (mm_v8 on
- * AVX-VNNI, mm_m8 on AVX2 for weights checked as -1/0/1 on load, else mm_avx2x on q widened to int16), quantization
+ * AVX-VNNI, mm_m8 on AVX2 for weights checked on load as |w| <= 7, else mm_avx2x on q widened to int16), quantization
  * in AVX2 (quant8_avx2) and q of the last layer only for token 0; the logits and V are bit for bit those of the
  * previous 8-bit kernels (mm_vnni / mm_avx2 of 23a63d5 with mlk_abits(8)) on every path. arm64 and the scalar path
  * keep the previous 8-bit code (quant, mm_scalar).
@@ -82,7 +82,7 @@ typedef struct {
     int16_t *w16[MAXL][4];             /* WT widened to int16 (AVX2 path, built on first use) */
     int8_t *wi[MAXL][4];               /* WT interleaved [N/8][K/4][8][4] (VNNI path, 8 outputs in lanes) */
     int16_t *wi16[MAXL][4];            /* WT int16 interleaved [N/8][K/2][8][2] (AVX2 path, 8 outputs in lanes) */
-    signed char tern[MAXL][4];         /* 1 when every weight of the matrix is -1, 0 or 1; -1 not checked yet */
+    signed char wmx[MAXL][4];          /* max |w| of the matrix (127 for -128); -1 not checked yet */
     const float *g1[MAXL], *b1[MAXL], *g2[MAXL], *b2[MAXL], *gf, *bf;
     const float *v;                    /* value head [d] (version 2 .nn file), NULL without it */
 } Model;
@@ -179,7 +179,7 @@ API void mlk_set_layer(int l, const int8_t *qkv, const float *sqkv, const int8_t
         free(M.wi[l][m]);
         free(M.wi16[l][m]);
         M.wi16[l][m] = NULL;
-        M.tern[l][m] = -1;
+        M.wmx[l][m] = -1;
         M.wi[l][m] = NULL;
         free(M.wsum[l][m]);
         M.wsum[l][m] = malloc(sizeof(int32_t) * Ns[m]);
@@ -202,8 +202,8 @@ API void mlk_set_layer(int l, const int8_t *qkv, const float *sqkv, const int8_t
  * are laid out as in version 2); flag bit 0: the net uses 8-bit activations (as mlk_abits(8)), other bits must be 0.
  * Loading a version 3 file sets the activation bits from the flag; a version 1 or 2 file loaded after it goes back to
  * 15 bits (otherwise versions 1 and 2 leave mlk_abits as it was, as before).
- * "MLK3": the packed file of runs/ternary_00 (warianty.py, k2_pack.py), expanded here to the version 2 (MLK3
- * version 1) or version 3 (MLK3 version 2, flags in byte 37) layout and loaded as such; see mlk3_expand.
+ * "MLK3": the packed file of runs/ternary_00 (warianty.py, k2_pack.py, k6_pack.py), expanded here to the version 2
+ * (MLK3 version 1) or version 3 (MLK3 versions 2 and 3, flags in byte 37) layout and loaded as such; see mlk3_expand.
  * Returns 0, -1 bad header, -2 bad version or dimensions, -3 bad size, -4 out of memory, -5 unknown flags or packed
  * format codes. */
 static uint8_t *wbuf;
@@ -282,9 +282,12 @@ API int mlk_load_mem(const void *buf, size_t size) {
 }
 
 /* MLK3, the packed file (runs/ternary_00/src/warianty.py build and unpack, krok2/k2_pack.py): "MLK3", int32 version
- * (1, or 2 with flags), d, L, H, F, n_cat, n_typ, then 8 bytes: et (format of cat and typ), em (inp, pi, v),
- * wp (layer weights: 0 int8, 1 B bits, 2 base 3), wb (B), keep (1: typ stores only listed rows), flags (version 2:
- * bit 0 = 8-bit activations; version 1: 0), 0, 0. Then without padding, in the order of the MLK2 arrays (with v):
+ * (1, 2 with flags, 3 with a packing per matrix), d, L, H, F, n_cat, n_typ, then 8 bytes: et (format of cat and
+ * typ), em (inp, pi, v), wp (layer weights: 0 int8, 1 B bits, 2 base 3), wb (B), keep (1: typ stores only listed
+ * rows), flags (versions 2 and 3: bit 0 = 8-bit activations; version 1: 0), 0, 0. Version 3 (agreed with 00 on
+ * 24.12, krok6_dagger/k6_pack.py: layer 0 in 4 bits, the other layers -1/0/1) has wp = wb = 0 in the header and
+ * after it 8 L bytes, a pair (wp, wb) for each layer and matrix (qkv, o, m1, m2), with the pairs allowed in the
+ * header of versions 1 and 2. Then without padding, in the order of the MLK2 arrays (with v):
  *  - embeddings: f32 (0) raw; f16 (1) IEEE half; i8 (2) int8 values, then fp32 scales: one per row, for pi one per
  *    column (9), for v one; value = (float)q * scale (code 3, fp8 in warianty.py, is not used in nets and gives -5);
  *    typ with keep = 1: uint16 count, uint16 row numbers, then those rows; the other rows are 0;
@@ -292,7 +295,8 @@ API int mlk_load_mem(const void *buf, size_t size) {
  *    qmax = 2^(B-1) - 1, u > 2 qmax gives -5), or base 3 (wb 2; 5 weights per byte, digit j = byte / 3^j % 3,
  *    value = digit - 1), then the fp32 output scales;
  *  - LayerNorm and gf, bf: fp32.
- * Output: the MLK2 version 2 (MLK3 version 1) or version 3 bytes, the same as unpack() in warianty.py. With out = NULL
+ * Output: the MLK2 version 2 (MLK3 version 1) or version 3 bytes (MLK3 versions 2 and 3), the same as unpack() in
+ * warianty.py (version 3: the arrays from byte 64 of the k6_pack.py expansion, which writes MLK2 version 2). With out = NULL
  * only checks the input and returns the size; returns the size or the mlk_load_mem error code. */
 static float half_to_float(uint16_t h) {
     uint32_t s = (uint32_t)(h >> 15) << 31, e = (h >> 10) & 31, m = h & 1023, u;
@@ -315,17 +319,34 @@ static int64_t mlk3_expand(const uint8_t *b, size_t size, uint8_t *out, size_t c
     int32_t h[7];
     memcpy(h, b + 4, sizeof h);
     int ver = h[0], d = h[1], L = h[2], H = h[3], F = h[4], nc = h[5], nt = h[6];
-    if ((ver != 1 && ver != 2) || d <= 0 || d > 1024 || d % 32 != 0 || L <= 0 || L > MAXL || H <= 0 || d % H != 0 ||
+    if (ver < 1 || ver > 3 || d <= 0 || d > 1024 || d % 32 != 0 || L <= 0 || L > MAXL || H <= 0 || d % H != 0 ||
         F <= 0 || nc <= 0 || nt <= 0 || nt > 65535)
         return -2;
     int et = b[32], em = b[33], wp = b[34], wb = b[35], keep = b[36], flags = b[37];
     /* wb as warianty.py writes it: 8 for int8, 2 or 4 for bits, 2 for base 3 (review 47: no shift by a bad wb) */
-    if (et > 2 || em > 2 || wp > 2 || (wp == 0 && wb != 8) || (wp == 1 && wb != 2 && wb != 4) || (wp == 2 && wb != 2) ||
+#define BAD_PACK(p, w) ((p) > 2 || ((p) == 0 && (w) != 8) || ((p) == 1 && (w) != 2 && (w) != 4) || ((p) == 2 && (w) != 2))
+    if (et > 2 || em > 2 || (ver < 3 && BAD_PACK(wp, wb)) || (ver == 3 && (wp || wb)) ||
         keep > 1 || b[38] || b[39] ||
         (ver == 1 && flags) || (flags & ~1))
         return -5;
+    /* packing per matrix: from the header (versions 1, 2) or from the table after it (version 3) */
+    uint8_t pk[MAXL][4][2];
+    size_t off = 40;
+    if (ver == 3) {
+        if (size - off < 8 * (size_t)L) return -3;
+        for (int l = 0; l < L; l++)
+            for (int m = 0; m < 4; m++) {
+                pk[l][m][0] = b[off + 8 * l + 2 * m];
+                pk[l][m][1] = b[off + 8 * l + 2 * m + 1];
+                if (BAD_PACK(pk[l][m][0], pk[l][m][1])) return -5;
+            }
+        off += 8 * (size_t)L;
+    } else
+        for (int l = 0; l < L; l++)
+            for (int m = 0; m < 4; m++) { pk[l][m][0] = (uint8_t)wp; pk[l][m][1] = (uint8_t)wb; }
+#undef BAD_PACK
     /* output layout (as mlk_load_mem) */
-    size_t n_arr = 7 + (size_t)L * 12, osz[7 + MAXL * 12], oat[7 + MAXL * 12], o = ver == 2 ? 36 : 32;
+    size_t n_arr = 7 + (size_t)L * 12, osz[7 + MAXL * 12], oat[7 + MAXL * 12], o = ver >= 2 ? 36 : 32;
     {
         size_t k = 0;
         osz[k++] = 4 * (size_t)F * d; osz[k++] = 4 * (size_t)nc * d; osz[k++] = 4 * (size_t)nt * d;
@@ -341,10 +362,9 @@ static int64_t mlk3_expand(const uint8_t *b, size_t size, uint8_t *out, size_t c
         if (cap < o) return -4;
         memset(out, 0, o);
         memcpy(out, "MLK2", 4);
-        int32_t oh[8] = {ver == 2 ? 3 : 2, d, L, H, F, nc, nt, flags};
-        memcpy(out + 4, oh, ver == 2 ? 32 : 28);
+        int32_t oh[8] = {ver >= 2 ? 3 : 2, d, L, H, F, nc, nt, flags};
+        memcpy(out + 4, oh, ver >= 2 ? 32 : 28);
     }
-    size_t off = 40;
 #define NEED(k) do { if ((k) > size - off) return -3; } while (0)
     for (size_t k = 0; k < n_arr; k++) {
         float *of = out ? (float *)(out + oat[k]) : NULL;
@@ -395,19 +415,20 @@ static int64_t mlk3_expand(const uint8_t *b, size_t size, uint8_t *out, size_t c
             }
             off += n * esz + 4 * ns;
         } else if (is_q) { /* layer matrix with its output scales (next array) */
-            size_t n = osz[k], N = osz[k + 1] / 4, nb = wp == 0 ? n : wp == 1 ? (n * (size_t)wb + 7) / 8 : (n + 4) / 5;
+            int mp = pk[(k - 7) / 12][li / 2][0], mb = pk[(k - 7) / 12][li / 2][1];
+            size_t n = osz[k], N = osz[k + 1] / 4, nb = mp == 0 ? n : mp == 1 ? (n * (size_t)mb + 7) / 8 : (n + 4) / 5;
             NEED(nb + 4 * N);
             if (out) {
                 int8_t *ow = (int8_t *)(out + oat[k]);
                 const uint8_t *q = b + off;
-                int qmax = wp == 1 ? (1 << (wb - 1)) - 1 : 0; /* wb 2 or 4 here */
+                int qmax = mp == 1 ? (1 << (mb - 1)) - 1 : 0; /* mb 2 or 4 here */
                 for (size_t t = 0; t < n; t++) {
                     int v;
-                    if (wp == 0) v = (int8_t)q[t];
-                    else if (wp == 1) {
+                    if (mp == 0) v = (int8_t)q[t];
+                    else if (mp == 1) {
                         unsigned u = 0;
-                        for (int i = 0; i < wb; i++) {
-                            size_t bit = t * (size_t)wb + i;
+                        for (int i = 0; i < mb; i++) {
+                            size_t bit = t * (size_t)mb + i;
                             u |= (unsigned)((q[bit >> 3] >> (bit & 7)) & 1) << i;
                         }
                         if (u > 2u * (unsigned)qmax) return -5; /* code outside -qmax..qmax (e.g. 3 with 2 bits) */
@@ -964,24 +985,34 @@ static const int16_t *wil16(int l, int m, int N, int K) {
 /* 8-bit activations (mlk_abits(8) or flag bit 0 of a version 3 .nn file): products with 8 outputs in lanes, the same
  * integer sums as mm_vnni and mm_avx2 (8-bit branch of mm), conversion and scales in the order of put, so the logits
  * are bit for bit those of the previous 8-bit kernels (runs/b6_nntern, JADRO8.md).
- *  - is_tern: every weight of the matrix is -1, 0 or 1 (checked once per loaded matrix);
+ *  - wmax: the largest |w| of the matrix (checked once per loaded matrix);
  *  - weights in the wil layout (int8 [N/8][K/4][8][4], as mm_vnni16x). Weights packed as 2-bit planes and unpacked per
  *    block of 8 outputs were tried and were slower: the whole decision under Wine on AVX-VNNI 1.541 vs 1.524 ms, the
  *    forward on AVX2 0.99 vs 0.89 ms (tern_run, t3 net; runs/b6_nntern/j8, JADRO8.md), so the kernel keeps int8;
  *  - mm_v8 (AVX-VNNI): one vpdpbusd per 4 k, a = q + 128 with the correction 128 * row sum; on the m2 input (relu,
  *    q >= 0) a = q without a correction and k blocks that are zero in the whole token group skipped (nz_lists8);
- *  - mm_m8 (AVX2, -1/0/1 only): vpmaddubsw(u8, s8) gives the sum of a pair u * w in int16; with |w| <= 1 a pair is
- *    at most 510 in absolute value, so there is no saturation (with any int8 weights there would be), int16 sums over
- *    at most 64 steps (64 * 510 < 32768), then vpmaddwd with ones into int32.
- * Without -1/0/1 weights the AVX2 path uses mm_avx2x on the 8-bit q (int16 in bq16). */
-static int is_tern(int l, int m, int N, int K) {
-    if (M.tern[l][m] < 0) {
+ *  - mm_m8 (AVX2, |w| <= M8_WMAX): vpmaddubsw(u8, s8) gives the sum of a pair u * w in int16, at most
+ *    2 * 255 * wmax in absolute value, so with wmax <= 64 there is no saturation (with any int8 weights there could
+ *    be); int16 sums over st = min(64, 32767 / (510 * wmax)) steps (64 for -1/0/1, 9 for |w| <= 7: 9 * 3570 < 32768),
+ *    then vpmaddwd with ones into int32. The sums are exact integers, so the step does not change the result.
+ * With larger weights the AVX2 path uses mm_avx2x on the 8-bit q (int16 in bq16). */
+#define M8_WMAX 7
+static int wmax(int l, int m, int N, int K) {
+    if (M.wmx[l][m] < 0) {
         const int8_t *w = M.wq[l][m];
-        int t = 1;
-        for (size_t i = 0; i < (size_t)N * K && t; i++) t = w[i] >= -1 && w[i] <= 1;
-        M.tern[l][m] = (signed char)t;
+        int t = 0;
+        for (size_t i = 0; i < (size_t)N * K; i++) {
+            int a = w[i] < 0 ? -w[i] : w[i];
+            if (a > t) t = a;
+        }
+        M.wmx[l][m] = (signed char)(t > 127 ? 127 : t);
     }
-    return M.tern[l][m];
+    return M.wmx[l][m];
+}
+
+static int m8_step(int wm) {
+    int st = wm > 0 ? 32767 / (510 * wm) : 64;
+    return st > 64 ? 64 : st;
 }
 
 /* k blocks of 4 with a non-zero 8-bit activation per token group (as nz_lists, on bq) */
@@ -1102,7 +1133,7 @@ __attribute__((target("avx2,avxvnni"), noinline)) static void mm_v8(int n, int K
 
 __attribute__((target("avx2"), noinline)) static void mm_m8(int n, int K, const int8_t *WI, const float *s,
                                                             const int32_t *ws, int N, float *out, int add, int relu,
-                                                            int jb0, int jb1) {
+                                                            int jb0, int jb1, int st) {
     const uint8_t *bu = relu ? (const uint8_t *)bq : blo;
     if (!relu) for (size_t k = 0; k < (size_t)n * K; k++) blo[k] = (uint8_t)(bq[k] + 128);
     int K4 = K / 4;
@@ -1119,19 +1150,20 @@ __attribute__((target("avx2"), noinline)) static void mm_m8(int n, int K, const 
             if (i + 4 <= n) {
                 __m256i a0 = _mm256_setzero_si256(), a1 = a0, a2 = a0, a3 = a0, h0 = a0, h1 = a0, h2 = a0, h3 = a0;
                 const uint8_t *p0 = bu + (size_t)i * K, *p1 = p0 + K, *p2 = p1 + K, *p3 = p2 + K;
-                for (int e = 0; e < c; e++) {
+                for (int e = 0, r = 0; e < c; e++) {
                     int kb = L ? L[e] : e;
                     __m256i wv = _mm256_loadu_si256((const __m256i *)(w + (size_t)kb * 32));
                     h0 = _mm256_add_epi16(h0, _mm256_maddubs_epi16(_mm256_set1_epi32(ld32(4 * kb + p0)), wv));
                     h1 = _mm256_add_epi16(h1, _mm256_maddubs_epi16(_mm256_set1_epi32(ld32(4 * kb + p1)), wv));
                     h2 = _mm256_add_epi16(h2, _mm256_maddubs_epi16(_mm256_set1_epi32(ld32(4 * kb + p2)), wv));
                     h3 = _mm256_add_epi16(h3, _mm256_maddubs_epi16(_mm256_set1_epi32(ld32(4 * kb + p3)), wv));
-                    if ((e & 63) == 63 || e == c - 1) {
+                    if (++r == st || e == c - 1) {
                         a0 = _mm256_add_epi32(a0, _mm256_madd_epi16(h0, one));
                         a1 = _mm256_add_epi32(a1, _mm256_madd_epi16(h1, one));
                         a2 = _mm256_add_epi32(a2, _mm256_madd_epi16(h2, one));
                         a3 = _mm256_add_epi32(a3, _mm256_madd_epi16(h3, one));
                         h0 = h1 = h2 = h3 = _mm256_setzero_si256();
+                        r = 0;
                     }
                 }
                 OUT8(i, a0);
@@ -1142,13 +1174,14 @@ __attribute__((target("avx2"), noinline)) static void mm_m8(int n, int K, const 
             } else {
                 __m256i a0 = _mm256_setzero_si256(), h0 = a0;
                 const uint8_t *p0 = bu + (size_t)i * K;
-                for (int e = 0; e < c; e++) {
+                for (int e = 0, r = 0; e < c; e++) {
                     int kb = L ? L[e] : e;
                     h0 = _mm256_add_epi16(h0, _mm256_maddubs_epi16(_mm256_set1_epi32(ld32(4 * kb + p0)),
                                                                   _mm256_loadu_si256((const __m256i *)(w + (size_t)kb * 32))));
-                    if ((e & 63) == 63 || e == c - 1) {
+                    if (++r == st || e == c - 1) {
                         a0 = _mm256_add_epi32(a0, _mm256_madd_epi16(h0, one));
                         h0 = _mm256_setzero_si256();
+                        r = 0;
                     }
                 }
                 OUT8(i, a0);
@@ -1422,7 +1455,7 @@ static inline __attribute__((always_inline)) void mm(const float *x, int n, int 
     }
     if (p >= 1 && K % 32 == 0 && N % 8 == 0) { /* 8-bit activations, 8 outputs in lanes */
         quant8_avx2(x, n, K);
-        int t = is_tern(l, m, N, K), relu = m == 3, ql = qlast && N % 24 == 0;
+        int wm = p == 2 ? 0 : wmax(l, m, N, K), t = wm <= M8_WMAX, st = m8_step(wm), relu = m == 3, ql = qlast && N % 24 == 0;
         if (p == 2 || t) {
             const int8_t *wi = wil(l, m, N, K);
             const int32_t *ws = M.wsum[l][m];
@@ -1431,11 +1464,11 @@ static inline __attribute__((always_inline)) void mm(const float *x, int n, int 
                     mm_v8(n, K, wi, M.ws[l][m], ws, N, out, add, 0, N / 24, N / 8);
                     mm_v8(1, K, wi, M.ws[l][m], ws, N, out, add, 0, 0, N / 24);
                 } else {
-                    mm_m8(n, K, wi, M.ws[l][m], ws, N, out, add, 0, N / 24, N / 8);
-                    mm_m8(1, K, wi, M.ws[l][m], ws, N, out, add, 0, 0, N / 24);
+                    mm_m8(n, K, wi, M.ws[l][m], ws, N, out, add, 0, N / 24, N / 8, st);
+                    mm_m8(1, K, wi, M.ws[l][m], ws, N, out, add, 0, 0, N / 24, st);
                 }
             } else if (p == 2) mm_v8(n, K, wi, M.ws[l][m], ws, N, out, add, relu, 0, N / 8);
-            else mm_m8(n, K, wi, M.ws[l][m], ws, N, out, add, relu, 0, N / 8);
+            else mm_m8(n, K, wi, M.ws[l][m], ws, N, out, add, relu, 0, N / 8, st);
         } else { /* AVX2 with any int8 weights: mm_avx2x on q widened to int16 */
             for (size_t k = 0; k < (size_t)n * K; k++) bq16[k] = bq[k];
             const int16_t *wi = wil16(l, m, N, K);
