@@ -24,7 +24,9 @@
  * (KL 0.0047, argmax 98.4%). ml/mlk.c median 12 ms.
  * Weights are passed by the caller (ctypes) as pointers and must stay alive; matrices transposed [N][K]. Single thread.
  * arm64 (24.12.2026): NEON products (vmlal_lane_s16, with FEAT_DotProd sdot) and quantization, the integer sums of
- * mm_scalar16, so the logits are bit for bit those of the scalar path of the same build.
+ * mm_scalar16, so the logits are bit for bit those of the scalar path of the same build when the build does not fuse
+ * multiply-adds (clang, or -ffp-contract=off as in build_nn_mac.sh; gcc's default -ffp-contract=fast changes the last
+ * bits of path 1).
  * Build: build_nn.sh (Linux .so and Windows .dll with mingw), build_nn_mac.sh (macOS). */
 /* x86-64: the AVX2 / AVX-VNNI paths; arm64 (Apple Silicon, Linux aarch64): the NEON paths (NN_ARM); other CPUs build
  * only the scalar path. */
@@ -114,7 +116,9 @@ static int detect(void) {
     /* NEON is part of arm64; 2 with the sdot instructions (FEAT_DotProd: every Apple M chip, most cores since
      * Cortex-A55/A76), otherwise 1 (vmlal) */
     int dp = 0;
-#if defined(__APPLE__)
+#if defined(__ARM_FEATURE_DOTPROD)
+    dp = 1; /* the build target has sdot (Apple clang for arm64 macOS: apple-m1), no run-time check needed */
+#elif defined(__APPLE__)
     int v = 0;
     size_t sz = sizeof v;
     if (sysctlbyname("hw.optional.arm.FEAT_DotProd", &v, &sz, NULL, 0) == 0) dp = v != 0;
@@ -896,6 +900,12 @@ static inline int8x16_t neon_bc4(const int8_t *p) {
     return vreinterpretq_s8_s32(vdupq_n_s32(v));
 }
 
+/* 128 * h + l modulo 2^32 in unsigned lanes: the sum fits in int32 (as on the other paths), 128 * h alone may not,
+ * and a signed vector overflow or a left shift of a negative value is undefined in C (review 47) */
+static inline int32x4_t neon_hl(int32x4_t h, int32x4_t l) {
+    return vreinterpretq_s32_u32(vaddq_u32(vshlq_n_u32(vreinterpretq_u32_s32(h), 7), vreinterpretq_u32_s32(l)));
+}
+
 NN_DOTPROD static void mm_neon_dp(int n, int K, const int8_t *WI, const float *s, int N, float *out, int add, int relu,
                                   int jb0, int jb1) {
     int8_t *hi = bq, *lo = (int8_t *)blo;
@@ -939,8 +949,7 @@ NN_DOTPROD static void mm_neon_dp(int n, int K, const int8_t *WI, const float *s
             }
             /* 128 * hi + lo: the exact dot product (it fits in int32 as on the other paths) */
             for (int t = 0; t < nt; t++)
-                neon_out(out, N, i + t, jb, vaddq_s32(vshlq_n_s32(h[t][0], 7), l[t][0]),
-                         vaddq_s32(vshlq_n_s32(h[t][1], 7), l[t][1]), s0, s1, add);
+                neon_out(out, N, i + t, jb, neon_hl(h[t][0], l[t][0]), neon_hl(h[t][1], l[t][1]), s0, s1, add);
             i += nt;
         }
     }

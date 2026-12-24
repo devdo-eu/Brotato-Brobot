@@ -5,7 +5,7 @@
 # RL_DIR: folder with move_rl.nn (and move_rl_z2.nn if present), default ~/BrotatoBrobot/rl as in docs/MACOS.md.
 # Output: build line of build_nn_mac.sh without the folder, then one JSON line per model (architecture, paths, times,
 # bit-for-bit counts); no host name, user or path. Exit code 0 when every path matched the scalar path bit for bit.
-set -eu
+set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 RL=${1:-$HOME/BrotatoBrobot/rl}
 W=()
@@ -16,5 +16,7 @@ for f in move_rl.nn move_rl_z2.nn; do [ -f "$RL/$f" ] && W+=(--weights "$RL/$f")
 }
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
-bash "$HERE/build_nn_mac.sh" "$TMP" | sed "s|$TMP/||"
-python3 "$HERE/nn_time.py" --lib "$TMP/brobot_nn.so" "${W[@]}"
+# output without the home folder or the temporary folder (both name the user); a failed build stops the script
+hide() { sed -e "s|$TMP/||g" -e "s|$TMP|<tmp>|g" -e "s|$HOME|~|g"; }
+bash "$HERE/build_nn_mac.sh" "$TMP" 2> >(hide >&2) | hide
+python3 "$HERE/nn_time.py" --lib "$TMP/brobot_nn.so" "${W[@]}" 2> >(hide >&2) | hide

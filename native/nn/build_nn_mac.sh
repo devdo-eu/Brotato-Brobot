@@ -6,7 +6,7 @@
 # build_nn.sh:
 # -O3 without -march, -fno-math-errno: lrintf and sqrtf as instructions, -fvisibility=hidden: only the mlk_ / mls_ API
 # is exported. Needs the Xcode command line tools (clang); no network.
-set -eu
+set -euo pipefail
 command -v clang >/dev/null 2>&1 || {
     echo "clang not found: install the Xcode command line tools: xcode-select --install" >&2
     exit 1
@@ -20,7 +20,8 @@ TMP="$OUT/brobot_nn.so.tmp"
 trap 'rm -f "$TMP"' EXIT
 cd "$HERE"
 # -ffp-contract=off: clang on arm64 fuses a*b+c into one fused multiply-add by default, which rounds differently
-# from the x86-64 builds of build_nn.sh; off keeps the same separate multiply and add
+# from the x86-64 builds of build_nn.sh; off keeps the same separate multiply and add. The NEON paths match the scalar
+# path bit for bit only in a build without fused multiply-adds (clang, or any compiler with -ffp-contract=off)
 clang -arch "$ARCH" -O3 -ffp-contract=off -fno-math-errno -fPIC -shared -fvisibility=hidden -Wall \
     -Wno-unused-function -o "$TMP" nn_move.c nn_shop.c -lm
 mv -f "$TMP" "$OUT/brobot_nn.so"

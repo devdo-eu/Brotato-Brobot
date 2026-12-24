@@ -87,7 +87,12 @@ def main():
     bad = 0
     check = nn_move.ARM
     for w in a.weights:
-        r = run(a.lib, w, a.states, a.warm, a.seed)
+        try:
+            r = run(a.lib, w, a.states, a.warm, a.seed)
+        except (OSError, ValueError) as e:  # missing library, damaged weights: one line without paths
+            print(f"{os.path.basename(w)}: {type(e).__name__}: {str(e).replace(w, os.path.basename(w))[-200:]}"
+                  .replace(os.path.expanduser("~"), "~"), file=sys.stderr)
+            return 2
         print(json.dumps(r), flush=True)
         full = f"{r['states']}/{r['states']}"
         bad += check and sum(v["bit_equal_to_scalar"] != full for v in r.values() if isinstance(v, dict))
