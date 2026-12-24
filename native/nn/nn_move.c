@@ -288,9 +288,9 @@ API int mlk_load_mem(const void *buf, size_t size) {
  *  - embeddings: f32 (0) raw; f16 (1) IEEE half; i8 (2) int8 values, then fp32 scales: one per row, for pi one per
  *    column (9), for v one; value = (float)q * scale (code 3, fp8 in warianty.py, is not used in nets and gives -5);
  *    typ with keep = 1: uint16 count, uint16 row numbers, then those rows; the other rows are 0;
- *  - layer matrices: int8, or B bits per weight (little-endian bit stream, value = u - qmax, qmax = 127 for B = 8,
- *    2^(B-1) - 1 otherwise), or base 3 (5 weights per byte, digit j = byte / 3^j % 3, value = digit - 1), then the
- *    fp32 output scales;
+ *  - layer matrices: int8 (wb 8), or B = wb bits per weight, wb 2 or 4 (little-endian bit stream, value = u - qmax,
+ *    qmax = 2^(B-1) - 1, u > 2 qmax gives -5), or base 3 (wb 2; 5 weights per byte, digit j = byte / 3^j % 3,
+ *    value = digit - 1), then the fp32 output scales;
  *  - LayerNorm and gf, bf: fp32.
  * Output: the MLK2 version 2 (MLK3 version 1) or version 3 bytes, the same as unpack() in warianty.py. With out = NULL
  * only checks the input and returns the size; returns the size or the mlk_load_mem error code. */
@@ -319,7 +319,9 @@ static int64_t mlk3_expand(const uint8_t *b, size_t size, uint8_t *out, size_t c
         F <= 0 || nc <= 0 || nt <= 0 || nt > 65535)
         return -2;
     int et = b[32], em = b[33], wp = b[34], wb = b[35], keep = b[36], flags = b[37];
-    if (et > 2 || em > 2 || wp > 2 || (wp == 1 && (wb < 1 || wb > 8)) || keep > 1 || b[38] || b[39] ||
+    /* wb as warianty.py writes it: 8 for int8, 2 or 4 for bits, 2 for base 3 (review 47: no shift by a bad wb) */
+    if (et > 2 || em > 2 || wp > 2 || (wp == 0 && wb != 8) || (wp == 1 && wb != 2 && wb != 4) || (wp == 2 && wb != 2) ||
+        keep > 1 || b[38] || b[39] ||
         (ver == 1 && flags) || (flags & ~1))
         return -5;
     /* output layout (as mlk_load_mem) */
@@ -398,7 +400,7 @@ static int64_t mlk3_expand(const uint8_t *b, size_t size, uint8_t *out, size_t c
             if (out) {
                 int8_t *ow = (int8_t *)(out + oat[k]);
                 const uint8_t *q = b + off;
-                int qmax = wb == 8 ? 127 : (1 << (wb - 1)) - 1;
+                int qmax = wp == 1 ? (1 << (wb - 1)) - 1 : 0; /* wb 2 or 4 here */
                 for (size_t t = 0; t < n; t++) {
                     int v;
                     if (wp == 0) v = (int8_t)q[t];
@@ -408,6 +410,7 @@ static int64_t mlk3_expand(const uint8_t *b, size_t size, uint8_t *out, size_t c
                             size_t bit = t * (size_t)wb + i;
                             u |= (unsigned)((q[bit >> 3] >> (bit & 7)) & 1) << i;
                         }
+                        if (u > 2u * (unsigned)qmax) return -5; /* code outside -qmax..qmax (e.g. 3 with 2 bits) */
                         v = (int)u - qmax;
                     } else {
                         unsigned by = q[t / 5];

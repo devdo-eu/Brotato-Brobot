@@ -8,7 +8,8 @@ the logits and V of the version 2 file with mlk_abits(8) on every path, bit for 
 loaded after it goes back to 15 bits; a version 3 copy without the flag gives 15 bits; unknown flags (-5), version 4 (-2)
 and a cut file (-3) are rejected and Mlkc names the reason. --mlk3: the kernel expands the packed file to the bytes of
 --mlk3-nn (unpack() in runs/ternary_00/src/warianty.py) and loads it; a copy with version 2 and flag byte 37 = 1 gives
-8-bit activations; an unknown packing code (-5) and a cut file (-3) are rejected. Exit code 0 when everything holds.
+8-bit activations; an unknown packing code, a bit width other than 8 (int8), 2 or 4 (bits) and 2 (base 3), a 2-bit
+code 3 (-5) and a cut file (-3) are rejected. Exit code 0 when everything holds.
 """
 import argparse
 import ctypes as C
@@ -116,7 +117,17 @@ def main():
         k8 = load_file(a.lib, bytes(q), tmp)
         res["mlk3_v2_flag_abits"] = k8.abits
         ok = ok and res["mlk3_expand"] == "identical" and k.abits == 15 and k8.abits == 8
-        for name, b, want_rc in (("code", p3[:34] + b"\x07" + p3[35:], -5), ("cut", p3[:-5], -3)):
+        hdr = lambda wp, wb: p3[:34] + bytes([wp, wb]) + p3[36:]  # noqa: E731
+        bad = [("code", p3[:34] + b"\x07" + p3[35:], -5), ("cut", p3[:-5], -3)]
+        # bit widths other than those warianty.py writes (8 int8, 2 or 4 bits, 2 base 3): -5, no shift by a bad width
+        bad += [(f"wp{wp}_wb{wb}", hdr(wp, wb), -5) for wp, wb in ((0, 0), (0, 2), (1, 0), (1, 1), (1, 3), (1, 8), (1, 33),
+                                                                  (1, 255), (2, 0), (2, 4))]
+        if p3[34] == 1 and p3[35] == 2:
+            # a 2-bit code 3 (outside -1..1) in the last m2 matrix: before its scales, the four LayerNorm vectors
+            d = struct.unpack_from("<i", p3, 8)[0]
+            i = len(p3) - 4 * d - 16 * d - 100
+            bad.append(("code3", p3[:i] + b"\xff" + p3[i + 1:], -5))
+        for name, b, want_rc in bad:
             rc = lib.mlk_load_mem(b, len(b))
             res[f"mlk3_bad_{name}"] = rc
             ok = ok and rc == want_rc
