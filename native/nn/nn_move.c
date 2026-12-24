@@ -435,7 +435,9 @@ static int64_t mlk3_expand(const uint8_t *b, size_t size, uint8_t *out, size_t c
     return (int64_t)o;
 }
 
-/* expanded .nn bytes of an MLK3 file (tests, tools): returns the size (out = NULL: only the size) or an error code */
+/* expanded .nn bytes of an MLK3 file (tests, tools): returns the size (out = NULL: only the size) or an error code.
+ * With out = NULL the header and sizes are checked, the weight codes only while expanding: a file with a bit code
+ * outside -qmax..qmax gets a size first and -5 from the call with out (mlk_load_mem makes both calls). */
 API int64_t mlk_expand(const void *buf, size_t size, void *out, size_t cap) {
     return mlk3_expand((const uint8_t *)buf, size, (uint8_t *)out, cap);
 }
