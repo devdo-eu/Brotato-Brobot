@@ -27,6 +27,12 @@
  * mm_scalar16, so the logits are bit for bit those of the scalar path of the same build when the build does not fuse
  * multiply-adds (clang, or -ffp-contract=off as in build_nn_mac.sh; gcc's default -ffp-contract=fast changes the last
  * bits of path 1).
+ * Nets with 8-bit activations (24.12.2026, runs/b6_nntern/j8): a version 3 .nn file with flag bit 0 (or the packed
+ * MLK3 file with the flag) sets the 8-bit mode on load. On x86 the 8-bit products have 8 outputs in lanes (mm_v8 on
+ * AVX-VNNI, mm_m8 on AVX2 for weights checked as -1/0/1 on load, else mm_avx2x on q widened to int16), quantization
+ * in AVX2 (quant8_avx2) and q of the last layer only for token 0; the logits and V are bit for bit those of the
+ * previous 8-bit kernels (mm_vnni / mm_avx2 of 23a63d5 with mlk_abits(8)) on every path. arm64 and the scalar path
+ * keep the previous 8-bit code (quant, mm_scalar).
  * Build: build_nn.sh (Linux .so and Windows .dll with mingw), build_nn_mac.sh (macOS). */
 /* x86-64: the AVX2 / AVX-VNNI paths; arm64 (Apple Silicon, Linux aarch64): the NEON paths (NN_ARM); other CPUs build
  * only the scalar path. */
@@ -76,6 +82,7 @@ typedef struct {
     int16_t *w16[MAXL][4];             /* WT widened to int16 (AVX2 path, built on first use) */
     int8_t *wi[MAXL][4];               /* WT interleaved [N/8][K/4][8][4] (VNNI path, 8 outputs in lanes) */
     int16_t *wi16[MAXL][4];            /* WT int16 interleaved [N/8][K/2][8][2] (AVX2 path, 8 outputs in lanes) */
+    signed char tern[MAXL][4];         /* 1 when every weight of the matrix is -1, 0 or 1; -1 not checked yet */
     const float *g1[MAXL], *b1[MAXL], *g2[MAXL], *b2[MAXL], *gf, *bf;
     const float *v;                    /* value head [d] (version 2 .nn file), NULL without it */
 } Model;
@@ -172,6 +179,7 @@ API void mlk_set_layer(int l, const int8_t *qkv, const float *sqkv, const int8_t
         free(M.wi[l][m]);
         free(M.wi16[l][m]);
         M.wi16[l][m] = NULL;
+        M.tern[l][m] = -1;
         M.wi[l][m] = NULL;
         free(M.wsum[l][m]);
         M.wsum[l][m] = malloc(sizeof(int32_t) * Ns[m]);
@@ -189,31 +197,57 @@ API void mlk_set_layer(int l, const int8_t *qkv, const float *sqkv, const int8_t
  * offset aligned to 64 B: inp f32 [F][d], cat f32 [n_cat][d], typ f32 [n_typ][d], pi f32 [d][9], gf f32 [d],
  * bf f32 [d], in version 2 the value head v f32 [d],
  * for each layer: qkv i8 [3d][d], s f32 [3d], o i8 [d][d], s f32 [d], m1 i8 [4d][d], s f32 [4d], m2 i8 [d][4d],
- * s f32 [d], g1, b1, g2, b2 f32 [d] (matrices transposed as in mlk_set_layer). Returns 0, -1 bad header,
- * -2 bad version or dimensions, -3 bad size, -4 out of memory. */
+ * s f32 [d], g1, b1, g2, b2 f32 [d] (matrices transposed as in mlk_set_layer).
+ * Version 3 (24.12.2026): version 2 plus int32 flags at offset 32 (the first array still starts at 64, so the arrays
+ * are laid out as in version 2); flag bit 0: the net uses 8-bit activations (as mlk_abits(8)), other bits must be 0.
+ * Loading a version 3 file sets the activation bits from the flag; a version 1 or 2 file loaded after it goes back to
+ * 15 bits (otherwise versions 1 and 2 leave mlk_abits as it was, as before).
+ * "MLK3": the packed file of runs/ternary_00 (warianty.py, k2_pack.py), expanded here to the version 2 (MLK3
+ * version 1) or version 3 (MLK3 version 2, flags in byte 37) layout and loaded as such; see mlk3_expand.
+ * Returns 0, -1 bad header, -2 bad version or dimensions, -3 bad size, -4 out of memory, -5 unknown flags or packed
+ * format codes. */
 static uint8_t *wbuf;
+static int abits_file; /* the activation bits came from a version 3 file */
+
+static int64_t mlk3_expand(const uint8_t *b, size_t size, uint8_t *out, size_t cap);
 
 API int mlk_load_mem(const void *buf, size_t size) {
     const uint8_t *b = (const uint8_t *)buf;
+    if (size >= 4 && memcmp(b, "MLK3", 4) == 0) {
+        int64_t n = mlk3_expand(b, size, NULL, 0);
+        if (n < 0) return (int)n;
+        uint8_t *e = malloc((size_t)n);
+        if (!e) return -4;
+        int64_t r = mlk3_expand(b, size, e, (size_t)n);
+        int rc = r < 0 ? (int)r : mlk_load_mem(e, (size_t)n);
+        free(e);
+        return rc;
+    }
     if (size < 32 || memcmp(b, "MLK2", 4) != 0) return -1;
     int32_t h[7];
     memcpy(h, b + 4, sizeof h);
     int d = h[1], L = h[2], H = h[3], F = h[4], nc = h[5], nt = h[6];
     int ver = h[0];
-    if ((ver != 1 && ver != 2) || d <= 0 || d > 1024 || d % 32 != 0 || L <= 0 || L > MAXL || H <= 0 || d % H != 0 || F <= 0 ||
-        nc <= 0 || nt <= 0)
+    if ((ver != 1 && ver != 2 && ver != 3) || d <= 0 || d > 1024 || d % 32 != 0 || L <= 0 || L > MAXL || H <= 0 ||
+        d % H != 0 || F <= 0 || nc <= 0 || nt <= 0)
         return -2;
-    size_t off = 32, sz[6 + MAXL * 12];
+    int32_t flags = 0;
+    if (ver == 3) {
+        if (size < 36) return -3;
+        memcpy(&flags, b + 32, 4);
+        if (flags & ~1) return -5;
+    }
+    size_t off = ver == 3 ? 36 : 32, sz[7 + MAXL * 12];
     int na = 0;
     sz[na++] = 4 * (size_t)F * d; sz[na++] = 4 * (size_t)nc * d; sz[na++] = 4 * (size_t)nt * d;
     sz[na++] = 4 * (size_t)d * 9; sz[na++] = 4 * (size_t)d; sz[na++] = 4 * (size_t)d;
-    if (ver == 2) sz[na++] = 4 * (size_t)d; /* v */
+    if (ver >= 2) sz[na++] = 4 * (size_t)d; /* v */
     for (int l = 0; l < L; l++) {
         size_t N[4] = {3 * (size_t)d, (size_t)d, 4 * (size_t)d, (size_t)d}, K[4] = {(size_t)d, (size_t)d, (size_t)d, 4 * (size_t)d};
         for (int m = 0; m < 4; m++) { sz[na++] = N[m] * K[m]; sz[na++] = 4 * N[m]; }
         for (int m = 0; m < 4; m++) sz[na++] = 4 * (size_t)d;
     }
-    size_t at[6 + MAXL * 12];
+    size_t at[7 + MAXL * 12];
     for (int i = 0; i < na; i++) {
         off = (off + 63) & ~(size_t)63;
         at[i] = off;
@@ -231,13 +265,176 @@ API int mlk_load_mem(const void *buf, size_t size) {
 #define F32(k) ((const float *)(a + at[k]))
     mlk_set(d, L, H, F, nc, nt, F32(0), F32(1), F32(2), F32(3), F32(4), F32(5));
     i = 6;
-    if (ver == 2) M.v = F32(i++);
+    if (ver >= 2) M.v = F32(i++);
     for (int l = 0; l < L; l++, i += 12)
         mlk_set_layer(l, (const int8_t *)(a + at[i]), F32(i + 1), (const int8_t *)(a + at[i + 2]), F32(i + 3),
                       (const int8_t *)(a + at[i + 4]), F32(i + 5), (const int8_t *)(a + at[i + 6]), F32(i + 7),
                       F32(i + 8), F32(i + 9), F32(i + 10), F32(i + 11));
 #undef F32
+    if (ver == 3) {
+        abits = flags & 1 ? 8 : 15;
+        abits_file = 1;
+    } else if (abits_file) {
+        abits = 15;
+        abits_file = 0;
+    }
     return 0;
+}
+
+/* MLK3, the packed file (runs/ternary_00/src/warianty.py build and unpack, krok2/k2_pack.py): "MLK3", int32 version
+ * (1, or 2 with flags), d, L, H, F, n_cat, n_typ, then 8 bytes: et (format of cat and typ), em (inp, pi, v),
+ * wp (layer weights: 0 int8, 1 B bits, 2 base 3), wb (B), keep (1: typ stores only listed rows), flags (version 2:
+ * bit 0 = 8-bit activations; version 1: 0), 0, 0. Then without padding, in the order of the MLK2 arrays (with v):
+ *  - embeddings: f32 (0) raw; f16 (1) IEEE half; i8 (2) int8 values, then fp32 scales: one per row, for pi one per
+ *    column (9), for v one; value = (float)q * scale (code 3, fp8 in warianty.py, is not used in nets and gives -5);
+ *    typ with keep = 1: uint16 count, uint16 row numbers, then those rows; the other rows are 0;
+ *  - layer matrices: int8, or B bits per weight (little-endian bit stream, value = u - qmax, qmax = 127 for B = 8,
+ *    2^(B-1) - 1 otherwise), or base 3 (5 weights per byte, digit j = byte / 3^j % 3, value = digit - 1), then the
+ *    fp32 output scales;
+ *  - LayerNorm and gf, bf: fp32.
+ * Output: the MLK2 version 2 (MLK3 version 1) or version 3 bytes, the same as unpack() in warianty.py. With out = NULL
+ * only checks the input and returns the size; returns the size or the mlk_load_mem error code. */
+static float half_to_float(uint16_t h) {
+    uint32_t s = (uint32_t)(h >> 15) << 31, e = (h >> 10) & 31, m = h & 1023, u;
+    if (e == 0) {
+        if (m == 0) u = s;
+        else { /* subnormal: normalise */
+            int k = -1;
+            do { k++; m <<= 1; } while (!(m & 1024));
+            u = s | ((uint32_t)(127 - 15 - k) << 23) | ((m & 1023) << 13);
+        }
+    } else if (e == 31) u = s | 0x7f800000u | (m << 13);
+    else u = s | ((e - 15 + 127) << 23) | (m << 13);
+    float f;
+    memcpy(&f, &u, 4);
+    return f;
+}
+
+static int64_t mlk3_expand(const uint8_t *b, size_t size, uint8_t *out, size_t cap) {
+    if (size < 40 || memcmp(b, "MLK3", 4) != 0) return -1;
+    int32_t h[7];
+    memcpy(h, b + 4, sizeof h);
+    int ver = h[0], d = h[1], L = h[2], H = h[3], F = h[4], nc = h[5], nt = h[6];
+    if ((ver != 1 && ver != 2) || d <= 0 || d > 1024 || d % 32 != 0 || L <= 0 || L > MAXL || H <= 0 || d % H != 0 ||
+        F <= 0 || nc <= 0 || nt <= 0 || nt > 65535)
+        return -2;
+    int et = b[32], em = b[33], wp = b[34], wb = b[35], keep = b[36], flags = b[37];
+    if (et > 2 || em > 2 || wp > 2 || (wp == 1 && (wb < 1 || wb > 8)) || keep > 1 || b[38] || b[39] ||
+        (ver == 1 && flags) || (flags & ~1))
+        return -5;
+    /* output layout (as mlk_load_mem) */
+    size_t n_arr = 7 + (size_t)L * 12, osz[7 + MAXL * 12], oat[7 + MAXL * 12], o = ver == 2 ? 36 : 32;
+    {
+        size_t k = 0;
+        osz[k++] = 4 * (size_t)F * d; osz[k++] = 4 * (size_t)nc * d; osz[k++] = 4 * (size_t)nt * d;
+        osz[k++] = 4 * (size_t)d * 9; osz[k++] = 4 * (size_t)d; osz[k++] = 4 * (size_t)d; osz[k++] = 4 * (size_t)d;
+        for (int l = 0; l < L; l++) {
+            size_t N[4] = {3 * (size_t)d, (size_t)d, 4 * (size_t)d, (size_t)d}, K[4] = {(size_t)d, (size_t)d, (size_t)d, 4 * (size_t)d};
+            for (int m = 0; m < 4; m++) { osz[k++] = N[m] * K[m]; osz[k++] = 4 * N[m]; }
+            for (int m = 0; m < 4; m++) osz[k++] = 4 * (size_t)d;
+        }
+        for (k = 0; k < n_arr; k++) { o = (o + 63) & ~(size_t)63; oat[k] = o; o += osz[k]; }
+    }
+    if (out) {
+        if (cap < o) return -4;
+        memset(out, 0, o);
+        memcpy(out, "MLK2", 4);
+        int32_t oh[8] = {ver == 2 ? 3 : 2, d, L, H, F, nc, nt, flags};
+        memcpy(out + 4, oh, ver == 2 ? 32 : 28);
+    }
+    size_t off = 40;
+#define NEED(k) do { if ((k) > size - off) return -3; } while (0)
+    for (size_t k = 0; k < n_arr; k++) {
+        float *of = out ? (float *)(out + oat[k]) : NULL;
+        size_t li = k >= 7 ? (k - 7) % 12 : 0;
+        int is_q = k >= 7 && li < 8 && li % 2 == 0, is_s = k >= 7 && li < 8 && li % 2 == 1;
+        if (k <= 3 || k == 6) { /* inp, cat, typ, pi, v: embeddings */
+            int fmt = (k == 1 || k == 2) ? et : em;
+            size_t rows = k == 0 ? (size_t)F : k == 1 ? (size_t)nc : k == 2 ? (size_t)nt : k == 3 ? (size_t)d : 1;
+            size_t cols = k == 3 ? 9 : (size_t)d;
+            const uint16_t *idx = NULL;
+            uint16_t cnt = 0;
+            size_t ir = rows;
+            if (k == 2 && keep) {
+                NEED(2);
+                memcpy(&cnt, b + off, 2);
+                off += 2;
+                NEED(2 * (size_t)cnt);
+                idx = (const uint16_t *)(b + off); /* read through memcpy below */
+                for (size_t r = 0; r < cnt; r++) {
+                    uint16_t v;
+                    memcpy(&v, b + off + 2 * r, 2);
+                    if (v >= nt) return -5;
+                }
+                off += 2 * (size_t)cnt;
+                ir = cnt;
+            }
+            size_t n = ir * cols, esz = fmt == 0 ? 4 : fmt == 1 ? 2 : 1; /* fmt 2: i8 */
+            size_t ns = fmt == 2 ? (k == 3 ? 9 : k == 6 ? 1 : ir) : 0;
+            NEED(n * esz + 4 * ns);
+            if (of) {
+                const uint8_t *q = b + off, *sc = b + off + n * esz;
+                for (size_t r = 0; r < ir; r++) {
+                    size_t orow = r;
+                    if (idx) { uint16_t v; memcpy(&v, (const uint8_t *)idx + 2 * r, 2); orow = v; }
+                    for (size_t c = 0; c < cols; c++) {
+                        size_t t = r * cols + c;
+                        float v;
+                        if (fmt == 0) memcpy(&v, q + 4 * t, 4);
+                        else if (fmt == 1) { uint16_t hh; memcpy(&hh, q + 2 * t, 2); v = half_to_float(hh); }
+                        else {
+                            float s;
+                            memcpy(&s, sc + 4 * (k == 3 ? c : k == 6 ? 0 : r), 4);
+                            v = (float)(int8_t)q[t] * s;
+                        }
+                        of[orow * cols + c] = v;
+                    }
+                }
+            }
+            off += n * esz + 4 * ns;
+        } else if (is_q) { /* layer matrix with its output scales (next array) */
+            size_t n = osz[k], N = osz[k + 1] / 4, nb = wp == 0 ? n : wp == 1 ? (n * (size_t)wb + 7) / 8 : (n + 4) / 5;
+            NEED(nb + 4 * N);
+            if (out) {
+                int8_t *ow = (int8_t *)(out + oat[k]);
+                const uint8_t *q = b + off;
+                int qmax = wb == 8 ? 127 : (1 << (wb - 1)) - 1;
+                for (size_t t = 0; t < n; t++) {
+                    int v;
+                    if (wp == 0) v = (int8_t)q[t];
+                    else if (wp == 1) {
+                        unsigned u = 0;
+                        for (int i = 0; i < wb; i++) {
+                            size_t bit = t * (size_t)wb + i;
+                            u |= (unsigned)((q[bit >> 3] >> (bit & 7)) & 1) << i;
+                        }
+                        v = (int)u - qmax;
+                    } else {
+                        unsigned by = q[t / 5];
+                        for (size_t j = t % 5; j > 0; j--) by /= 3;
+                        v = (int)(by % 3) - 1;
+                    }
+                    ow[t] = (int8_t)v;
+                }
+                memcpy(out + oat[k + 1], b + off + nb, 4 * N);
+            }
+            off += nb + 4 * N;
+        } else if (is_s) {
+            continue; /* read with its matrix */
+        } else { /* gf, bf, LayerNorm: fp32 */
+            NEED(osz[k]);
+            if (out) memcpy(out + oat[k], b + off, osz[k]);
+            off += osz[k];
+        }
+    }
+#undef NEED
+    if (off != size) return -3;
+    return (int64_t)o;
+}
+
+/* expanded .nn bytes of an MLK3 file (tests, tools): returns the size (out = NULL: only the size) or an error code */
+API int64_t mlk_expand(const void *buf, size_t size, void *out, size_t cap) {
+    return mlk3_expand((const uint8_t *)buf, size, (uint8_t *)out, cap);
 }
 
 /* dimensions of the loaded model: out[0..5] = d, L, H, F, n_cat, n_typ */
@@ -759,6 +956,209 @@ static const int16_t *wil16(int l, int m, int N, int K) {
     return M.wi16[l][m];
 }
 
+/* 8-bit activations (mlk_abits(8) or flag bit 0 of a version 3 .nn file): products with 8 outputs in lanes, the same
+ * integer sums as mm_vnni and mm_avx2 (8-bit branch of mm), conversion and scales in the order of put, so the logits
+ * are bit for bit those of the previous 8-bit kernels (runs/b6_nntern, JADRO8.md).
+ *  - is_tern: every weight of the matrix is -1, 0 or 1 (checked once per loaded matrix);
+ *  - weights in the wil layout (int8 [N/8][K/4][8][4], as mm_vnni16x). Weights packed as 2-bit planes and unpacked per
+ *    block of 8 outputs were tried and were slower: the whole decision under Wine on AVX-VNNI 1.541 vs 1.524 ms, the
+ *    forward on AVX2 0.99 vs 0.89 ms (tern_run, t3 net; runs/b6_nntern/j8, JADRO8.md), so the kernel keeps int8;
+ *  - mm_v8 (AVX-VNNI): one vpdpbusd per 4 k, a = q + 128 with the correction 128 * row sum; on the m2 input (relu,
+ *    q >= 0) a = q without a correction and k blocks that are zero in the whole token group skipped (nz_lists8);
+ *  - mm_m8 (AVX2, -1/0/1 only): vpmaddubsw(u8, s8) gives the sum of a pair u * w in int16; with |w| <= 1 a pair is
+ *    at most 510 in absolute value, so there is no saturation (with any int8 weights there would be), int16 sums over
+ *    at most 64 steps (64 * 510 < 32768), then vpmaddwd with ones into int32.
+ * Without -1/0/1 weights the AVX2 path uses mm_avx2x on the 8-bit q (int16 in bq16). */
+static int is_tern(int l, int m, int N, int K) {
+    if (M.tern[l][m] < 0) {
+        const int8_t *w = M.wq[l][m];
+        int t = 1;
+        for (size_t i = 0; i < (size_t)N * K && t; i++) t = w[i] >= -1 && w[i] <= 1;
+        M.tern[l][m] = (signed char)t;
+    }
+    return M.tern[l][m];
+}
+
+/* k blocks of 4 with a non-zero 8-bit activation per token group (as nz_lists, on bq) */
+static int nz_lists8(int n, int K) {
+    int nb = K / 4, ng = 0;
+    for (int i = 0; i < n; ng++) {
+        int nt = i + 4 <= n ? 4 : 1, c = 0;
+        uint16_t *L = bkl + (size_t)ng * nb;
+        for (int b = 0; b < nb; b++) {
+            int32_t nz = 0;
+            for (int t = 0; t < nt; t++) nz |= ld32(bq + (size_t)(i + t) * K + 4 * b);
+            if (nz) L[c++] = (uint16_t)b;
+        }
+        bkn[ng] = c;
+        i += nt;
+    }
+    return ng;
+}
+
+#ifdef NN_X86
+/* quant in AVX2 (K a multiple of 32): the same numbers as quant (amax exact in any order, the scale in scalar code,
+ * vcvtps2dq rounds as lrintf, |q| <= 127 so the packs do not saturate); a row with a NaN, an infinity or sa < FLT_MIN
+ * in scalar code, as quant16_avx2 does */
+__attribute__((target("avx2"), noinline)) static void quant8_avx2(const float *x, int n, int K) {
+    const __m256 absm = _mm256_castsi256_ps(_mm256_set1_epi32(0x7fffffff));
+    for (int i = 0; i < n; i++) {
+        const float *r = x + (size_t)i * K;
+        __m256 m = _mm256_setzero_ps(), un = m;
+        for (int k = 0; k < K; k += 8) {
+            __m256 v = _mm256_loadu_ps(r + k);
+            un = _mm256_or_ps(un, _mm256_cmp_ps(v, v, _CMP_UNORD_Q));
+            m = _mm256_max_ps(_mm256_and_ps(v, absm), m);
+        }
+        __m128 h = _mm_max_ps(_mm256_castps256_ps128(m), _mm256_extractf128_ps(m, 1));
+        h = _mm_max_ps(h, _mm_movehl_ps(h, h));
+        h = _mm_max_ss(h, _mm_shuffle_ps(h, h, 1));
+        float amax = _mm_cvtss_f32(h);
+        float sa = amax > 0 ? amax / 127.0f : 1.0f, inv = 1.0f / sa;
+        int8_t *q = bq + (size_t)i * K;
+        if (_mm256_movemask_ps(un) || !(amax <= FLT_MAX) || sa < FLT_MIN) {
+            for (int k = 0; k < K; k++) q[k] = (int8_t)lrintf(r[k] * inv);
+            bsa[i] = sa;
+            continue;
+        }
+        __m256 iv = _mm256_set1_ps(inv);
+        const __m256i perm = _mm256_setr_epi32(0, 4, 1, 5, 2, 6, 3, 7);
+        for (int k = 0; k < K; k += 32) {
+            __m256i a = _mm256_cvtps_epi32(_mm256_mul_ps(_mm256_loadu_ps(r + k), iv));
+            __m256i b = _mm256_cvtps_epi32(_mm256_mul_ps(_mm256_loadu_ps(r + k + 8), iv));
+            __m256i c = _mm256_cvtps_epi32(_mm256_mul_ps(_mm256_loadu_ps(r + k + 16), iv));
+            __m256i e = _mm256_cvtps_epi32(_mm256_mul_ps(_mm256_loadu_ps(r + k + 24), iv));
+            __m256i z = _mm256_packs_epi16(_mm256_packs_epi32(a, b), _mm256_packs_epi32(c, e));
+            _mm256_storeu_si256((__m256i *)(q + k), _mm256_permutevar8x32_epi32(z, perm));
+        }
+        bsa[i] = sa;
+    }
+}
+
+/* the 8 outputs of block jb for token i: (acc - corr) converted, * bsa[i], * sj, stored or added (order of put) */
+#define OUT8(I, ACC)                                                                                               \
+    do {                                                                                                           \
+        __m256 u_ = _mm256_mul_ps(_mm256_cvtepi32_ps(_mm256_sub_epi32(ACC, corr)), _mm256_set1_ps(bsa[I]));        \
+        float *o_ = out + (size_t)(I) * N + jb * 8;                                                                \
+        __m256 v_ = _mm256_mul_ps(u_, sj);                                                                         \
+        _mm256_storeu_ps(o_, add ? _mm256_add_ps(_mm256_loadu_ps(o_), v_) : v_);                                   \
+    } while (0)
+
+
+/* noinline (both): kept out of forward_v3 (avx2,fma), where gcc would fuse the output multiply and add */
+__attribute__((target("avx2,avxvnni"), noinline)) static void mm_v8(int n, int K, const int8_t *WI,
+                                                                    const float *s, const int32_t *ws, int N, float *out,
+                                                                    int add, int relu, int jb0, int jb1) {
+    const uint8_t *bu = relu ? (const uint8_t *)bq : blo; /* blo: q + 128, bq keeps q (second call with qlast) */
+    if (!relu) for (size_t k = 0; k < (size_t)n * K; k++) blo[k] = (uint8_t)(bq[k] + 128);
+    int K4 = K / 4;
+    if (relu) nz_lists8(n, K);
+    for (int jb = jb0; jb < jb1; jb++) {
+        const int8_t *w = WI + (size_t)jb * K4 * 32; /* wil block of the 8 outputs */
+        __m256i corr = relu ? _mm256_setzero_si256() : _mm256_slli_epi32(_mm256_loadu_si256((const __m256i *)(ws + jb * 8)), 7);
+        __m256 sj = _mm256_loadu_ps(s + jb * 8);
+        int i = 0;
+        for (int g = 0; i < n; g++) {
+            const uint16_t *L = relu ? bkl + (size_t)g * K4 : NULL;
+            int c = relu ? bkn[g] : K4;
+            if (i + 4 <= n) {
+                __m256i a0 = _mm256_setzero_si256(), a1 = a0, a2 = a0, a3 = a0;
+                const uint8_t *p0 = bu + (size_t)i * K, *p1 = p0 + K, *p2 = p1 + K, *p3 = p2 + K;
+#define ST(kb)                                                                                                     \
+    do {                                                                                                           \
+        __m256i wv = _mm256_loadu_si256((const __m256i *)(w + (size_t)(kb) * 32));                                  \
+        a0 = _mm256_dpbusd_avx_epi32(a0, _mm256_set1_epi32(ld32(4 * (kb) + p0)), wv);                               \
+        a1 = _mm256_dpbusd_avx_epi32(a1, _mm256_set1_epi32(ld32(4 * (kb) + p1)), wv);                               \
+        a2 = _mm256_dpbusd_avx_epi32(a2, _mm256_set1_epi32(ld32(4 * (kb) + p2)), wv);                               \
+        a3 = _mm256_dpbusd_avx_epi32(a3, _mm256_set1_epi32(ld32(4 * (kb) + p3)), wv);                               \
+    } while (0)
+                /* two loops: the k block list (relu) or all of K, so the second one unrolls */
+                if (L) for (int e = 0; e < c; e++) ST(L[e]);
+                else for (int kb = 0; kb < K4; kb++) ST(kb);
+#undef ST
+                OUT8(i, a0);
+                OUT8(i + 1, a1);
+                OUT8(i + 2, a2);
+                OUT8(i + 3, a3);
+                i += 4;
+            } else {
+                __m256i a0 = _mm256_setzero_si256();
+                const uint8_t *p0 = bu + (size_t)i * K;
+#define ST(kb) a0 = _mm256_dpbusd_avx_epi32(a0, _mm256_set1_epi32(ld32(4 * (kb) + p0)), _mm256_loadu_si256((const __m256i *)(w + (size_t)(kb) * 32)))
+                if (L) for (int e = 0; e < c; e++) ST(L[e]);
+                else for (int kb = 0; kb < K4; kb++) ST(kb);
+#undef ST
+                OUT8(i, a0);
+                i++;
+            }
+        }
+    }
+}
+
+__attribute__((target("avx2"), noinline)) static void mm_m8(int n, int K, const int8_t *WI, const float *s,
+                                                            const int32_t *ws, int N, float *out, int add, int relu,
+                                                            int jb0, int jb1) {
+    const uint8_t *bu = relu ? (const uint8_t *)bq : blo;
+    if (!relu) for (size_t k = 0; k < (size_t)n * K; k++) blo[k] = (uint8_t)(bq[k] + 128);
+    int K4 = K / 4;
+    if (relu) nz_lists8(n, K);
+    const __m256i one = _mm256_set1_epi16(1);
+    for (int jb = jb0; jb < jb1; jb++) {
+        const int8_t *w = WI + (size_t)jb * K4 * 32; /* wil block of the 8 outputs */
+        __m256i corr = relu ? _mm256_setzero_si256() : _mm256_slli_epi32(_mm256_loadu_si256((const __m256i *)(ws + jb * 8)), 7);
+        __m256 sj = _mm256_loadu_ps(s + jb * 8);
+        int i = 0;
+        for (int g = 0; i < n; g++) {
+            const uint16_t *L = relu ? bkl + (size_t)g * K4 : NULL;
+            int c = relu ? bkn[g] : K4;
+            if (i + 4 <= n) {
+                __m256i a0 = _mm256_setzero_si256(), a1 = a0, a2 = a0, a3 = a0, h0 = a0, h1 = a0, h2 = a0, h3 = a0;
+                const uint8_t *p0 = bu + (size_t)i * K, *p1 = p0 + K, *p2 = p1 + K, *p3 = p2 + K;
+                for (int e = 0; e < c; e++) {
+                    int kb = L ? L[e] : e;
+                    __m256i wv = _mm256_loadu_si256((const __m256i *)(w + (size_t)kb * 32));
+                    h0 = _mm256_add_epi16(h0, _mm256_maddubs_epi16(_mm256_set1_epi32(ld32(4 * kb + p0)), wv));
+                    h1 = _mm256_add_epi16(h1, _mm256_maddubs_epi16(_mm256_set1_epi32(ld32(4 * kb + p1)), wv));
+                    h2 = _mm256_add_epi16(h2, _mm256_maddubs_epi16(_mm256_set1_epi32(ld32(4 * kb + p2)), wv));
+                    h3 = _mm256_add_epi16(h3, _mm256_maddubs_epi16(_mm256_set1_epi32(ld32(4 * kb + p3)), wv));
+                    if ((e & 63) == 63 || e == c - 1) {
+                        a0 = _mm256_add_epi32(a0, _mm256_madd_epi16(h0, one));
+                        a1 = _mm256_add_epi32(a1, _mm256_madd_epi16(h1, one));
+                        a2 = _mm256_add_epi32(a2, _mm256_madd_epi16(h2, one));
+                        a3 = _mm256_add_epi32(a3, _mm256_madd_epi16(h3, one));
+                        h0 = h1 = h2 = h3 = _mm256_setzero_si256();
+                    }
+                }
+                OUT8(i, a0);
+                OUT8(i + 1, a1);
+                OUT8(i + 2, a2);
+                OUT8(i + 3, a3);
+                i += 4;
+            } else {
+                __m256i a0 = _mm256_setzero_si256(), h0 = a0;
+                const uint8_t *p0 = bu + (size_t)i * K;
+                for (int e = 0; e < c; e++) {
+                    int kb = L ? L[e] : e;
+                    h0 = _mm256_add_epi16(h0, _mm256_maddubs_epi16(_mm256_set1_epi32(ld32(4 * kb + p0)),
+                                                                  _mm256_loadu_si256((const __m256i *)(w + (size_t)kb * 32))));
+                    if ((e & 63) == 63 || e == c - 1) {
+                        a0 = _mm256_add_epi32(a0, _mm256_madd_epi16(h0, one));
+                        h0 = _mm256_setzero_si256();
+                    }
+                }
+                OUT8(i, a0);
+                i++;
+            }
+        }
+    }
+}
+#undef OUT8
+#else
+#define mm_v8(...) abort()
+#define mm_m8(...) abort()
+#define quant8_avx2(...) abort()
+#endif
+
 static void mm_scalar16(int n, int K, const int8_t *WT, const float *s, int N, float *out, int add) {
     for (int j = 0; j < N; j++) {
         const int8_t *w = WT + (size_t)j * K;
@@ -1013,6 +1413,32 @@ static inline __attribute__((always_inline)) void mm(const float *x, int n, int 
         else if (p == 2 && K % 32 == 0) mm_vnni16(n, K, M.wq[l][m], M.ws[l][m], M.wsum[l][m], N, out, add);
         else if (p >= 1 && K % 16 == 0) mm_avx2(n, K, w16(l, m, N, K), M.ws[l][m], N, out, add);
         else mm_scalar16(n, K, M.wq[l][m], M.ws[l][m], N, out, add);
+        return;
+    }
+    if (p >= 1 && K % 32 == 0 && N % 8 == 0) { /* 8-bit activations, 8 outputs in lanes */
+        quant8_avx2(x, n, K);
+        int t = is_tern(l, m, N, K), relu = m == 3, ql = qlast && N % 24 == 0;
+        if (p == 2 || t) {
+            const int8_t *wi = wil(l, m, N, K);
+            const int32_t *ws = M.wsum[l][m];
+            if (ql) {
+                if (p == 2) {
+                    mm_v8(n, K, wi, M.ws[l][m], ws, N, out, add, 0, N / 24, N / 8);
+                    mm_v8(1, K, wi, M.ws[l][m], ws, N, out, add, 0, 0, N / 24);
+                } else {
+                    mm_m8(n, K, wi, M.ws[l][m], ws, N, out, add, 0, N / 24, N / 8);
+                    mm_m8(1, K, wi, M.ws[l][m], ws, N, out, add, 0, 0, N / 24);
+                }
+            } else if (p == 2) mm_v8(n, K, wi, M.ws[l][m], ws, N, out, add, relu, 0, N / 8);
+            else mm_m8(n, K, wi, M.ws[l][m], ws, N, out, add, relu, 0, N / 8);
+        } else { /* AVX2 with any int8 weights: mm_avx2x on q widened to int16 */
+            for (size_t k = 0; k < (size_t)n * K; k++) bq16[k] = bq[k];
+            const int16_t *wi = wil16(l, m, N, K);
+            if (ql) {
+                mm_avx2x(n, K, wi, M.ws[l][m], N, out, add, 0, N / 24, N / 8);
+                mm_avx2x(1, K, wi, M.ws[l][m], N, out, add, 0, 0, N / 24);
+            } else mm_avx2x(n, K, wi, M.ws[l][m], N, out, add, relu, 0, N / 8);
+        }
         return;
     }
     quant(x, n, K);

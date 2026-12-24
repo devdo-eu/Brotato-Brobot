@@ -9,19 +9,25 @@ per process.
 
 .nn format (layout described in nn_move.c, mlk_load_mem): version 2 = version 1 + v head f32 [d] after bf. Layer matrices
 int8 with a per-column scale amax/127 (np.round) as in mlmodel.save(fmt="int8"); embeddings, pi and v in float32, taken
-from an fp32 file without quantization (older .nn files have them quantized and still load).
+from an fp32 file without quantization (older .nn files have them quantized and still load). Version 3 = version 2 with
+int32 flags at offset 32, bit 0 = the net was trained for 8-bit activations: the kernel sets them on load (Mlkc.abits),
+so the caller does not set mlk_abits. The kernel also loads the packed "MLK3" files of runs/ternary_00 (weights in 2
+bits or base 3, embeddings f16/i8, about 0.75 MB zipped for -1/0/1 weights) and expands them in memory. A file newer
+than the kernel (unknown version, flags or codes) gives a load error with its reason.
 """
 import ctypes as C
 import os
-import platform
 import struct
 import sys
 from array import array
 from itertools import chain
 
-ARM = platform.machine().lower() in ("arm64", "aarch64")
+# without the platform module: the Python of the Windows package (python313.zip) does not have it
+ARM = (os.uname().machine if hasattr(os, "uname") else os.environ.get("PROCESSOR_ARCHITEW6432")
+       or os.environ.get("PROCESSOR_ARCHITECTURE", "")).lower() in ("arm64", "aarch64")
 PATHS = {2: "neon-dotprod", 1: "neon", 0: "scalar"} if ARM else {2: "avxvnni", 1: "avx2", 0: "scalar"}
-LOAD_ERR = {-1: "bad header", -2: "bad version or dimensions", -3: "bad file size", -4: "out of memory"}
+LOAD_ERR = {-1: "bad header", -2: "bad version or dimensions", -3: "bad file size", -4: "out of memory",
+            -5: "unknown flags or packed format codes (file newer than this kernel?)"}
 VERSION = 2
 
 
@@ -88,8 +94,9 @@ def int8_weights(path):
     return out
 
 
-def npz_to_nn(path):
-    """.npz weights (fp32 or int8) as the bytes of a version 2 .nn file (with the v head)."""
+def npz_to_nn(path, abits=15):
+    """.npz weights (fp32 or int8) as the bytes of a version 2 .nn file (with the v head); abits=8: version 3 with flag
+    bit 0 (8-bit activations), the same arrays."""
     import numpy as np
     W = int8_weights(path)
     d, L, H = (int(x) for x in W["cfg"])
@@ -101,7 +108,11 @@ def npz_to_nn(path):
             q, s = W[f"{k}{l}"]
             arrs += [np.ascontiguousarray(q.T, dtype=np.int8), s]
         arrs += [W[f"{k}{l}"] for k in ("g1", "b1", "g2", "b2")]
-    buf = bytearray(b"MLK2" + struct.pack("<7i", VERSION, d, L, H, F, nc, nt))
+    if abits not in (8, 15):
+        raise ValueError(f"abits {abits}: 8 or 15")
+    buf = bytearray(b"MLK2" + struct.pack("<7i", VERSION if abits == 15 else 3, d, L, H, F, nc, nt))
+    if abits == 8:
+        buf += struct.pack("<i", 1)
     for a in arrs:
         buf += b"\0" * (-len(buf) % 64)
         a = np.ascontiguousarray(a)
@@ -109,15 +120,17 @@ def npz_to_nn(path):
     return bytes(buf)
 
 
-def export_bin(model, out):
-    """npz -> .nn file atomically (write to out.tmp and os.replace), returns a description."""
-    raw = npz_to_nn(model)
+def export_bin(model, out, abits=15):
+    """npz -> .nn file atomically (write to out.tmp and os.replace), returns a description; abits=8 writes version 3
+    with the 8-bit activation flag."""
+    raw = npz_to_nn(model, abits)
     tmp = out + ".tmp"
     with open(tmp, "wb") as fh:
         fh.write(raw)
     os.replace(tmp, out)
     d, L, H, F = struct.unpack("<4i", raw[8:24])
-    return {"out": out, "bytes": len(raw), "version": VERSION, "d": d, "L": L, "H": H, "F": F}
+    return {"out": out, "bytes": len(raw), "version": struct.unpack("<i", raw[4:8])[0], "abits": abits, "d": d, "L": L,
+            "H": H, "F": F}
 
 
 class Mlkc:
@@ -144,6 +157,9 @@ class Mlkc:
         self.lib.mlk_dims(dims)
         self.d, self.L, self.H, self.F, self.n_cat, self.n_typ = list(dims)
         self.has_value = bool(self.lib.mlk_has_value())
+        # activation bits: 15, or 8 from flag bit 0 of a version 3 .nn file / version 2 MLK3 file (set by the kernel on
+        # load); mlk_abits with another value only reads
+        self.abits = int(self.lib.mlk_abits(0))
         # BROBOT_NN_FORCE_PATH (tests, timing): 1 = AVX2 without VNNI (as on the Steam Deck CPU), 0 = scalar; a path
         # the CPU lacks cannot be forced (mlk_force). The path is shared by the library in the process, so the RL shop
         # (nn_shop loads the same file) follows it. Without the variable the kernel picks the best path.
@@ -172,6 +188,6 @@ class Mlkc:
 
 if __name__ == "__main__":
     import json
-    if len(sys.argv) != 4 or sys.argv[1] != "export":
-        raise SystemExit("usage: python3 nn_move.py export WEIGHTS.npz OUTPUT.nn")
-    print(json.dumps(export_bin(sys.argv[2], sys.argv[3])))
+    if len(sys.argv) not in (4, 5) or sys.argv[1] != "export":
+        raise SystemExit("usage: python3 nn_move.py export WEIGHTS.npz OUTPUT.nn [8]")
+    print(json.dumps(export_bin(sys.argv[2], sys.argv[3], int(sys.argv[4]) if len(sys.argv) > 4 else 15)))
