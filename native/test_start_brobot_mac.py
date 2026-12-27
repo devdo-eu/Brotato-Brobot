@@ -432,7 +432,8 @@ class RlKernel(unittest.TestCase):
         os.makedirs(os.path.join(self.repo, "godot"))
         for n in ("start_brobot_mac.sh", "brobot_mac.py"):
             shutil.copy(os.path.join(HERE, n), self.native)
-        for n in ("nn_move.c", "nn_shop.c", "build_nn_mac.sh"):
+        for n in ("nn_move.c", "nn_fast.h", "nn_fast_vnni.h", "nn_fast_exp.h", "nn_fast_threads.h", "nn_shop.c",
+                  "build_nn_mac.sh"):
             shutil.copy(os.path.join(HERE, "nn", n), os.path.join(self.native, "nn"))
         for p in (os.path.join(self.native, "brobot_main.py"), os.path.join(self.repo, "godot", "bridge.gd")):
             with open(p, "w") as f:

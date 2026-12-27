@@ -342,7 +342,7 @@ for z in 1 2; do
     [ -n "$(rl_pin brobot_nn_z$z)" ] && { rl_stage move_rl_z$z.nn brobot_nn_z$z 0 && RL_OK=1; }
 done
 if [ "$RL_OK" = 1 ]; then
-    NN_ID=$(cd "$DIR/nn" && shasum -a 256 nn_move.c nn_shop.c build_nn_mac.sh | cut -d' ' -f1 | tr '\n' ' ')
+    NN_ID=$(cd "$DIR/nn" && shasum -a 256 nn_move.c nn_fast*.h nn_shop.c build_nn_mac.sh | cut -d' ' -f1 | tr '\n' ' ')
     if [ ! -f "$RL_WORK/brobot_nn.so" ] || [ "$(cat "$WORK/.kernel" 2>/dev/null)" != "$NN_ID" ]; then
         command -v clang >/dev/null 2>&1 || fail "$(T "Brak kompilatora clang: zainstaluj narzędzia wiersza "\
 "poleceń Xcode: xcode-select --install" "clang not found: install the Xcode command line tools: xcode-select "\
