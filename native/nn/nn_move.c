@@ -82,12 +82,43 @@ typedef struct {
     int16_t *w16[MAXL][4];             /* WT widened to int16 (AVX2 path, built on first use) */
     int8_t *wi[MAXL][4];               /* WT interleaved [N/8][K/4][8][4] (VNNI path, 8 outputs in lanes) */
     int16_t *wi16[MAXL][4];            /* WT int16 interleaved [N/8][K/2][8][2] (AVX2 path, 8 outputs in lanes) */
+    const void *wg[MAXL];              /* m2 weights in the layout of the sparse tiles (nn_fast.h) */
+    void *wgraw[MAXL];                 /* its allocation */
+    int wgo[MAXL];                     /* its layout code, see wgr */
     signed char wmx[MAXL][4];          /* max |w| of the matrix (127 for -128); -1 not checked yet */
     const float *g1[MAXL], *b1[MAXL], *g2[MAXL], *b2[MAXL], *gf, *bf;
     const float *v;                    /* value head [d] (version 2 .nn file), NULL without it */
 } Model;
 
 static Model M;
+/* section timers of the forward in TSC cycles, only in test builds with -DNN_PROF (mlk_prof, read by tern_run --prof) */
+enum { T_EMB, T_LN, T_QUANT, T_KT, T_QK, T_SOFT, T_VSUM, T_HEAD, T_MM, T_N = T_MM + 4 }; /* T_MM + m: products of qkv, o, m1, m2 */
+#if defined(NN_PROF) && defined(NN_X86)
+static uint64_t tp_all[T_N], tp_last;
+#define TP0() (tp_last = __rdtsc())
+#define TP(k) do { uint64_t t_ = __rdtsc(); tp_all[k] += t_ - tp_last; tp_last = t_; } while (0)
+API uint64_t *mlk_prof(void) { return tp_all; }
+API int mlk_prof_n(void) { return T_N; }
+#else
+#define TP0() ((void)0)
+#define TP(k) ((void)0)
+#endif
+
+/* 64-byte aligned buffers: a 32-byte load at an odd 16-byte offset (plain malloc) crosses a cache line every second time */
+static void *al64(size_t n) {
+    uint8_t *r = malloc(n + 64 + sizeof(void *));
+    if (!r) return NULL;
+    uint8_t *a = (uint8_t *)(((uintptr_t)r + sizeof(void *) + 63) & ~(uintptr_t)63);
+    memcpy(a - sizeof(void *), &r, sizeof(void *));
+    return a;
+}
+static void al64_free(void *a) {
+    void *r;
+    if (!a) return;
+    memcpy(&r, (uint8_t *)a - sizeof(void *), sizeof(void *));
+    free(r);
+}
+
 static float *bx, *bh, *bh2, *ba, *bkt; /* bkt: attention keys transposed [d][n rounded up to 8] */
 static int8_t *bq;   /* int8 activations (abits 8); with abits 15 the high byte (a + 16384) >> 8 for VNNI */
 static uint8_t *blo; /* with abits 15 the low byte (a + 16384) & 255 for VNNI */
@@ -98,6 +129,7 @@ static int abits = 15; /* activation bits: 15 (int16, default) or 8 (int8, the f
 static float bsa[MAXN];
 static int cap_n = 0, cap_d = 0; /* activation buffers for cap_n tokens at width cap_d */
 static int path = -1; /* see mlk_path; -1 not selected yet */
+static int evex;      /* path 2 with the EVEX encoding: AVX512_VNNI + AVX512VL without AVX-VNNI (Zen 4, Ice Lake .. Rocket Lake) */
 
 /* x86-64 features from cpuid (gcc, clang and mingw; clang rejects __builtin_cpu_supports("avxvnni")): AVX2 with
  * FMA (forward_v3 has the avx2,fma target) and the YMM state enabled by the OS (OSXSAVE, XCR0 bits 1 and 2), AVX-VNNI
@@ -116,9 +148,14 @@ static int detect(void) {
     __cpuid_count(7, 0, a, b, c, d);
     int avx2 = (b >> 5) & 1;
     if (!avx2 || !fma) return 0;
-    if (a < 1) return 1; /* a: highest subleaf of leaf 7, AVX-VNNI is in subleaf 1 */
+    /* AVX512F (EBX bit 16), AVX512VL (EBX bit 31), AVX512_VNNI (ECX bit 11), opmask and ZMM state enabled by the OS
+     * (XCR0 bits 5-7): vpdpbusd with the EVEX encoding on 256-bit registers */
+    int ev = (xlo & 0xe6) == 0xe6 && (b >> 16 & 1) && (b >> 31 & 1) && (c >> 11 & 1);
+    evex = ev;
+    if (a < 1) return ev ? 2 : 1; /* a: highest subleaf of leaf 7, AVX-VNNI is in subleaf 1 */
     __cpuid_count(7, 1, a, b, c, d);
-    return (a >> 4) & 1 ? 2 : 1; /* AVX-VNNI: CPUID.(7,1):EAX bit 4 */
+    if (a >> 4 & 1) evex = 0;     /* AVX-VNNI: CPUID.(7,1):EAX bit 4, preferred (the older products use only it) */
+    return (a >> 4 & 1) || ev ? 2 : 1;
 #elif defined(NN_ARM)
     /* NEON is part of arm64; 2 with the sdot instructions (FEAT_DotProd: every Apple M chip, most cores since
      * Cortex-A55/A76), otherwise 1 (vmlal) */
@@ -172,12 +209,14 @@ API void mlk_set_layer(int l, const int8_t *qkv, const float *sqkv, const int8_t
     M.wq[l][0] = qkv; M.ws[l][0] = sqkv; M.wq[l][1] = o; M.ws[l][1] = so;
     M.wq[l][2] = m1; M.ws[l][2] = sm1; M.wq[l][3] = m2; M.ws[l][3] = sm2;
     M.g1[l] = g1; M.b1[l] = b1; M.g2[l] = g2; M.b2[l] = b2;
+    free(M.wgraw[l]);
+    M.wgraw[l] = NULL; M.wg[l] = NULL;
     int d = M.d, Ns[4] = {3 * d, d, 4 * d, d}, Ks[4] = {d, d, d, 4 * d};
     for (int m = 0; m < 4; m++) {
         free(M.w16[l][m]);
         M.w16[l][m] = NULL;
-        free(M.wi[l][m]);
-        free(M.wi16[l][m]);
+        al64_free(M.wi[l][m]);
+        al64_free(M.wi16[l][m]);
         M.wi16[l][m] = NULL;
         M.wmx[l][m] = -1;
         M.wi[l][m] = NULL;
@@ -258,7 +297,8 @@ API int mlk_load_mem(const void *buf, size_t size) {
     if (!w) return -4;
     uint8_t *a = (uint8_t *)(((uintptr_t)w + 63) & ~(uintptr_t)63); /* file offsets aligned to 64, here too */
     memcpy(a, b, size);
-    for (int l = 0; l < MAXL; l++) for (int m = 0; m < 4; m++) { free(M.w16[l][m]); M.w16[l][m] = NULL; free(M.wi[l][m]); M.wi[l][m] = NULL; free(M.wi16[l][m]); M.wi16[l][m] = NULL; }
+    for (int l = 0; l < MAXL; l++) for (int m = 0; m < 4; m++) { free(M.w16[l][m]); M.w16[l][m] = NULL; al64_free(M.wi[l][m]); M.wi[l][m] = NULL; al64_free(M.wi16[l][m]); M.wi16[l][m] = NULL; }
+    for (int l = 0; l < MAXL; l++) { free(M.wgraw[l]); M.wgraw[l] = NULL; M.wg[l] = NULL; }
     free(wbuf);
     wbuf = w;
     int i = 0;
@@ -468,23 +508,27 @@ API void mlk_dims(int32_t *out) {
     out[0] = M.d; out[1] = M.L; out[2] = M.H; out[3] = M.F; out[4] = M.n_cat; out[5] = M.n_typ;
 }
 
+static void nf_alloc(int n, int d);
+
 static void ensure(int n) {
     /* d of the current model: after a wider model is loaded in the same process (e.g. the zone net of RLMove.ZONE_W)
      * buffers sized for the old d would be too small */
     if (n <= cap_n && M.d <= cap_d) return;
     if (n < cap_n) n = cap_n;
     int d = M.d;
-    free(bx); free(bh); free(bh2); free(ba); free(bq); free(blo); free(bq16); free(bkt); free(bkl); free(bkn);
-    bx = malloc(sizeof(float) * n * d);
-    bh = malloc(sizeof(float) * n * 4 * d);
-    bh2 = malloc(sizeof(float) * n * 4 * d);
-    ba = malloc(sizeof(float) * n * n);
-    bq = malloc((size_t)n * 4 * d);
-    blo = malloc((size_t)n * 4 * d);
-    bq16 = malloc(sizeof(int16_t) * (size_t)n * 4 * d);
-    bkt = malloc(sizeof(float) * (size_t)d * ((n + 7) & ~7));
-    bkl = malloc(sizeof(uint16_t) * (size_t)n * 2 * d); /* at most n groups, K / 2 = 2d blocks (m2, AVX2) */
+    al64_free(bx); al64_free(bh); al64_free(bh2); al64_free(ba); al64_free(bq); al64_free(blo); al64_free(bq16);
+    al64_free(bkt); al64_free(bkl); free(bkn);
+    bx = al64(sizeof(float) * n * d);
+    bh = al64(sizeof(float) * n * 4 * d);
+    bh2 = al64(sizeof(float) * n * 4 * d);
+    ba = al64(sizeof(float) * n * n);
+    bq = al64((size_t)n * 4 * d);
+    blo = al64((size_t)n * 4 * d);
+    bq16 = al64(sizeof(int16_t) * (size_t)n * 4 * d);
+    bkt = al64(sizeof(float) * (size_t)d * ((n + 7) & ~7));
+    bkl = al64(sizeof(uint16_t) * ((size_t)n * 2 * d + 8)); /* at most 2d blocks per group or token (m2, pairs of k); lists are written 8 at a time */
     bkn = malloc(sizeof(int) * (size_t)n);
+    nf_alloc(n, d);
     cap_n = n; cap_d = d;
 }
 
@@ -734,7 +778,7 @@ __attribute__((target("avx2,avxvnni"))) static void mm_vnni16(int n, int K, cons
 
 static const int8_t *wil(int l, int m, int N, int K) {
     if (!M.wi[l][m]) {
-        int8_t *w = malloc((size_t)N * K);
+        int8_t *w = al64((size_t)N * K);
         const int8_t *s = M.wq[l][m];
         for (int jb = 0; jb < N / 8; jb++)
             for (int kb = 0; kb < K / 4; kb++)
@@ -970,7 +1014,7 @@ __attribute__((target("avx2"), noinline)) static void mm_avx2x(int n, int K, con
 
 static const int16_t *wil16(int l, int m, int N, int K) {
     if (!M.wi16[l][m]) {
-        int16_t *w = malloc(sizeof(int16_t) * (size_t)N * K);
+        int16_t *w = al64(sizeof(int16_t) * (size_t)N * K);
         const int8_t *s = M.wq[l][m];
         for (int jb = 0; jb < N / 8; jb++)
             for (int kp = 0; kp < K / 2; kp++)
@@ -1401,6 +1445,7 @@ NN_DOTPROD static void mm_neon_dp(int n, int K, const int8_t *WI, const float *s
 static inline __attribute__((always_inline)) void mm(const float *x, int n, int K, int l, int m, int N, float *out, int add,
                                                       int qlast) {
     int p = mlk_path();
+    if (p == 2 && evex) p = 1; /* the older VNNI products have only the VEX encoding */
 #if defined(NN_ARM)
     if (abits == 15 && p >= 1 && K % 32 == 0 && N % 8 == 0) {
         quant16_neon(x, n, K);
@@ -1504,6 +1549,25 @@ __attribute__((target("avx2"))) static __attribute__((noinline)) void qk8(const 
 #define qk8(...) abort()
 #endif
 
+/* logits and V from the normalized token 0 */
+static inline __attribute__((always_inline)) void head(const float *z, float *logits, float *value) {
+    int d = M.d;
+    for (int a = 0; a < 9; a++) {
+        float s = 0;
+        for (int k = 0; k < d; k++) s += z[k] * M.pi[k * 9 + a];
+        logits[a] = s;
+    }
+    if (value) {
+        float s = 0;
+        if (M.v)
+            for (int k = 0; k < d; k++) s += z[k] * M.v[k];
+        *value = s;
+    }
+}
+#ifdef NN_X86
+__attribute__((target("avx2,fma"), noinline)) static void head_v3(const float *z, float *logits, float *value) { head(z, logits, value); }
+#endif
+
 /* shared body of mlk_forward (copies forward_v3 and forward_base at the end of the file); v3 = 1 in the AVX2+FMA copy */
 static inline __attribute__((always_inline)) int forward_impl(const float *feat, const int32_t *cat, const int32_t *typ, int n, float *logits,
                                                          float *value, int v3) {
@@ -1564,17 +1628,7 @@ static inline __attribute__((always_inline)) int forward_impl(const float *feat,
     }
     float z[1024];
     ln(x, z, 1, d, M.gf, M.bf);
-    for (int a = 0; a < 9; a++) {
-        float s = 0;
-        for (int k = 0; k < d; k++) s += z[k] * M.pi[k * 9 + a];
-        logits[a] = s;
-    }
-    if (value) {
-        float s = 0;
-        if (M.v)
-            for (int k = 0; k < d; k++) s += z[k] * M.v[k];
-        *value = s;
-    }
+    head(z, logits, value);
     return 0;
 }
 
@@ -1593,9 +1647,18 @@ static int forward_base(const float *feat, const int32_t *cat, const int32_t *ty
     return forward_impl(feat, cat, typ, n, logits, value, 0);
 }
 
+#ifdef NN_X86
+#include "nn_fast.h"
+#else
+static void nf_alloc(int n, int d) { (void)n; (void)d; }
+#endif
+
 /* feat [n][F], cat [n], typ [n] -> logits [9] and value (value V, 0 without the v head); returns 0, -1 for n outside 1..MAXN */
 API int mlk_forward_v(const float *feat, const int32_t *cat, const int32_t *typ, int n, float *logits, float *value) {
     if (n < 1 || n > MAXN) return -1;
+#ifdef NN_X86
+    if (mlk_path() >= 1 && nf_ok()) return nf_forward(feat, cat, typ, n, logits, value);
+#endif
     return mlk_path() >= 1 ? forward_v3(feat, cat, typ, n, logits, value) : forward_base(feat, cat, typ, n, logits, value);
 }
 
