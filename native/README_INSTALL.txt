@@ -84,7 +84,9 @@ CPU types
           separate model trained there on Brotato 1.2.0.5 (move_rl_z2.nn; checked again on 1.2.0.8: 106
           of 200 test games won with 2 players, 102 on 1.2.0.5); since v1.2.17 that model also sees
           the laser of the wave 20 tyrannosaurus along its beam. Since v1.2.18 it uses a later
-          version of that model, stronger in teams of 4. In the other zones as before.
+          version of that model, stronger in teams of 4. In the other zones it uses, since
+          v1.2.23, a small network trained to imitate v3; its weights are only -1, 0 and 1 and the file has
+          0.8 MB (4.3 MB before).
           Without move_rl.nn it moves like Helper; without shop_rl.npz it buys, levels up
           and opens crates like Helper.
           Known issue: in a big crowd an RL CPU can get stuck for a few seconds in a map corner, pushing

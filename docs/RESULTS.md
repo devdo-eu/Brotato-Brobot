@@ -26,8 +26,9 @@ and no loss in the other team sizes.
 ## RL jungle net (zone 2)
 
 Shipped since v1.2.15 as `move_rl_z2.nn`. In the jungle (Primal Dread zone, zone 2) the RL CPU loads this net in
-place of RL movement model v3 (`policies.RLMove.ZONE_W`, set by the CPU player program); in zones 0 and 1 it plays v3
-as before.
+place of the base map net (`policies.RLMove.ZONE_W`, set by the CPU player program); in zones 0 and 1 it plays RL
+movement model v3, since v1.2.23 the small net trained from it (see
+[below](#small-base-map-net-with-weights--101)).
 The net is v3 fine-tuned with PPO in zone 2 on game build 27087826 (1.2.0.5), with the same far view
 (`FAR_FROM_VIEW=1 FAR_MAX=48`). Series in zone 2 on build 27087826, seeds 101–200, RL CPUs with the jungle net against
 the same teams with v3:
@@ -86,6 +87,18 @@ players: two of each), 200 pairs per team size: 2 players wins 88 against 81, la
 players wins 75 against 63 (McNemar p 0.023), +0.45. Deaths of the human stand-in rose by 1.2% with 4 players (p 0.022),
 because a silesaurus that is no longer chased shoots at the humans. Zones 0 and 1 have no silesaurus and are unchanged.
 
+## Small base map net with weights -1/0/1
+
+Shipped since v1.2.23 as `move_rl.nn`; it plays zones 0 and 1. The net has the size and the inputs of RL movement model
+v3 (4 layers, d 256), but every weight of its layer matrices is -1, 0 or 1 with one scale per output; the activations keep
+15 bits. It was trained on the 9 move logits of v3 on recorded game states of zones 0 and 1 (KL loss, the quantization
+faded in over the first part of the training), without playing games of its own.
+
+The file is packed: five weights per byte, the embeddings in int8 with one scale per row, expanded in memory by the
+`brobot_nn` kernel when it loads. It has 755 492 bytes against 4 302 912 for v3 (739 248 against 3 939 952 in a zip); sha256
+`4518152fc9eaafbe095a67559c9598258fcb59c194de6acfb0475d9c331b4764`. The jungle net stays as it was, because the same
+change made it weaker there.
+
 ## RL movement model v3
 
 Shipped since v1.2.13. RL movement model v3 is v2 fine-tuned with PPO for 40 updates (rewards as for v2) with an honest
@@ -109,8 +122,8 @@ team sizes. RL movement model v3 meets it; it shows no significant gain.
 
 The RL movement model v3 weights (`move_rl.npz`, 12 737 312 bytes, sha256
 `cd314f74f54e650f5a47de5a210cea9abc570cfa41ea2853e4a1635fd0cc8d9b`) are attached to the GitHub release;
-`move_rl.nn` (4 302 912 bytes, sha256 `211960e9ab016676052f1bef40e0116ea35b819a57b217dbec2fe7c2c4d37974`) is in the
-release zip.
+its int8 export (4 302 912 bytes, sha256 `211960e9ab016676052f1bef40e0116ea35b819a57b217dbec2fe7c2c4d37974`) was
+`move_rl.nn` in the packages from v1.2.13 to v1.2.22.
 
 ## RL movement model v2
 
