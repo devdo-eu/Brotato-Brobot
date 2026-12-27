@@ -5,9 +5,12 @@
  * units busy: the dense tiles are 2 output blocks x 3 tokens x (hi, lo), or x 6 tokens with 8-bit activations, and the
  * sparse ones 6 (12) output blocks of one token. */
 
+/* the barrier keeps the product rounded before the sum: avx512f turns on fma in gcc, which would fuse the two (other logits than on
+ * the other paths) */
 #define VN_OUT(A, I, JB, CORR, SJ)                                                                                  \
     do {                                                                                                           \
         __m256 v_ = _mm256_mul_ps(_mm256_mul_ps(_mm256_cvtepi32_ps(_mm256_sub_epi32(A, CORR)), _mm256_set1_ps(Q->sa[I])), SJ); \
+        __asm__("" : "+v"(v_));                                                                                     \
         float *o_ = out + (size_t)(I) * N + (size_t)(JB) * 8;                                                      \
         _mm256_storeu_ps(o_, add ? _mm256_add_ps(_mm256_loadu_ps(o_), v_) : v_);                                   \
     } while (0)
