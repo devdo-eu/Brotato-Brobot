@@ -8,7 +8,7 @@ also the Python of the Windows package under Wine with brobot_nn.dll):
 the logits and V of the version 2 file with mlk_abits(8) on every path, bit for bit (random inputs); a version 2 file
 loaded after it goes back to 15 bits; a version 3 copy without the flag gives 15 bits; unknown flags (-5), version 4 (-2)
 and a cut file (-3) are rejected and Mlkc names the reason. --mlk3: the kernel expands the packed file to the bytes of
---mlk3-nn (unpack() in runs/ternary_00/src/warianty.py) and loads it; a copy with version 2 and flag byte 37 = 1 gives
+--mlk3-nn (the unpacked file of the same net) and loads it; a copy with version 2 and flag byte 37 = 1 gives
 8-bit activations; an unknown packing code, a bit width other than 8 (int8), 2 or 4 (bits) and 2 (base 3), a 2-bit
 code 3 (-5) and a cut file (-3) are rejected. --mlk3v3: the version 3 file with a packing per matrix (check_v3).
 Exit code 0 when everything holds.
@@ -70,8 +70,8 @@ def v3_layer0_start(p3):
 
 
 def check_v3(a, lib, res, tmp):
-    """MLK3 version 3 (a packing per matrix, 00 24.12): the expansion has the dimensions and the arrays (from byte 64)
-    of --mlk3v3-nn (MLK2 version 2 from k6_pack.py), the flag gives 8 bits and the logits of the version 2 file with
+    """MLK3 version 3 (a packing per matrix): the expansion has the dimensions and the arrays (from byte 64)
+    of --mlk3v3-nn (MLK2 version 2 of the same net), the flag gives 8 bits and the logits of the version 2 file with
     mlk_abits(8) on every path; bad tables, a v3 header with wp or wb, a cut table and a 4-bit code 15 are rejected."""
     p3 = open(a.mlk3v3, "rb").read()
     want = open(a.mlk3v3_nn, "rb").read()
@@ -115,7 +115,7 @@ def main():
     ap.add_argument("--mlk3")
     ap.add_argument("--mlk3-nn")
     ap.add_argument("--mlk3v3", help="MLK3 version 3 file (a packing per matrix)")
-    ap.add_argument("--mlk3v3-nn", help="its expansion as MLK2 version 2 (k6_pack.py)")
+    ap.add_argument("--mlk3v3-nn", help="the same net as MLK2 version 2")
     ap.add_argument("--n", type=int, default=40)
     a = ap.parse_args()
     lib = lib_open(a.lib)
@@ -176,7 +176,7 @@ def main():
         ok = ok and res["mlk3_expand"] == "identical" and k.abits == 15 and k8.abits == 8
         hdr = lambda wp, wb: p3[:34] + bytes([wp, wb]) + p3[36:]  # noqa: E731
         bad = [("code", p3[:34] + b"\x07" + p3[35:], -5), ("cut", p3[:-5], -3)]
-        # bit widths other than those warianty.py writes (8 int8, 2 or 4 bits, 2 base 3): -5, no shift by a bad width
+        # bit widths other than the allowed ones (8 int8, 2 or 4 bits, 2 base 3): -5, no shift by a bad width
         bad += [(f"wp{wp}_wb{wb}", hdr(wp, wb), -5) for wp, wb in ((0, 0), (0, 2), (1, 0), (1, 1), (1, 3), (1, 8), (1, 33),
                                                                   (1, 255), (2, 0), (2, 4))]
         if p3[34] == 1 and p3[35] == 2:

@@ -11,7 +11,7 @@ per process.
 int8 with a per-column scale amax/127 (np.round) as in mlmodel.save(fmt="int8"); embeddings, pi and v in float32, taken
 from an fp32 file without quantization (older .nn files have them quantized and still load). Version 3 = version 2 with
 int32 flags at offset 32, bit 0 = the net was trained for 8-bit activations: the kernel sets them on load (Mlkc.abits),
-so the caller does not set mlk_abits. The kernel also loads the packed "MLK3" files of runs/ternary_00 (weights in 2
+so the caller does not set mlk_abits. The kernel also loads the packed "MLK3" files (weights in 2
 bits or base 3, embeddings f16/i8, about 0.75 MB zipped for -1/0/1 weights) and expands them in memory. A file newer
 than the kernel (unknown version, flags or codes) gives a load error with its reason.
 """

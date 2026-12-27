@@ -14,11 +14,11 @@
  * (qk8) in the AVX2+FMA copy; forward 3.5 -> about 2.6-2.8 ms on 1 core.
  *  - in the last layer attention, o and MLP only for token 0 (the player), since the output takes x[0]; k and v from
  *    all tokens.
- * Faster again (23.12.2026, logits bit for bit with the previous version on 39 595 decisions of runs/ternary_00, VNNI,
+ * Faster again (23.12.2026, logits bit for bit with the previous version on 39 595 recorded decisions, VNNI,
  * AVX2 and scalar paths, .so and the .dll under Wine): activation quantization in AVX2 (quant16_avx2), the m2 product
  * without the +16384 offset with zero blocks skipped (mm_vnni16r; 88% of m2 input activations are zero after ReLU),
  * the AVX2 path with 8 outputs in lanes (mm_avx2x) and zero pairs skipped in m2, q of the last layer only for token 0.
- * Forward on 1 core (i9-13900K, WSL): move_rl VNNI 1.38 -> about 1.1 ms, AVX2 1.70 -> about 1.2 ms (runs/b6_nnspeed).
+ * Forward on 1 core (i9-13900K, WSL): move_rl VNNI 1.38 -> about 1.1 ms, AVX2 1.70 -> about 1.2 ms.
  * Measurement (u106 d256 L4, i9-13900K, 1 core, 2479 states): numpy fp32 median 6.45 ms, p99 16.8;
  * abits 15 VNNI 3.57 / 11.5 ms, AVX2 3.71 / 11.4 ms (KL vs fp32 0.00032, argmax 99.4%); abits 8 VNNI 2.44 / 10.0 ms
  * (KL 0.0047, argmax 98.4%). ml/mlk.c median 12 ms.
@@ -27,11 +27,11 @@
  * mm_scalar16, so the logits are bit for bit those of the scalar path of the same build when the build does not fuse
  * multiply-adds (clang, or -ffp-contract=off as in build_nn_mac.sh; gcc's default -ffp-contract=fast changes the last
  * bits of path 1).
- * Nets with 8-bit activations (24.12.2026, runs/b6_nntern/j8): a version 3 .nn file with flag bit 0 (or the packed
+ * Nets with 8-bit activations (24.12.2026): a version 3 .nn file with flag bit 0 (or the packed
  * MLK3 file with the flag) sets the 8-bit mode on load. On x86 the 8-bit products have 8 outputs in lanes (mm_v8 on
  * AVX-VNNI, mm_m8 on AVX2 for weights checked on load as |w| <= 7, else mm_avx2x on q widened to int16), quantization
  * in AVX2 (quant8_avx2) and q of the last layer only for token 0; the logits and V are bit for bit those of the
- * previous 8-bit kernels (mm_vnni / mm_avx2 of 23a63d5 with mlk_abits(8)) on every path. arm64 and the scalar path
+ * previous 8-bit kernels (mm_vnni / mm_avx2 with mlk_abits(8)) on every path. arm64 and the scalar path
  * keep the previous 8-bit code (quant, mm_scalar).
  * Build: build_nn.sh (Linux .so and Windows .dll with mingw), build_nn_mac.sh (macOS). */
 /* x86-64: the AVX2 / AVX-VNNI paths; arm64 (Apple Silicon, Linux aarch64): the NEON paths (NN_ARM); other CPUs build
@@ -202,7 +202,7 @@ API void mlk_set_layer(int l, const int8_t *qkv, const float *sqkv, const int8_t
  * are laid out as in version 2); flag bit 0: the net uses 8-bit activations (as mlk_abits(8)), other bits must be 0.
  * Loading a version 3 file sets the activation bits from the flag; a version 1 or 2 file loaded after it goes back to
  * 15 bits (otherwise versions 1 and 2 leave mlk_abits as it was, as before).
- * "MLK3": the packed file of runs/ternary_00 (warianty.py, k2_pack.py, k6_pack.py), expanded here to the version 2
+ * "MLK3": the packed weight file for nets with few weight levels, expanded here to the version 2
  * (MLK3 version 1) or version 3 (MLK3 versions 2 and 3, flags in byte 37) layout and loaded as such; see mlk3_expand.
  * Returns 0, -1 bad header, -2 bad version or dimensions, -3 bad size, -4 out of memory, -5 unknown flags or packed
  * format codes. */
@@ -281,22 +281,22 @@ API int mlk_load_mem(const void *buf, size_t size) {
     return 0;
 }
 
-/* MLK3, the packed file (runs/ternary_00/src/warianty.py build and unpack, krok2/k2_pack.py): "MLK3", int32 version
+/* MLK3, the packed weight file: "MLK3", int32 version
  * (1, 2 with flags, 3 with a packing per matrix), d, L, H, F, n_cat, n_typ, then 8 bytes: et (format of cat and
  * typ), em (inp, pi, v), wp (layer weights: 0 int8, 1 B bits, 2 base 3), wb (B), keep (1: typ stores only listed
- * rows), flags (versions 2 and 3: bit 0 = 8-bit activations; version 1: 0), 0, 0. Version 3 (agreed with 00 on
- * 24.12, krok6_dagger/k6_pack.py: layer 0 in 4 bits, the other layers -1/0/1) has wp = wb = 0 in the header and
+ * rows), flags (versions 2 and 3: bit 0 = 8-bit activations; version 1: 0), 0, 0. Version 3 (mixed nets,
+ * e.g. layer 0 in 4 bits and the other layers -1/0/1) has wp = wb = 0 in the header and
  * after it 8 L bytes, a pair (wp, wb) for each layer and matrix (qkv, o, m1, m2), with the pairs allowed in the
  * header of versions 1 and 2. Then without padding, in the order of the MLK2 arrays (with v):
  *  - embeddings: f32 (0) raw; f16 (1) IEEE half; i8 (2) int8 values, then fp32 scales: one per row, for pi one per
- *    column (9), for v one; value = (float)q * scale (code 3, fp8 in warianty.py, is not used in nets and gives -5);
+ *    column (9), for v one; value = (float)q * scale (code 3, fp8, is not used in nets and gives -5);
  *    typ with keep = 1: uint16 count, uint16 row numbers, then those rows; the other rows are 0;
  *  - layer matrices: int8 (wb 8), or B = wb bits per weight, wb 2 or 4 (little-endian bit stream, value = u - qmax,
  *    qmax = 2^(B-1) - 1, u > 2 qmax gives -5), or base 3 (wb 2; 5 weights per byte, digit j = byte / 3^j % 3,
  *    value = digit - 1), then the fp32 output scales;
  *  - LayerNorm and gf, bf: fp32.
- * Output: the MLK2 version 2 (MLK3 version 1) or version 3 bytes (MLK3 versions 2 and 3), the same as unpack() in
- * warianty.py (version 3: the arrays from byte 64 of the k6_pack.py expansion, which writes MLK2 version 2). With out = NULL
+ * Output: the MLK2 version 2 (MLK3 version 1) or version 3 bytes (MLK3 versions 2 and 3); the arrays
+ * from byte 64 are those of the MLK2 version 2 file of the same net. With out = NULL
  * only checks the input and returns the size; returns the size or the mlk_load_mem error code. */
 static float half_to_float(uint16_t h) {
     uint32_t s = (uint32_t)(h >> 15) << 31, e = (h >> 10) & 31, m = h & 1023, u;
@@ -323,7 +323,7 @@ static int64_t mlk3_expand(const uint8_t *b, size_t size, uint8_t *out, size_t c
         F <= 0 || nc <= 0 || nt <= 0 || nt > 65535)
         return -2;
     int et = b[32], em = b[33], wp = b[34], wb = b[35], keep = b[36], flags = b[37];
-    /* wb as warianty.py writes it: 8 for int8, 2 or 4 for bits, 2 for base 3 (review 47: no shift by a bad wb) */
+    /* allowed wb: 8 for int8, 2 or 4 for bits, 2 for base 3 (so no shift by a bad wb below) */
 #define BAD_PACK(p, w) ((p) > 2 || ((p) == 0 && (w) != 8) || ((p) == 1 && (w) != 2 && (w) != 4) || ((p) == 2 && (w) != 2))
     if (et > 2 || em > 2 || (ver < 3 && BAD_PACK(wp, wb)) || (ver == 3 && (wp || wb)) ||
         keep > 1 || b[38] || b[39] ||
@@ -543,7 +543,7 @@ static __attribute__((noinline)) void quant16_row(const float *r, int K, int i) 
  * exact, so the order does not matter), the scale in scalar code as in quant16, rounding with vcvtps2dq (round to
  * nearest even, like lrintf in the default rounding mode); for a finite row with sa >= FLT_MIN every |x * inv| <= qmax,
  * so the int16 pack does not saturate. A row with a NaN, an infinity or sa < FLT_MIN (inv infinite or huge) goes to
- * quant16_row: there vcvtps2dq and the pack give -32768 where (int16_t)lrintf gives 0 (review 47, 23.12.2026) */
+ * quant16_row: there vcvtps2dq and the pack give -32768 where (int16_t)lrintf gives 0 */
 #ifdef NN_X86
 __attribute__((target("avx2"), noinline)) static void quant16_avx2(const float *x, int n, int K) {
     float qmax = K <= 1024 ? 16383.0f : (float)(2147483647LL / (127LL * K));
@@ -810,7 +810,7 @@ __attribute__((target("avx2,avxvnni"))) static void mm_vnni16x(int n, int K, con
 /* Token groups of the product kernels below: 4 tokens while 4 are left, then single tokens (as in mm_vnni16x).
  * For the m2 input (after ReLU, so every activation >= 0) a list of the k blocks of each group with at least one
  * non-zero activation (bkl, count in bkn); a block that is zero in every token of the group adds 0 to the integer sum,
- * so skipping it does not change the result. About 88% of m2 input activations are zero (runs/b6_nnspeed). */
+ * so skipping it does not change the result. About 88% of m2 input activations are zero. */
 /* 4 bytes as one int32 (memcpy: no aliasing of the int16 / uint8 activation buffers through int32_t *) */
 static inline int32_t ld32(const void *p) {
     int32_t v;
@@ -984,11 +984,11 @@ static const int16_t *wil16(int l, int m, int N, int K) {
 
 /* 8-bit activations (mlk_abits(8) or flag bit 0 of a version 3 .nn file): products with 8 outputs in lanes, the same
  * integer sums as mm_vnni and mm_avx2 (8-bit branch of mm), conversion and scales in the order of put, so the logits
- * are bit for bit those of the previous 8-bit kernels (runs/b6_nntern, JADRO8.md).
+ * are bit for bit those of the previous 8-bit kernels.
  *  - wmax: the largest |w| of the matrix (checked once per loaded matrix);
  *  - weights in the wil layout (int8 [N/8][K/4][8][4], as mm_vnni16x). Weights packed as 2-bit planes and unpacked per
  *    block of 8 outputs were tried and were slower: the whole decision under Wine on AVX-VNNI 1.541 vs 1.524 ms, the
- *    forward on AVX2 0.99 vs 0.89 ms (tern_run, t3 net; runs/b6_nntern/j8, JADRO8.md), so the kernel keeps int8;
+ *    forward on AVX2 0.99 vs 0.89 ms (a -1/0/1 net), so the kernel keeps int8;
  *  - mm_v8 (AVX-VNNI): one vpdpbusd per 4 k, a = q + 128 with the correction 128 * row sum; on the m2 input (relu,
  *    q >= 0) a = q without a correction and k blocks that are zero in the whole token group skipped (nz_lists8);
  *  - mm_m8 (AVX2, |w| <= M8_WMAX): vpmaddubsw(u8, s8) gives the sum of a pair u * w in int16, at most
@@ -997,6 +997,7 @@ static const int16_t *wil16(int l, int m, int N, int K) {
  *    then vpmaddwd with ones into int32. The sums are exact integers, so the step does not change the result.
  * With larger weights the AVX2 path uses mm_avx2x on the 8-bit q (int16 in bq16). */
 #define M8_WMAX 7
+_Static_assert(M8_WMAX <= 64, "mm_m8: 510 * wmax must fit in int16, and m8_step must be at least 1");
 static int wmax(int l, int m, int N, int K) {
     if (M.wmx[l][m] < 0) {
         const int8_t *w = M.wq[l][m];
@@ -1339,7 +1340,7 @@ static inline int8x16_t neon_bc4(const int8_t *p) {
 }
 
 /* 128 * h + l modulo 2^32 in unsigned lanes: the sum fits in int32 (as on the other paths), 128 * h alone may not,
- * and a signed vector overflow or a left shift of a negative value is undefined in C (review 47) */
+ * and a signed vector overflow or a left shift of a negative value is undefined in C */
 static inline int32x4_t neon_hl(int32x4_t h, int32x4_t l) {
     return vreinterpretq_s32_u32(vaddq_u32(vshlq_n_u32(vreinterpretq_u32_s32(h), 7), vreinterpretq_u32_s32(l)));
 }
