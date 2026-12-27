@@ -116,7 +116,9 @@ static void nf_run(void) {
     nf_part(0);
 }
 
-/* threads of the forward, 1..NF_MAXT (1: no workers, the default); returns the number in use; other values only read */
+/* threads of the forward, 1..NF_MAXT (1: no workers, the default); returns the number in use; other values only read.
+ * The workers do not survive fork(): after it the forward of the child waits for them forever, so fork before the first call
+ * with t > 1 or start the child with exec. */
 API int mlk_threads(int t) {
     if (t < 1 || t > NF_MAXT) return nthr;
     while (nf_started < t) {

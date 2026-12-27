@@ -22,7 +22,8 @@
  * Measurement (u106 d256 L4, i9-13900K, 1 core, 2479 states): numpy fp32 median 6.45 ms, p99 16.8;
  * abits 15 VNNI 3.57 / 11.5 ms, AVX2 3.71 / 11.4 ms (KL vs fp32 0.00032, argmax 99.4%); abits 8 VNNI 2.44 / 10.0 ms
  * (KL 0.0047, argmax 98.4%). ml/mlk.c median 12 ms.
- * Weights are passed by the caller (ctypes) as pointers and must stay alive; matrices transposed [N][K]. Single thread.
+ * Weights are passed by the caller (ctypes) as pointers and must stay alive; matrices transposed [N][K]. One thread
+ * unless mlk_threads says otherwise (nn_fast_threads.h).
  * arm64 (24.12.2026): NEON products (vmlal_lane_s16, with FEAT_DotProd sdot) and quantization, the integer sums of
  * mm_scalar16, so the logits are bit for bit those of the scalar path of the same build when the build does not fuse
  * multiply-adds (clang, or -ffp-contract=off as in build_nn_mac.sh; gcc's default -ffp-contract=fast changes the last

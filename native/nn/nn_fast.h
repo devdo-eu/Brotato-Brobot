@@ -49,7 +49,7 @@ static void nf_alloc(int n, int d) {
     nf_s = al64(sizeof(float) * 8 * ((size_t)n + 8));
     nf_rows = n / 6 + 4;
     size_t R = nf_rows, D = d;
-    nf_stride = R * D * (4 + 4 + 8 + 4 + 4 + 16) + R * 8 + D * 32 + 32 * ((size_t)n + 8) + 16 * 64;
+    nf_stride = (R * D * (4 + 4 + 8 + 4 + 4 + 16) + R * 8 + D * 32 + 32 * ((size_t)n + 8) + 16 * 64 + 63) & ~(size_t)63;
     nf_scr = nthr > 1 ? al64(nf_stride * nthr) : NULL;
 }
 

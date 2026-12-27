@@ -1,6 +1,29 @@
-/* expf for 8 floats: the algorithm of glibc's expf (sysdeps/ieee754/flt-32/e_expf.c, from Arm Optimized Routines) in
- * double, with the FMA contractions of its x86-64 FMA variant. Checked on every float from -110 to 0 against
- * expf of glibc 2.39 (runs of exp_pelny.c). Only for x <= 0 (and NaN): x < -103.97 gives 0. */
+/* expf for 8 floats, ported to AVX2 and FMA from Arm Optimized Routines (math/expf.c and math/exp2f_data.c, tag v21.02,
+ * https://github.com/ARM-software/optimized-routines), only for x <= 0 and NaN: x < -103.97 gives 0. The result has the
+ * same bits as expf of glibc 2.39 on every float x <= 0.
+ *
+ * The original code and its table are under the MIT License:
+ *
+ * Copyright (c) 2017-2019, Arm Limited.
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ */
 static const uint64_t nf_exp_tab[32] = {
     0x3ff0000000000000ULL, 0x3fefd9b0d3158574ULL, 0x3fefb5586cf9890fULL, 0x3fef9301d0125b51ULL,
     0x3fef72b83c7d517bULL, 0x3fef54873168b9aaULL, 0x3fef387a6e756238ULL, 0x3fef1e9df51fdee1ULL,
