@@ -339,7 +339,7 @@ rl_stage shop_rl.npz shop 1 && { RL_ENV+=("MLSHOP_RL_WEIGHTS=$RL_WORK/shop_rl.np
 # the zone 2 file is used by Brobot when it is next to move_rl.nn; it is checked only when its pin is listed
 [ -n "$(rl_pin brobot_nn_z2)" ] && { rl_stage move_rl_z2.nn brobot_nn_z2 0 && RL_OK=1; }
 if [ "$RL_OK" = 1 ]; then
-    NN_ID=$(cd "$DIR/nn" && shasum -a 256 nn_move.c nn_shop.c build_nn_mac.sh | cut -d' ' -f1 | tr '\n' ' ')
+    NN_ID=$(cd "$DIR/nn" && shasum -a 256 nn_move.c nn_fast*.h nn_shop.c build_nn_mac.sh | cut -d' ' -f1 | tr '\n' ' ')
     if [ ! -f "$RL_WORK/brobot_nn.so" ] || [ "$(cat "$WORK/.kernel" 2>/dev/null)" != "$NN_ID" ]; then
         command -v clang >/dev/null 2>&1 || fail "$(T "Brak kompilatora clang: zainstaluj narzędzia wiersza "\
 "poleceń Xcode: xcode-select --install" "clang not found: install the Xcode command line tools: xcode-select "\
