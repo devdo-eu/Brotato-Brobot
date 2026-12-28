@@ -137,3 +137,42 @@ for drop in (None, 134479):
     assert res0[0] == "stuck" and res1[0] == "not stuck", (res0, res1)
 kinematics.DETOUR_ENDS = True
 print("ok")
+
+# 8. HOLE_MASK: a net without holes in its input takes, at the edge of a hole, its next direction in which the character moves.
+# The kernel is replaced by fixed logits, state S118 with the character moved relative to the first hole.
+
+
+class Kernel:
+    has_value = False
+
+    def __init__(self, order):
+        self.lg = [0.0] * 9
+        for i, d in enumerate(order):
+            self.lg[d] = 9.0 - i
+
+    def forward_v(self, *x):
+        return self.lg, 0.0
+
+
+def nn_dir(order, y_off, mask, h=0):
+    m = policies.NNMove.__new__(policies.NNMove)
+    m.k, m.ext, m.seed, m.rng, m.prev_dir, m.last_note, m.last, m.HOLE_MASK = Kernel(order), False, 1, None, 0, None, None, mask
+    s = json.loads(json.dumps(S118))
+    (ax, ay), (bx, _), R = kinematics.holes(s)[h]
+    p = s["player"]
+    ox, oy = (ax + bx) / 2 - p["pos"][0], ay - R - y_off - p["pos"][1]  # above the middle of the capsule, y_off px from its edge
+    p["pos"] = [p["pos"][0] + ox, p["pos"][1] + oy]
+    p["body"][0] = [p["body"][0][0] + ox, p["body"][0][1] + oy]
+    return m.decide(s)["dir"], m.prev_dir
+
+
+assert nn_dir([5, 1], 0.5, 0) == (5, 5)  # off: into the hole, as before
+assert nn_dir([5, 1], 0.5, 0.5) == (1, 1)  # straight down into the hole stands still, the next direction is up
+assert nn_dir([5, 0, 6, 1], 0.5, 0.5) == (6, 6)  # standing in second place is skipped, the diagonal slides
+assert nn_dir([5, 1], 15.0, 0.5) == (1, 1)  # the last 15 px to the edge are less than half a step
+assert nn_dir([5, 1], 200.0, 0.5) == (5, 5)  # far from the hole nothing changes
+assert nn_dir([4, 1], 0.5, 0.5) == (4, 4)  # a diagonal along the edge stays
+assert nn_dir([0, 1], 0.5, 0.5) == (0, 0)  # standing chosen by the net stays
+assert nn_dir([5, 1], -20.0, 0.5) == (5, 5)  # body already in the hole: the usual choice
+assert nn_dir([5, 1], 0.5, 9.0) == (5, 5)  # no direction reaches the threshold: the usual choice
+print("HOLE_MASK ok")

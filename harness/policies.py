@@ -1424,6 +1424,10 @@ class NNMove:
     # enemy_far tokens (encode). Weights trained with these settings need the same ones in the game (the RL movement model v3
     # weights since v1.2.13: --move-set FAR_FROM_VIEW=1 FAR_MAX=48, set by Brobot.exe for rl)
     FAR_FROM_VIEW, FAR_MAX = 0, 0
+    # HOLE_MASK=k: the net does not see the jungle holes and stands at their edge. When the chosen direction would move the
+    # character by less than k of a normal step (kinematics.hole_free), the next direction of the net that moves it wins.
+    # 0 = decisions unchanged bit for bit. No effect with SAMPLE (the learner takes lp from the full distribution).
+    HOLE_MASK = 0
 
     def __init__(self, seed, model=None, **_):
         import encode
@@ -1468,8 +1472,22 @@ class NNMove:
             self.last = {"lp": round(float(lp[d]), 5), "v": round(float(v), 5)}
         else:
             d = int(max(range(9), key=lambda i: (lg[i], -i)))
+            if self.HOLE_MASK and d and s.get("holes"):
+                d = self._hole_dir(s, lg, d)
         self.prev_dir = d
         return {"dir": d}
+
+    def _hole_dir(self, s, lg, d):
+        """Direction d or the next one by the logits lg in which the character moves (HOLE_MASK). Standing still stays only
+        when the net chose it itself. With all directions blocked, or the body already in a hole: d."""
+        hl = kinematics.holes(s)
+        (x, y), step = s["player"]["pos"], s["player"]["speed"] * 0.1
+        if kinematics.hole_free(x, y, *DIRS[d], step, hl, self.HOLE_MASK):
+            return d
+        for i in sorted(range(1, 9), key=lambda i: (-lg[i], i)):
+            if i != d and kinematics.hole_free(x, y, *DIRS[i], step, hl, self.HOLE_MASK):
+                return i
+        return d
 
 
 class RLFruitHelper(HelperMove):
@@ -1506,7 +1524,7 @@ class RLMove:
     RL_FRUIT, RF_R = 0, 300.0
     # ZONE_W (v1.2.15, a separate jungle net): on set_zone(z) the model from <weights>_z<z><ext> next to the base weights
     # (e.g. move_rl_z2.nn next to move_rl.nn) when that file exists, otherwise the base weights. NNMove settings from
-    # --move-set (FAR_FROM_VIEW, FAR_MAX, SAMPLE, TEMP) and the previous direction carry over to the new model. 0 = unchanged.
+    # --move-set (FAR_FROM_VIEW, FAR_MAX, HOLE_MASK, SAMPLE, TEMP) and the previous direction carry over to the new model. 0 = unchanged.
     ZONE_W = 0
     # zones with their own net in the release (move_rl_z1.nn, move_rl_z2.nn): a missing file is noted in the log once
     ZONE_FILES = (1, 2)
@@ -1553,6 +1571,15 @@ class RLMove:
         if self.ml is not None:
             self.ml.FAR_MAX = v
 
+    @property
+    def HOLE_MASK(self):
+        return self.ml.HOLE_MASK if self.ml is not None else NNMove.HOLE_MASK
+
+    @HOLE_MASK.setter
+    def HOLE_MASK(self, v):
+        if self.ml is not None:
+            self.ml.HOLE_MASK = v
+
     def set_zone(self, z):
         self.helper.set_zone(z)
         if self.ZONE_W and self.ml is not None:
@@ -1584,7 +1611,7 @@ class RLMove:
                 q = self._base if p != self._base else self._ml_path
                 print(f"{self.NOTE}: zone {z} model unavailable ({ascii(e)}), use {os.path.basename(q)}", flush=True)
                 p = q
-        for k in ("FAR_FROM_VIEW", "FAR_MAX", "SAMPLE", "TEMP"):  # --move-set settings on the instance
+        for k in ("FAR_FROM_VIEW", "FAR_MAX", "HOLE_MASK", "SAMPLE", "TEMP"):  # --move-set settings on the instance
             if k in vars(old):
                 setattr(new, k, vars(old)[k])
         new.prev_dir = old.prev_dir

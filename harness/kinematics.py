@@ -163,6 +163,20 @@ def hole_step(x, y, dx, dy, s, hl):
     return push_out(x + dx * s, y + dy * s, hl)
 
 
+def hole_free(x, y, dx, dy, s, hl, k, n=6):
+    """True when a step of s px in direction (dx, dy) moves the character by at least k * s with holes hl (hole_step over n
+    frames, a 0.1 s decision). A body already inside a capsule (deeper than 3 px) gives True: hole_step does not describe the
+    game there. Agreement with the game at the edge of a hole (90 games): 100% for an angle to the normal of 0-15 degrees,
+    61-75% for 15-30, at most 8% above 30."""
+    x0, y0 = x, y
+    for (ax, ay), (bx, by), R in hl:
+        if seg_dist(x, y, [(ax, ay), (bx, by)]) < R - 3.0:
+            return True
+    for _ in range(n):
+        x, y = hole_step(x, y, dx, dy, s / n, hl)
+    return math.hypot(x - x0, y - y0) >= k * s
+
+
 def seg_seg_dist(p, q, a, b):
     """Distance between segments p–q and a–b (0 if they intersect)."""
     def orient(o, s, t):
