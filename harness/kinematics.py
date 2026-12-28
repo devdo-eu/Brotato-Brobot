@@ -879,7 +879,7 @@ CHG_VIEW_PAD = 100.0
 def threat_view(s, r=THREAT_R, late=0.0, wave=0):
     """State without enemies and projectiles farther than r from the character pos (an object stays when it touches the circle with its own radius);
     from wave wave the late radius (when late > 0 and wave > 0). Radius <= 0 returns s unchanged. Returns a copy; adds
-    threat_r (radius of the current wave) and enemies_seen (enemies before the cutoff)."""
+    threat_r (radius of the current wave), enemies_seen and projectiles_seen (enemies and projectiles before the cutoff)."""
     if late and late > 0 and wave and (s.get("wave") or 1) >= wave:
         r = late
     if not r or r <= 0:
@@ -890,8 +890,9 @@ def threat_view(s, r=THREAT_R, late=0.0, wave=0):
         return math.hypot(pos[0] - px, pos[1] - py) <= r + rr
 
     out = dict(s)
-    # enemies in the player view before the cutoff: (solo does not read this field)
+    # enemies in the player view before the cutoff (solo does not read this field)
     out["enemies_seen"] = s["enemies"]
+    out["projectiles_seen"] = s["projectiles"]  # same for projectiles, read only by encode(ext=True)
     b = bounds(s)
 
     def near_e(e):

@@ -134,7 +134,9 @@ def export_bin(model, out, abits=15):
 
 
 class Mlkc:
-    def __init__(self, lib=None, weights=None):
+    def __init__(self, lib=None, weights=None, check=None):
+        """check(F, n_cat, n_typ) runs on the file header before the kernel loads the weights. The kernel holds one net per
+        process, so when check raises, the net loaded before (e.g. the base map net while a zone net is tried) plays on."""
         self.lib_path, self.weights_path = lib or default_lib(), weights or default_weights()
         for f in (self.lib_path, self.weights_path):
             if not os.path.isfile(f):
@@ -150,6 +152,8 @@ class Mlkc:
         else:
             with open(self.weights_path, "rb") as fh:
                 raw = fh.read()
+        if check and len(raw) >= 32:  # MLK2 and MLK3 start alike; a shorter file is rejected by the kernel
+            check(*struct.unpack("<3i", raw[20:32]))
         rc = self.lib.mlk_load_mem(raw, len(raw))
         if rc != 0:
             raise ValueError(f"{self.weights_path}: {LOAD_ERR.get(rc, rc)}")

@@ -1428,10 +1428,14 @@ class NNMove:
     def __init__(self, seed, model=None, **_):
         import encode
         import nn_move
-        self.k = nn_move.Mlkc(weights=model or None)
-        if (self.k.F, self.k.n_cat, self.k.n_typ) != (encode.F, len(encode.CATS), encode.N_TYPES):
-            raise ValueError(f"model {self.k.weights_path}: F={self.k.F}, categories {self.k.n_cat}, types {self.k.n_typ}; "
-                             f"encode v{getattr(encode, 'VERSION', 1)}: F={encode.F}, {len(encode.CATS)}, {encode.N_TYPES}")
+        f_ext = encode.F_BASE + encode.F_EXT
+
+        def check(F, n_cat, n_typ):
+            if F not in (encode.F_BASE, f_ext) or (n_cat, n_typ) != (len(encode.CATS), encode.N_TYPES):
+                raise ValueError(f"model {model or nn_move.default_weights()}: F={F}, categories {n_cat}, types {n_typ}; encode "
+                                 f"v{encode.VERSION}: F={encode.F_BASE} or {f_ext}, {len(encode.CATS)}, {encode.N_TYPES}")
+        self.k = nn_move.Mlkc(weights=model or None, check=check)
+        self.ext = self.k.F == f_ext  # the input layout follows from the weights file
         # ASCII only: in --replay mode Brobot.exe on Windows writes to a cp1252 console
         print(f"NNMove: {self.k.weights_path} d={self.k.d} L={self.k.L} path={self.k.path} value={self.k.has_value}",
               flush=True)
@@ -1444,9 +1448,10 @@ class NNMove:
             if not getattr(self, "_far_logged", False):
                 self._far_logged = True
                 print(f"NNMove: far_from_view={int(self.FAR_FROM_VIEW)} far_max={int(self.FAR_MAX)}", flush=True)
-            x = encode.encode(s, self.prev_dir, far_from_view=bool(self.FAR_FROM_VIEW), far_max=int(self.FAR_MAX))
+            x = encode.encode(s, self.prev_dir, far_from_view=bool(self.FAR_FROM_VIEW), far_max=int(self.FAR_MAX),
+                              ext=self.ext)
         else:
-            x = encode.encode(s, self.prev_dir)
+            x = encode.encode(s, self.prev_dir, ext=self.ext)
         lg, v = self.k.forward_v(*x)
         if self.SAMPLE:
             import os
@@ -1503,8 +1508,8 @@ class RLMove:
     # (e.g. move_rl_z2.nn next to move_rl.nn) when that file exists, otherwise the base weights. NNMove settings from
     # --move-set (FAR_FROM_VIEW, FAR_MAX, SAMPLE, TEMP) and the previous direction carry over to the new model. 0 = unchanged.
     ZONE_W = 0
-    # zones with their own net in the release (move_rl_z2.nn): a missing file is noted in the log once
-    ZONE_FILES = (2,)
+    # zones with their own net in the release (move_rl_z1.nn, move_rl_z2.nn): a missing file is noted in the log once
+    ZONE_FILES = (1, 2)
 
     def __init__(self, seed, model=None, **_):
         import nn_move

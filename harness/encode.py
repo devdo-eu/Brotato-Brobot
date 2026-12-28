@@ -11,12 +11,20 @@ as a separate category enemy_far, materials as clusters in 150 px cells from the
 choice), trees, fruits and spawn markers from the *_all fields, enemy charge and shot fields (time, range, cooldown,
 shot_in, recover_left, move_target), previous direction one-hot. F 24 → 32.
 Without numpy: a list of lists, so that Brobot.exe does not need it; training converts it to arrays.
+
+Extended layout, encode(..., ext=True), used by the Abyss net: F_EXT more columns per token (F 32 -> 48), filled in the rows
+of projectiles (ext_proj) and enemies (ext_enemy); each has its own columns, because all categories share the input matrix.
+The first 32 columns are bit for bit those without ext. Two things change in the tokens: projectiles outside the view radius
+that will pass the player closer than EXT_R within EXT_T s are added (threat_view cuts by the current position), and the
+types in EXT_ID get their own type row (their hash collides with another enemy of the same map). NNMove picks the layout
+from F in the weights file.
 """
 import math
 import zlib
 
 VERSION = 2
 F = 32
+F_BASE, F_EXT = 32, 16  # columns of the base layout and those added by ext
 N_TOK = 128
 CATS = ("player", "enemy", "projectile", "birth", "puddle", "neutral", "consumable", "ally", "material", "enemy_far")
 # limits at N_TOK 128 (player 1 + 127)
@@ -63,6 +71,88 @@ def _f(x, default=0.0):
     return default if x is None else float(x)
 
 
+_ZEXT = [0.0] * F_EXT
+EXT_T, EXT_R = 0.6, 150.0
+# diplocaulus_stats and scaled_goblin_shark_stats (Abyss) have the same hash; no type of the three maps uses row 1019
+EXT_ID = {"diplocaulus_stats": 1019}
+SEG_CLIP = 4.0
+
+
+def _clip(x, c):
+    return c if x > c else -c if x < -c else x
+
+
+def _seg_near(seg, px, py):
+    """(point of the segment closest to (px, py), its squared length)."""
+    (ax, ay), (bx, by) = seg
+    vx, vy = bx - ax, by - ay
+    L2 = vx * vx + vy * vy
+    u = 0.0 if L2 <= 0 else min(max(((px - ax) * vx + (py - ay) * vy) / L2, 0.0), 1.0)
+    return ax + u * vx, ay + u * vy, L2
+
+
+def _ext_far(s, px, py):
+    """On-screen projectiles (projectiles_seen) cut by threat_view whose path or slash segment comes close to the player."""
+    near = {id(q) for q in s.get("projectiles") or []}
+    out = []
+    for q in s.get("projectiles_seen") or []:
+        if id(q) in near:
+            continue
+        sl, om, ce = q.get("slash"), q.get("omega"), q.get("center")
+        if om and ce:  # orbiting projectile: the arc of its path in chords, the centre stands still
+            R, a0 = math.hypot(q["pos"][0] - ce[0], q["pos"][1] - ce[1]), math.atan2(q["pos"][1] - ce[1], q["pos"][0] - ce[0])
+            if any(math.hypot(ce[0] + R * math.cos(a0 + om * EXT_T * k / 6) - px,
+                              ce[1] + R * math.sin(a0 + om * EXT_T * k / 6) - py) <= EXT_R for k in range(7)):
+                out.append(q)
+            continue
+        if isinstance(sl, dict) and sl.get("seg"):
+            seg = sl["seg"]
+        else:
+            (ax, ay), v = q["pos"], q.get("vel") or (0.0, 0.0)
+            seg = (ax, ay), (ax + v[0] * EXT_T, ay + v[1] * EXT_T)
+        x, y, _ = _seg_near(seg, px, py)
+        if math.hypot(x - px, y - py) <= EXT_R:
+            out.append(q)
+    return out
+
+
+def ext_proj(q, px, py):
+    """Columns 0-12 of a projectile: a slash has t_on, t_off, the point of seg closest to the player, direction, half length,
+    half width and active; a pillar and other projectiles being announced t_on = t_active; an orbiting projectile omega,
+    the centre and the radius of its path."""
+    r = [0.0] * F_EXT
+    sl = q.get("slash")
+    if isinstance(sl, dict) and sl.get("seg"):
+        x, y, L2 = _seg_near(sl["seg"], px, py)
+        d = sl.get("dir") or (0.0, 0.0)
+        r[0], r[1] = _clip(_f(sl.get("t_on")), 5.0), _clip(_f(sl.get("t_off")), 5.0)
+        r[2], r[3] = _clip((x - px) / SCALE, SEG_CLIP), _clip((y - py) / SCALE, SEG_CLIP)
+        r[4], r[5] = _f(d[0]), _f(d[1])
+        r[6], r[7], r[8] = _clip(math.sqrt(L2) / 2.0 / SCALE, SEG_CLIP), _f(sl.get("half_w")) / 50.0, float(bool(sl.get("active")))
+    elif q.get("arming"):
+        r[0] = _clip(_f(q.get("t_active")), 5.0)
+    c = q.get("center")
+    if c:
+        r[9] = _clip(_f(q.get("omega")) / 3.0, 5.0)
+        r[10], r[11] = _clip((c[0] - px) / SCALE, SEG_CLIP), _clip((c[1] - py) / SCALE, SEG_CLIP)
+        r[12] = _clip(_f(q.get("orbit_r")) / SCALE, SEG_CLIP)
+    return r
+
+
+def ext_enemy(e):
+    """Columns 13-15 of an enemy: y offset of the hitbox from pos (contact counts from hit_pos), time to the next shot and
+    shot range."""
+    r = [0.0] * F_EXT
+    h = e.get("hit_pos")
+    if h:
+        r[13] = _clip((h[1] - e["pos"][1]) / 50.0, 4.0)
+    if e.get("attack") == "shoot":
+        r[14] = min(_f(e.get("shoot_cd")), 10.0) / 5.0
+        sr = e.get("shoot_range")
+        r[15] = _clip(_f(sr[1]) / SCALE, SEG_CLIP) if isinstance(sr, (list, tuple)) and len(sr) > 1 else 0.0
+    return r
+
+
 def _is_laser(q):
     sl = q.get("slash")
     return bool(q.get("laser")) and isinstance(sl, dict) and bool(sl.get("seg"))
@@ -100,13 +190,15 @@ def _enemy_row(e, px, py, me):
                  (mt[0] - px) / SCALE if mt else 0.0, (mt[1] - py) / SCALE if mt else 0.0))
 
 
-def encode(s, prev_dir=0, n_tok=N_TOK, far_from_view=False, far_max=0):
+def encode(s, prev_dir=0, n_tok=N_TOK, far_from_view=False, far_max=0, ext=False):
     """Returns (feat [n][F], cat [n], type [n]) for n <= n_tok tokens; padding is done by the trainer or the runtime. With n_tok
     smaller than N_TOK the category limits are scaled proportionally (at least 1).
     far_from_view=True: enemy_far only from the player's view (enemies_seen from threat_view, i.e. the screen frame and fog
     of honest_view), without the enemies of the whole map. far_max > 0: limit of enemy_far instead of CAP (e.g. 48, up to
     N_TOK - 24 + far_max tokens in all). The weights need no change: the network has no position embeddings, so any number
-    of tokens works. With the defaults the encoder is bit for bit as before."""
+    of tokens works. ext=True: rows of F_BASE + F_EXT columns (see the module description). With the defaults the encoder
+    is bit for bit as before."""
+    xr = {}  # row number -> ext columns
     cap = {k: max(1, v * n_tok // N_TOK) for k, v in CAP.items()}
     if far_max:
         cap["enemy_far"] = max(1, far_max * n_tok // N_TOK)
@@ -132,26 +224,35 @@ def encode(s, prev_dir=0, n_tok=N_TOK, far_from_view=False, far_max=0):
     me = s.get("self_index")
     near = s.get("enemies") or []
     for e in _sorted(near, px, py, cap["enemy"]):
+        if ext:
+            xr[len(feat)] = ext_enemy(e)
         feat.append(_enemy_row(e, px, py, me))
         cat.append(1)
-        typ.append(type_id(e.get("type")))
+        typ.append(ext and EXT_ID.get(e.get("type")) or type_id(e.get("type")))
     ids = {e.get("id") for e in near}
     src = (s.get("enemies_seen") if "enemies_seen" in s else near) if far_from_view else (s.get("enemies_all") or s.get("enemies_seen"))
     far = [e for e in (src or []) if e.get("id") not in ids]
     for e in _sorted(far, px, py, cap["enemy_far"]):
+        if ext:
+            xr[len(feat)] = ext_enemy(e)
         feat.append(_enemy_row(e, px, py, me))
         cat.append(9)
-        typ.append(type_id(e.get("type")))
+        typ.append(ext and EXT_ID.get(e.get("type")) or type_id(e.get("type")))
     # Laser (the tyrannosaurus of wave 20 in zone 2): the token sits at the point of the beam slash.seg closest to the
     # player (pos of a laser is its origin, often off the map), projectiles sort by that point, and fields 11-17 carry the
     # laser features. Other projectiles encode bit for bit as before (fields 11-17 zero).
     prj = [(_laser_pt(q, px, py) or q["pos"], q) for q in s.get("projectiles") or []]
     prj = sorted(prj, key=lambda t: (t[0][0] - px) ** 2 + (t[0][1] - py) ** 2)[:cap["projectile"]]
+    if ext:
+        pf = sorted(_ext_far(s, px, py), key=lambda q: (q["pos"][0] - px) ** 2 + (q["pos"][1] - py) ** 2)
+        prj += [(q["pos"], q) for q in pf[:cap["projectile"] - len(prj)]]
     for (qx, qy), q in prj:
         dx, dy = (qx - px) / SCALE, (qy - py) / SCALE
         vx, vy = q.get("vel") or (0.0, 0.0)
         sl = q["slash"] if _is_laser(q) else None
         dr = (sl.get("dir") or (0.0, 0.0)) if sl else (0.0, 0.0)
+        if ext:
+            xr[len(feat)] = ext_proj(q, px, py)
         feat.append(_row(dx, dy, vx / SCALE, vy / SCALE, q.get("r") or 0.0,
                          ((q.get("dmg") or 0) / 50.0, bool(q.get("sinus")), bool(q.get("slash")), bool(q.get("rotating")),
                           bool(q.get("arming")))
@@ -200,4 +301,7 @@ def encode(s, prev_dir=0, n_tok=N_TOK, far_from_view=False, far_max=0):
                          extra=((a.get("hp") or 0) / max(a.get("max_hp") or 1, 1), bool(a.get("alive", True)))))
         cat.append(7)
         typ.append(0)
+    if ext:
+        for i, row in enumerate(feat):
+            row.extend(xr.get(i, _ZEXT))
     return feat[:n_tok], cat[:n_tok], typ[:n_tok]
