@@ -170,6 +170,8 @@ class Mlkc:
         if os.environ.get("BROBOT_NN_FORCE_PATH", "") != "":
             self.lib.mlk_force(int(os.environ["BROBOT_NN_FORCE_PATH"]))
         self.path = PATHS.get(self.lib.mlk_path(), "?")
+        if ARM and self.abits == 8:  # the NEON products take 15-bit activations; an 8-bit net runs the portable C code
+            self.path = PATHS[0]
         self._lg, self._v = (C.c_float * 9)(), C.c_float(0.0)
 
     def forward_v(self, feat, cat, typ):

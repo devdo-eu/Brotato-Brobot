@@ -72,10 +72,13 @@ with `shasum -a 256` against the `brobot_nn`, `shop`, `brobot_nn_z1` and `brobot
   the game starts anyway; RL CPUs then play like Helper (Brobot's own fallback).
 - At the first start with checked weights the launcher builds the RL kernel `rl/brobot_nn.so` with `clang`
   (`native/nn/build_nn_mac.sh`). It is rebuilt only when the kernel sources change.
-- On Apple Silicon the kernel uses NEON products (with the sdot instructions, which every Apple M chip has; the log
-  line `NNMove: ... path=neon-dotprod`). The logits are bit for bit those of the portable scalar path of the same
-  build, so the moves do not change. Up to v1.2.22 the kernel ran only the scalar code there: in a 2-wave headless
-  test game an RL move decision took a median 8.4 ms (95th percentile 14.8 ms, max 24 ms) on an M1.
+- On Apple Silicon the kernel uses NEON products for nets with 15-bit activations (since v1.3.0 the base map net), with
+  the sdot instructions, which every Apple M chip has; the log line is `NNMove: ... path=neon-dotprod`. The logits are
+  bit for bit those of the portable scalar path of the same build, so the moves do not change. Nets with 8-bit
+  activations (the abyss and jungle nets) run the portable C code (`path=scalar`). Up to v1.2.22 the kernel ran only
+  the portable code, with 15 bits: in a 2-wave headless test game an RL move decision took a median 8.4 ms (95th
+  percentile 14.8 ms, max 24 ms) on an M1. The 8-bit nets need less: on an x86-64 PC forced to the portable code, a
+  decision takes 0.57-0.60 of the time of the v1.2.22 kernel and nets. The v1.3.0 times on a Mac are not measured yet.
 - `native/nn/time_nn_mac.sh [RL_DIR]` builds the kernel in a temporary folder and times the scalar path against the
   NEON paths on synthetic states, with a bit-for-bit check of the logits (exit code 0 when they match). Its output
   has no host name, user or path.

@@ -66,6 +66,7 @@ def run(lib, weights, n, warm, seed):
                 same[p] += out[p] == out[0]
     k.lib.mlk_force(-1)
     res = {"model": os.path.basename(weights), "arch": platform.machine(), "auto_path": nn_move.PATHS.get(auto, "?"),
+           "activation_bits": k.abits,
            "states": len(S), "warm": warm}
     m0 = sum(T[0]) / len(T[0])
     for p in paths:
