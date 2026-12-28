@@ -76,6 +76,7 @@ cd native && python3 test_brobot_main.py && python3 defaults_test.py && python3 
 BROBOT_NN_LIB=dist/ml/brobot_nn.so BROBOT_NN_RL_TEST=<move_rl.nn> python3 native/test_rl_fallback.py <game dir with states.jsonl.gz>
 BROBOT_NN_LIB=dist/ml/brobot_nn.so python3 native/test_shop_s3.py shop_rl_v1_int8.npz <game dirs with msgs.jsonl.gz>
 BROBOT_NN_LIB=dist/ml/brobot_nn.so python3 native/test_shop_s4.py shop_rl_v2_int8.npz <CPU player dirs with teacher.jsonl.gz>
+BROBOT_NN_LIB=dist/ml/brobot_nn.so python3 native/test_shop_file.py shop_rl.npz
 python3 native/test_start_brobot_mac.py && python3 native/test_watch_game_mac.py && python3 native/nn/test_build_nn_mac.py   # macOS
 ```
 
@@ -85,4 +86,6 @@ the extended layout. `test_encode_ext.py` checks that layout (`encode(ext=True)`
 `test_holes.py` checks the hole layout as well (`encode(hole=True)`, F 51).
 `test_shop_s3.py` (image `Dockerfile.ml`) compares the C shop kernel with the numpy model and checks that the RL shop
 without weights, or with broken ones, buys like `helper_shop`. `test_shop_s4.py` does the same for the S4d weights on
-shop, level-up and crate states, and also checks that the model rerolls level-ups.
+shop, level-up and crate states, and also checks that the model rerolls level-ups. `test_shop_file.py`
+loads 1500 randomly damaged copies of the shop weights and copies with damaged zip headers; the RL shop must fall back to
+`helper_shop` with a log line and never raise.
