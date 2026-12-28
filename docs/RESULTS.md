@@ -132,6 +132,15 @@ The file is packed: five weights per byte, the embeddings in int8 with one scale
 `4518152fc9eaafbe095a67559c9598258fcb59c194de6acfb0475d9c331b4764`. The jungle net stays as it was, because the same
 change made it weaker there.
 
+## Speed of the movement kernel
+
+Since v1.3.0 the C kernel `brobot_nn` runs the RL movement nets 1.5 to 1.75 times as fast as in v1.2.22. Measured on one
+x86-64 PC core with other work running next to it, the v1.2.22 nets of the base map and the jungle, 991 recorded game
+states, old and new kernel in turn, median of the ratio over 8 rounds: 1.50 and 1.70 with AVX-VNNI, 1.74 and 1.75 with
+AVX2. The Linux library gives bit for bit the same logits as in v1.2.22. In the Windows library up to 0.62% of the
+logits differ, by at most 0.002, because the exponential function is now the same on both systems; the chosen direction
+was the same in every compared state.
+
 ## RL movement model v3
 
 Shipped since v1.2.13. RL movement model v3 is v2 fine-tuned with PPO for 40 updates (rewards as for v2) with an honest
