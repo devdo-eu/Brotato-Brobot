@@ -1571,15 +1571,19 @@ class RLMove:
             self._zone_noted.add(z)
             root, ext = os.path.splitext(self._base)
             print(f"{self.NOTE}: zone {z} model {os.path.basename(f'{root}_z{z}{ext}')} missing, "
-                  f"keep {os.path.basename(self._ml_path)}", flush=True)
-        if p == self._ml_path:
-            return
+                  f"use {os.path.basename(self._base)}", flush=True)
         old = self.ml
-        try:
-            new = NNMove(self._seed, model=p)
-        except (OSError, ValueError) as e:
-            print(f"{self.NOTE}: zone {z} model unavailable ({ascii(e)}), keep {os.path.basename(self._ml_path)}", flush=True)
-            return
+        while True:
+            if p == self._ml_path:
+                return
+            try:
+                new = NNMove(self._seed, model=p)
+                break
+            except (OSError, ValueError) as e:
+                # a broken zone file: the base net plays, not the net of the zone played before
+                q = self._base if p != self._base else self._ml_path
+                print(f"{self.NOTE}: zone {z} model unavailable ({ascii(e)}), use {os.path.basename(q)}", flush=True)
+                p = q
         for k in ("FAR_FROM_VIEW", "FAR_MAX", "SAMPLE", "TEMP"):  # --move-set settings on the instance
             if k in vars(old):
                 setattr(new, k, vars(old)[k])

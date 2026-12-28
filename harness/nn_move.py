@@ -152,7 +152,7 @@ class Mlkc:
         else:
             with open(self.weights_path, "rb") as fh:
                 raw = fh.read()
-        if check and len(raw) >= 32:  # MLK2 and MLK3 start alike; a shorter file is rejected by the kernel
+        if check and raw[:4] in (b"MLK2", b"MLK3") and len(raw) >= 32:  # any other file is rejected by the kernel
             check(*struct.unpack("<3i", raw[20:32]))
         rc = self.lib.mlk_load_mem(raw, len(raw))
         if rc != 0:
