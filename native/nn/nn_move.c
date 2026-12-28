@@ -89,6 +89,7 @@ typedef struct {
     signed char wmx[MAXL][4];          /* max |w| of the matrix (127 for -128); -1 not checked yet */
     const float *g1[MAXL], *b1[MAXL], *g2[MAXL], *b2[MAXL], *gf, *bf;
     const float *v;                    /* value head [d] (version 2 .nn file), NULL without it */
+    int full;                          /* first layers computed for all tokens, later ones only for token 0 (version 4), else L - 1 */
 } Model;
 
 static Model M;
@@ -202,6 +203,7 @@ API void mlk_set(int d, int L, int H, int F, int n_cat, int n_typ, const float *
                  const float *typ, const float *pi, const float *gf, const float *bf) {
     M.d = d; M.L = L; M.H = H; M.F = F; M.n_cat = n_cat; M.n_typ = n_typ;
     M.inp = inp; M.cat = cat; M.typ = typ; M.pi = pi; M.gf = gf; M.bf = bf; M.v = NULL;
+    M.full = L - 1;
 }
 
 API void mlk_set_layer(int l, const int8_t *qkv, const float *sqkv, const int8_t *o, const float *so,
@@ -242,12 +244,16 @@ API void mlk_set_layer(int l, const int8_t *qkv, const float *sqkv, const int8_t
  * are laid out as in version 2); flag bit 0: the net uses 8-bit activations (as mlk_abits(8)), other bits must be 0.
  * Loading a version 3 file sets the activation bits from the flag; a version 1 or 2 file loaded after it goes back to
  * 15 bits (otherwise versions 1 and 2 leave mlk_abits as it was, as before).
+ * Version 4 (28.12.2026): version 3 plus int32 full at offset 36, 0..L-1: layers l >= full compute q, o and the MLP only for
+ * token 0 (the player); k and v still come from all tokens, tokens 1.. stay as layer full - 1 left them. Versions 1-3 have
+ * full = L - 1 (only the last layer, whose other tokens nobody reads), so a version 4 file with L - 1 gives their logits.
  * "MLK3": the packed weight file for nets with few weight levels, expanded here to the version 2
- * (MLK3 version 1) or version 3 (MLK3 versions 2 and 3, flags in byte 37) layout and loaded as such; see mlk3_expand.
+ * (MLK3 version 1), version 3 (MLK3 versions 2 and 3, flags in byte 37) or version 4 (MLK3 version 4) layout and loaded as
+ * such; see mlk3_expand.
  * Returns 0, -1 bad header, -2 bad version or dimensions, -3 bad size, -4 out of memory, -5 unknown flags or packed
  * format codes. */
 static uint8_t *wbuf;
-static int abits_file; /* the activation bits came from a version 3 file */
+static int abits_file; /* the activation bits came from a version 3 or 4 file */
 
 static int64_t mlk3_expand(const uint8_t *b, size_t size, uint8_t *out, size_t cap);
 
@@ -268,16 +274,18 @@ API int mlk_load_mem(const void *buf, size_t size) {
     memcpy(h, b + 4, sizeof h);
     int d = h[1], L = h[2], H = h[3], F = h[4], nc = h[5], nt = h[6];
     int ver = h[0];
-    if ((ver != 1 && ver != 2 && ver != 3) || d <= 0 || d > 1024 || d % 32 != 0 || L <= 0 || L > MAXL || H <= 0 ||
+    if (ver < 1 || ver > 4 || d <= 0 || d > 1024 || d % 32 != 0 || L <= 0 || L > MAXL || H <= 0 ||
         d % H != 0 || F <= 0 || nc <= 0 || nt <= 0)
         return -2;
-    int32_t flags = 0;
-    if (ver == 3) {
-        if (size < 36) return -3;
+    int32_t flags = 0, full = L - 1;
+    if (ver >= 3) {
+        if (size < 40) return -3;
         memcpy(&flags, b + 32, 4);
         if (flags & ~1) return -5;
+        if (ver == 4) memcpy(&full, b + 36, 4);
+        if (full < 0 || full > L - 1) return -2;
     }
-    size_t off = ver == 3 ? 36 : 32, sz[7 + MAXL * 12];
+    size_t off = ver == 4 ? 40 : ver == 3 ? 36 : 32, sz[7 + MAXL * 12];
     int na = 0;
     sz[na++] = 4 * (size_t)F * d; sz[na++] = 4 * (size_t)nc * d; sz[na++] = 4 * (size_t)nt * d;
     sz[na++] = 4 * (size_t)d * 9; sz[na++] = 4 * (size_t)d; sz[na++] = 4 * (size_t)d;
@@ -305,6 +313,7 @@ API int mlk_load_mem(const void *buf, size_t size) {
     int i = 0;
 #define F32(k) ((const float *)(a + at[k]))
     mlk_set(d, L, H, F, nc, nt, F32(0), F32(1), F32(2), F32(3), F32(4), F32(5));
+    M.full = full;
     i = 6;
     if (ver >= 2) M.v = F32(i++);
     for (int l = 0; l < L; l++, i += 12)
@@ -312,7 +321,7 @@ API int mlk_load_mem(const void *buf, size_t size) {
                       (const int8_t *)(a + at[i + 4]), F32(i + 5), (const int8_t *)(a + at[i + 6]), F32(i + 7),
                       F32(i + 8), F32(i + 9), F32(i + 10), F32(i + 11));
 #undef F32
-    if (ver == 3) {
+    if (ver >= 3) {
         abits = flags & 1 ? 8 : 15;
         abits_file = 1;
     } else if (abits_file) {
@@ -328,7 +337,7 @@ API int mlk_load_mem(const void *buf, size_t size) {
  * rows), flags (versions 2 and 3: bit 0 = 8-bit activations; version 1: 0), 0, 0. Version 3 (mixed nets,
  * e.g. layer 0 in 4 bits and the other layers -1/0/1) has wp = wb = 0 in the header and
  * after it 8 L bytes, a pair (wp, wb) for each layer and matrix (qkv, o, m1, m2), with the pairs allowed in the
- * header of versions 1 and 2. Then without padding, in the order of the MLK2 arrays (with v):
+ * header of versions 1 and 2. Version 4 is version 3 with full (as in MLK2 version 4) in byte 38. Then without padding, in the order of the MLK2 arrays (with v):
  *  - embeddings: f32 (0) raw; f16 (1) IEEE half; i8 (2) int8 values, then fp32 scales: one per row, for pi one per
  *    column (9), for v one; value = (float)q * scale (code 3, fp8, is not used in nets and gives -5);
  *    typ with keep = 1: uint16 count, uint16 row numbers, then those rows; the other rows are 0;
@@ -336,7 +345,7 @@ API int mlk_load_mem(const void *buf, size_t size) {
  *    qmax = 2^(B-1) - 1, u > 2 qmax gives -5), or base 3 (wb 2; 5 weights per byte, digit j = byte / 3^j % 3,
  *    value = digit - 1), then the fp32 output scales;
  *  - LayerNorm and gf, bf: fp32.
- * Output: the MLK2 version 2 (MLK3 version 1) or version 3 bytes (MLK3 versions 2 and 3); the arrays
+ * Output: the MLK2 version 2 (MLK3 version 1), version 3 (MLK3 versions 2 and 3) or version 4 bytes (MLK3 version 4); the arrays
  * from byte 64 are those of the MLK2 version 2 file of the same net. With out = NULL
  * only checks the input and returns the size; returns the size or the mlk_load_mem error code. */
 static float half_to_float(uint16_t h) {
@@ -360,20 +369,21 @@ static int64_t mlk3_expand(const uint8_t *b, size_t size, uint8_t *out, size_t c
     int32_t h[7];
     memcpy(h, b + 4, sizeof h);
     int ver = h[0], d = h[1], L = h[2], H = h[3], F = h[4], nc = h[5], nt = h[6];
-    if (ver < 1 || ver > 3 || d <= 0 || d > 1024 || d % 32 != 0 || L <= 0 || L > MAXL || H <= 0 || d % H != 0 ||
+    if (ver < 1 || ver > 4 || d <= 0 || d > 1024 || d % 32 != 0 || L <= 0 || L > MAXL || H <= 0 || d % H != 0 ||
         F <= 0 || nc <= 0 || nt <= 0 || nt > 65535)
         return -2;
-    int et = b[32], em = b[33], wp = b[34], wb = b[35], keep = b[36], flags = b[37];
+    int et = b[32], em = b[33], wp = b[34], wb = b[35], keep = b[36], flags = b[37], full = ver == 4 ? b[38] : L - 1;
     /* allowed wb: 8 for int8, 2 or 4 for bits, 2 for base 3 (so no shift by a bad wb below) */
 #define BAD_PACK(p, w) ((p) > 2 || ((p) == 0 && (w) != 8) || ((p) == 1 && (w) != 2 && (w) != 4) || ((p) == 2 && (w) != 2))
-    if (et > 2 || em > 2 || (ver < 3 && BAD_PACK(wp, wb)) || (ver == 3 && (wp || wb)) ||
-        keep > 1 || b[38] || b[39] ||
+    if (et > 2 || em > 2 || (ver < 3 && BAD_PACK(wp, wb)) || (ver >= 3 && (wp || wb)) ||
+        keep > 1 || (ver < 4 && b[38]) || b[39] ||
         (ver == 1 && flags) || (flags & ~1))
         return -5;
-    /* packing per matrix: from the header (versions 1, 2) or from the table after it (version 3) */
+    if (full > L - 1) return -2;
+    /* packing per matrix: from the header (versions 1, 2) or from the table after it (versions 3, 4) */
     uint8_t pk[MAXL][4][2];
     size_t off = 40;
-    if (ver == 3) {
+    if (ver >= 3) {
         if (size - off < 8 * (size_t)L) return -3;
         for (int l = 0; l < L; l++)
             for (int m = 0; m < 4; m++) {
@@ -387,7 +397,7 @@ static int64_t mlk3_expand(const uint8_t *b, size_t size, uint8_t *out, size_t c
             for (int m = 0; m < 4; m++) { pk[l][m][0] = (uint8_t)wp; pk[l][m][1] = (uint8_t)wb; }
 #undef BAD_PACK
     /* output layout (as mlk_load_mem) */
-    size_t n_arr = 7 + (size_t)L * 12, osz[7 + MAXL * 12], oat[7 + MAXL * 12], o = ver >= 2 ? 36 : 32;
+    size_t n_arr = 7 + (size_t)L * 12, osz[7 + MAXL * 12], oat[7 + MAXL * 12], o = ver == 4 ? 40 : ver >= 2 ? 36 : 32;
     {
         size_t k = 0;
         osz[k++] = 4 * (size_t)F * d; osz[k++] = 4 * (size_t)nc * d; osz[k++] = 4 * (size_t)nt * d;
@@ -403,8 +413,8 @@ static int64_t mlk3_expand(const uint8_t *b, size_t size, uint8_t *out, size_t c
         if (cap < o) return -4;
         memset(out, 0, o);
         memcpy(out, "MLK2", 4);
-        int32_t oh[8] = {ver >= 2 ? 3 : 2, d, L, H, F, nc, nt, flags};
-        memcpy(out + 4, oh, ver >= 2 ? 32 : 28);
+        int32_t oh[9] = {ver == 4 ? 4 : ver >= 2 ? 3 : 2, d, L, H, F, nc, nt, flags, full};
+        memcpy(out + 4, oh, ver == 4 ? 36 : ver >= 2 ? 32 : 28);
     }
 #define NEED(k) do { if ((k) > size - off) return -3; } while (0)
     for (size_t k = 0; k < n_arr; k++) {
@@ -507,6 +517,11 @@ API int64_t mlk_expand(const void *buf, size_t size, void *out, size_t cap) {
 /* dimensions of the loaded model: out[0..5] = d, L, H, F, n_cat, n_typ */
 API void mlk_dims(int32_t *out) {
     out[0] = M.d; out[1] = M.L; out[2] = M.H; out[3] = M.F; out[4] = M.n_cat; out[5] = M.n_typ;
+}
+
+/* first layers of the loaded model computed for all tokens (L - 1 without a version 4 file) */
+API int mlk_full(void) {
+    return M.full;
 }
 
 static void nf_alloc(int n, int d);
@@ -1589,8 +1604,8 @@ static inline __attribute__((always_inline)) int forward_impl(const float *feat,
     float scale = 1.0f / sqrtf((float)dh);
     for (int l = 0; l < M.L; l++) {
         ln(x, bh, n, d, M.g1[l], M.b1[l]);
-        mm(bh, n, d, l, 0, 3 * d, bh2, 0, l == M.L - 1); /* bh2 [n][3d] */
-        int nq = (l == M.L - 1) ? 1 : n;   /* last layer: token 0 only */
+        mm(bh, n, d, l, 0, 3 * d, bh2, 0, l >= M.full); /* bh2 [n][3d] */
+        int nq = l >= M.full ? 1 : n;      /* last layers: token 0 only */
         float *att = bh;                   /* [nq][d] head output */
         int ld = (n + 7) & ~7, n8 = v3 && dh % 8 == 0 ? n & ~7 : 0;
         if (n8)

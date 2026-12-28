@@ -54,7 +54,7 @@ static void nf_barrier(int T) {
 static inline int nf_take(int step) { return __atomic_fetch_add(&nf_ctr[step].v, 1, __ATOMIC_RELAXED); }
 
 static void nf_part(int tid) {
-    int n = job.n, T = job.T, c = job.c, L = M.L, d = M.d, H = M.H, dh = d / H, ld = (n + 7) & ~7, nc = (n + c - 1) / c;
+    int n = job.n, T = job.T, c = job.c, L = M.L, full = M.full, d = M.d, H = M.H, dh = d / H, ld = (n + 7) & ~7, nc = (n + c - 1) / c;
     uint8_t *p = nf_scr + nf_stride * tid;
     size_t R = nf_rows, D = d;
     Ctx C, *Q = &C;
@@ -68,9 +68,10 @@ static void nf_part(int tid) {
         for (int j; (j = nf_take(2 * l)) < nc;) {
             int i0 = j * c, r = n - i0 < c ? n - i0 : c;
             float *x = bx + (size_t)i0 * d, *b = bh2 + (size_t)i0 * 3 * d;
-            if (l) nf_rest(Q, x, b, n, r, l - 1, 0);
+            if (l > full) { if (!j) nf_rest(Q, x, b, n, 1, l - 1, 0); } /* layer l - 1: token 0 only */
+            else if (l) nf_rest(Q, x, b, n, r, l - 1, 0);
             else nf_embed(job.feat + (size_t)i0 * M.F, job.cat + i0, job.typ + i0, r, d, x);
-            nf_qkv(Q, x, b, r, l, l < L - 1 ? 0 : j ? 1 : 2);
+            nf_qkv(Q, x, b, r, l, l < full ? 0 : j ? 1 : 2);
         }
         nf_barrier(T);
         for (int e; (e = nf_take(2 * l + 1)) < H;) {

@@ -570,7 +570,7 @@ static void nf_one(void) {
     nf_embed(job.feat, job.cat, job.typ, n, d, bx);
     TPT(T_EMB);
     for (int l = 0; l < M.L; l++) {
-        int last = l == M.L - 1; /* last layer: token 0 only */
+        int last = l >= M.full; /* last layers: token 0 only */
         nf_qkv(Q, bx, bh2, n, l, last ? 2 : 0);
         nf_keys(bh2 + d, n, 3 * d, d, bkt, (n + 7) & ~7);
         TPT(T_KT);
