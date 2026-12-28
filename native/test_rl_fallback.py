@@ -6,7 +6,7 @@ the same directions as HelperMove with the same seed. With the weights (BROBOT_N
 BROBOT_NN_LIB) it plays the model with any number of players: on the same states with the allies list filled up to a team of
 4 it chooses exactly the same directions as NNMove with the same weights. Zone nets, made from the same weights (MLK2 file):
 one with an unknown input width next to the base file is refused and the base net plays on (the kernel holds one net), one
-padded with zero rows to the extended layout (F 48) loads and, on states without what only that layout adds, chooses the
+padded with zero rows to the extended (F 48) or hole (F 51) layout loads and, on states without what only F 48 adds, chooses the
 directions of the base net; after that net a broken or missing file of another zone brings the base net back. Exit code
 0 when they agree, 1 on a difference or an exception.
 """
@@ -85,7 +85,7 @@ def check_zone_nets(game, weights, td):
     with open(base, "wb") as fh:
         fh.write(raw)
     seed, res = rows[0][0], {}
-    for label, extra in (("base", None), ("refused", 8), ("F 48", encode.F_EXT)):
+    for label, extra in (("base", None), ("refused", 8), ("F 51", encode.F_HOLE), ("F 48", encode.F_EXT)):
         zone = os.path.join(td, "zone_z1.nn")
         if extra:
             with open(zone, "wb") as fh:
@@ -93,7 +93,7 @@ def check_zone_nets(game, weights, td):
         rl = policies.MOVE["rl"](seed)
         rl.ZONE_W, rl.FAR_FROM_VIEW, rl.FAR_MAX = 1, 1, 48
         rl.set_zone(1)
-        res[label] = [rl.decide(s).get("dir", 0) for _, s in rows], rl.use, os.path.basename(rl._ml_path), rl.ml.ext
+        res[label] = [rl.decide(s).get("dir", 0) for _, s in rows], rl.use, os.path.basename(rl._ml_path), rl.ml.k.F
     for label, data in (("zone 2 broken", pad(raw, 8)), ("zone 2 missing", None)):
         zone = os.path.join(td, "zone_z2.nn")
         if data:
@@ -105,12 +105,12 @@ def check_zone_nets(game, weights, td):
         z1 = os.path.basename(rl._ml_path)
         rl.set_zone(2)
         rl.ml.prev_dir = rl.prev_dir = 0
-        res[label] = [rl.decide(s).get("dir", 0) for _, s in rows], rl.use, os.path.basename(rl._ml_path), rl.ml.ext, z1
+        res[label] = [rl.decide(s).get("dir", 0) for _, s in rows], rl.use, os.path.basename(rl._ml_path), rl.ml.k.F, z1
     diff = {k: sum(a != b for a, b in zip(res[k][0], res["base"][0])) for k in res}
     print(f"zone nets {os.path.basename(os.path.normpath(game))}: steps {len(rows)}, different {diff}")
-    return (not any(diff.values()) and res["refused"][1:] == ("rl", "zone.nn", False)
-            and res["F 48"][1:] == ("rl", "zone_z1.nn", True)
-            and all(res[k][1:] == ("rl", "zone.nn", False, "zone_z1.nn") for k in ("zone 2 broken", "zone 2 missing")))
+    return (not any(diff.values()) and res["refused"][1:] == ("rl", "zone.nn", 32)
+            and res["F 51"][1:] == ("rl", "zone_z1.nn", 51) and res["F 48"][1:] == ("rl", "zone_z1.nn", 48)
+            and all(res[k][1:] == ("rl", "zone.nn", 32, "zone_z1.nn") for k in ("zone 2 broken", "zone 2 missing")))
 
 
 def main():

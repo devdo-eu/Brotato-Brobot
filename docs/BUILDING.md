@@ -82,6 +82,7 @@ python3 native/test_start_brobot_mac.py && python3 native/test_watch_game_mac.py
 `test_rl_fallback.py` checks that an RL CPU without weights, or with broken ones, moves like Helper, and with
 `BROBOT_NN_RL_TEST` that it plays the model in a team of 4, refuses a zone net of an unknown input width and loads one of
 the extended layout. `test_encode_ext.py` checks that layout (`encode(ext=True)`, F 48, used by the abyss net).
+`test_holes.py` checks the hole layout as well (`encode(hole=True)`, F 51).
 `test_shop_s3.py` (image `Dockerfile.ml`) compares the C shop kernel with the numpy model and checks that the RL shop
 without weights, or with broken ones, buys like `helper_shop`. `test_shop_s4.py` does the same for the S4d weights on
 shop, level-up and crate states, and also checks that the model rerolls level-ups.

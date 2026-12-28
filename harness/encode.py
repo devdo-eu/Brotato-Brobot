@@ -18,13 +18,17 @@ The first 32 columns are bit for bit those without ext. Two things change in the
 that will pass the player closer than EXT_R within EXT_T s are added (threat_view cuts by the current position), and the
 types in EXT_ID get their own type row (their hash collides with another enemy of the same map). NNMove picks the layout
 from F in the weights file.
+
+Hole layout, encode(..., hole=True), F_HOLE more columns per token (F 32 -> 51), filled in the player token only (player_hole):
+blocked directions, distance to the edge of a hole in each direction, the nearest edge. Farther than HOLE_R from the holes the
+columns are zeros. The other columns, categories and types are bit for bit those of the base layout.
 """
 import math
 import zlib
 
 VERSION = 2
 F = 32
-F_BASE, F_EXT = 32, 16  # columns of the base layout and those added by ext
+F_BASE, F_EXT, F_HOLE = 32, 16, 19  # columns of the base layout and those added by ext and by hole
 N_TOK = 128
 CATS = ("player", "enemy", "projectile", "birth", "puddle", "neutral", "consumable", "ally", "material", "enemy_far")
 # limits at N_TOK 128 (player 1 + 127)
@@ -69,6 +73,84 @@ def _row(dx, dy, vx=0.0, vy=0.0, r=0.0, extra=()):
 
 def _f(x, default=0.0):
     return default if x is None else float(x)
+
+
+HOLE_R = 300.0  # px from the edge of a hole; farther away the hole columns are zeros
+_ZHOLE = [0.0] * F_HOLE
+
+
+def _ray(x, y, ux, uy, a, b, R):
+    """Distance from (x, y) in direction (ux, uy) to the capsule a-b of radius R; None when the ray misses it. The point lies
+    outside the capsule."""
+    best = None
+    vx, vy = b[0] - a[0], b[1] - a[1]
+    L = math.hypot(vx, vy)
+    for cx, cy in (a, b):
+        dx, dy = x - cx, y - cy
+        h = dx * ux + dy * uy
+        q = h * h - (dx * dx + dy * dy - R * R)
+        if h < 0 and q >= 0:
+            t = max(-h - math.sqrt(q), 0.0)
+            best = t if best is None or t < best else best
+    if L > 0:
+        wx, wy = vx / L, vy / L
+        for nx, ny in ((-wy, wx), (wy, -wx)):
+            un = ux * nx + uy * ny
+            h = (x - a[0]) * nx + (y - a[1]) * ny - R
+            if un < 0 and h >= -1e-9:
+                t = max(h, 0.0) / -un
+                if 0 <= (x + t * ux - a[0]) * wx + (y + t * uy - a[1]) * wy <= L:
+                    best = t if best is None or t < best else best
+    return best
+
+
+def player_hole(s):
+    """Hole columns of the player token. 0-7: the part of the decision step (0.1 s) the character loses to a hole in direction
+    1-8 (0 free, 1 stands; kinematics.hole_step). 8-15: how close the edge is on the way in direction 1-8 (1 touching, 0 from
+    HOLE_R on). 16-17: direction away from the nearest hole times its closeness. 18: the body is in a hole (the foot of
+    the brachiosaurus leaves one under the character); hole_step does not describe the game there, so columns 0-15 are
+    zeros."""
+    r = [0.0] * F_HOLE
+    if not s.get("holes"):
+        return r
+    import kinematics as K
+    p = s["player"]
+    x, y = p["pos"]
+    near = []
+    for a, b, R in K.holes(s):
+        vx, vy = b[0] - a[0], b[1] - a[1]
+        L2 = vx * vx + vy * vy
+        u = 0.0 if L2 <= 0 else min(max(((x - a[0]) * vx + (y - a[1]) * vy) / L2, 0.0), 1.0)
+        dx, dy = x - a[0] - u * vx, y - a[1] - u * vy
+        d = math.hypot(dx, dy)
+        if d - R < HOLE_R:
+            near.append((d - R, a, b, R, dx, dy, d))
+    if not near:
+        return r
+    near.sort(key=lambda h: h[0])
+    g, _, _, _, dx, dy, d = near[0]
+    c = 1.0 - max(g, 0.0) / HOLE_R
+    if d > 1e-6:
+        r[16], r[17] = dx / d * c, dy / d * c
+    if g < -3.0:
+        r[18] = 1.0
+        return r
+    step = _f(p.get("speed")) * 0.1
+    hl = [(a, b, R) for _, a, b, R, _, _, _ in near]
+    for i in range(8):
+        ux, uy = K.DIRS[i + 1]
+        n = math.hypot(ux, uy)
+        ux, uy = ux / n, uy / n
+        if g < step and step > 0:
+            qx, qy = x, y
+            for _ in range(6):
+                qx, qy = K.hole_step(qx, qy, ux, uy, step / 6, hl)
+            v = 1.0 - math.hypot(qx - x, qy - y) / step
+            r[i] = v if v > 1e-6 else 0.0  # a free direction is an exact zero, without rounding noise
+        t = [_ray(x, y, ux, uy, a, b, min(R, d_)) for _, a, b, R, _, _, d_ in near]
+        t = min((v for v in t if v is not None), default=HOLE_R)
+        r[8 + i] = max(1.0 - t / HOLE_R, 0.0)
+    return r
 
 
 _ZEXT = [0.0] * F_EXT
@@ -190,14 +272,14 @@ def _enemy_row(e, px, py, me):
                  (mt[0] - px) / SCALE if mt else 0.0, (mt[1] - py) / SCALE if mt else 0.0))
 
 
-def encode(s, prev_dir=0, n_tok=N_TOK, far_from_view=False, far_max=0, ext=False):
+def encode(s, prev_dir=0, n_tok=N_TOK, far_from_view=False, far_max=0, ext=False, hole=False):
     """Returns (feat [n][F], cat [n], type [n]) for n <= n_tok tokens; padding is done by the trainer or the runtime. With n_tok
     smaller than N_TOK the category limits are scaled proportionally (at least 1).
     far_from_view=True: enemy_far only from the player's view (enemies_seen from threat_view, i.e. the screen frame and fog
     of honest_view), without the enemies of the whole map. far_max > 0: limit of enemy_far instead of CAP (e.g. 48, up to
     N_TOK - 24 + far_max tokens in all). The weights need no change: the network has no position embeddings, so any number
-    of tokens works. ext=True: rows of F_BASE + F_EXT columns (see the module description). With the defaults the encoder
-    is bit for bit as before."""
+    of tokens works. ext=True: rows of F_BASE + F_EXT columns, hole=True: F_BASE + F_HOLE columns (see the module
+    description). With the defaults the encoder is bit for bit as before."""
     xr = {}  # row number -> ext columns
     cap = {k: max(1, v * n_tok // N_TOK) for k, v in CAP.items()}
     if far_max:
@@ -304,4 +386,7 @@ def encode(s, prev_dir=0, n_tok=N_TOK, far_from_view=False, far_max=0, ext=False
     if ext:
         for i, row in enumerate(feat):
             row.extend(xr.get(i, _ZEXT))
+    if hole:
+        for i, row in enumerate(feat):
+            row.extend(_ZHOLE if i else player_hole(s))
     return feat[:n_tok], cat[:n_tok], typ[:n_tok]

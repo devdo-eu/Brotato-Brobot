@@ -156,7 +156,7 @@ class Kernel:
 
 def nn_dir(order, y_off, mask, h=0):
     m = policies.NNMove.__new__(policies.NNMove)
-    m.k, m.ext, m.seed, m.rng, m.prev_dir, m.last_note, m.last, m.HOLE_MASK = Kernel(order), False, 1, None, 0, None, None, mask
+    m.k, m.ext, m.hole, m.seed, m.rng, m.prev_dir, m.last_note, m.last, m.HOLE_MASK = Kernel(order), False, False, 1, None, 0, None, None, mask
     s = json.loads(json.dumps(S118))
     (ax, ay), (bx, _), R = kinematics.holes(s)[h]
     p = s["player"]
@@ -176,3 +176,31 @@ assert nn_dir([0, 1], 0.5, 0.5) == (0, 0)  # standing chosen by the net stays
 assert nn_dir([5, 1], -20.0, 0.5) == (5, 5)  # body already in the hole: the usual choice
 assert nn_dir([5, 1], 0.5, 9.0) == (5, 5)  # no direction reaches the threshold: the usual choice
 print("HOLE_MASK ok")
+
+# 9. hole layout of the encoder (F 51): the holes in the player token, everything else bit for bit as without it
+import encode
+
+
+def cols(x, y):
+    s = state()
+    s["player"].update(pos=[x, y], body=[[x, y - 12.0], 24.0])
+    a, b = encode.encode(s, 3), encode.encode(s, 3, hole=True)
+    assert [r[:encode.F_BASE] for r in b[0]] == a[0] and b[1:] == a[1:]
+    assert all(len(r) == encode.F_BASE + encode.F_HOLE == 51 for r in b[0]) and not any(any(r[32:]) for r in b[0][1:])
+    return b[0][0][32:]
+
+
+# the capsule in the pos frame: y 712, x 965-1035, radius 94; directions 1 up, 3 right, 5 down, 7 left
+h = cols(1000.0, 617.5)  # above its middle, 0.5 px from the edge
+assert h[4] > 0.98 and h[0] == h[1] == h[2] == h[6] == h[7] == 0.0 and h[3] < 0.5 and h[5] < 0.5, h
+assert abs(h[12] - (1 - 0.5 / 300)) < 1e-9 and h[8] == h[10] == h[14] == 0.0, h
+assert abs(h[17] + (1 - 0.5 / 300)) < 1e-9 and h[16] == 0.0 and h[18] == 0.0, h
+h = cols(1000.0, 418.0)  # 200 px above the edge: nothing is blocked, 200 px down to the hole
+assert not any(h[:8]) and abs(h[12] - 1 / 3) < 1e-9 and h[8] == h[10] == h[11] == 0.0 and abs(h[17] + 1 / 3) < 1e-9, h
+assert not any(cols(1000.0, 317.0)) and not any(cols(1500.0, 712.0))  # 301 and 371 px from the edge: zeros
+h = cols(1229.0, 712.0)  # 100 px to the right of the end of the capsule: 100 px to the left, the diagonals miss
+assert abs(h[14] - 2 / 3) < 1e-9 and h[13] == h[15] == 0.0 and abs(h[16] - 2 / 3) < 1e-9, h
+h = cols(1000.0, 640.0)  # the body 22 px inside the hole
+assert h[18] == 1.0 and not any(h[:16]) and h[17] == -1.0, h
+assert encode.encode(state(holes=False), 0, hole=True)[0][0][32:] == [0.0] * encode.F_HOLE
+print("hole layout ok")
