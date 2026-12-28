@@ -10,9 +10,12 @@ the bridge (`godot/bridge.gd`), loaded through `override.cfg`. Your game folder 
 add a CPU player, the bridge joins it to the co-op team like a gamepad and starts one CPU player process for it (on
 Windows the official Python in the package runs `app\native\brobot_main.py`, on Linux the `Brobot` binary). The
 Workshop mod loads the same bridge through Godot Mod Loader, without the launcher. The two talk over a local TCP
-port: many times per second during a wave the bridge sends what the player sees (enemies and projectiles inside the
-screen frame and fog, materials, the team) and gets back a direction to move;
-in the shop and on level-ups it sends the offer and gets back a choice. The weapon aiming is the game's own.
+port: many times per second during a wave the bridge sends the state of the wave and gets back a direction to move; in
+the shop and on level-ups it sends the offer and gets back a choice. The weapon aiming is the game's own.
+
+What a CPU player knows during a wave: of the enemies and projectiles it dodges only those inside the screen frame and,
+in a fog wave, inside the light radius. Spawn warnings, materials, consumables, trees and teammates it knows on the whole
+map, also off screen. Helper also picks the enemy to walk to from the whole map; the RL nets get only enemies in view.
 
 - Helper: hand-written rules for movement (`helper`) and the shop (`helper_shop`).
 - RL: a small transformer for movement, first copied from Helper's choices and then trained further with
