@@ -19,10 +19,10 @@ ML=dist/ml bash native/build_brobot_linux.sh dist_linux        # the Linux Brobo
 cp move_rl.nn move_rl_z1.nn move_rl_z2.nn shop_rl.npz dist/     # the RL weights from the GitHub release, used as they are
 ```
 
-`move_rl.nn`, `move_rl_z1.nn` (abyss net, since v1.2.23), `move_rl_z2.nn` (jungle net) and `shop_rl.npz` (S4d shop) are
+`move_rl.nn`, `move_rl_z1.nn` (abyss net, since v1.3.0), `move_rl_z2.nn` (jungle net) and `shop_rl.npz` (S4d shop) are
 assets of the GitHub release (see [RESULTS.md](RESULTS.md)); `native/move_rl.txt` has the sha256 of the weight files.
 `move_rl.npz`, also an asset, holds the training weights of RL movement model v3; up to v1.2.22 `move_rl.nn` was its
-int8 export (`python3 harness/nn_move.py export move_rl.npz move_rl.nn`, needs numpy), since v1.2.23 it is the packed
+int8 export (`python3 harness/nn_move.py export move_rl.npz move_rl.nn`, needs numpy), since v1.3.0 it is the packed
 -1/0/1 net trained from v3. A zone net missing from `dist` is left out of the package (its line in `native/move_rl.txt`
 has to go too) and an RL CPU plays the base map net in that zone. Without `ML=...` only the Helper CPU works.
 

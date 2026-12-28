@@ -62,7 +62,7 @@ ends. A lock left by a launcher that was killed is taken over.
 ## RL CPUs
 
 RL CPU players (`+ CPU RL` in the game, `--cpu-policy rl` for the test walk) need the RL weights, which are not in
-the git clone. Download `move_rl.nn`, `shop_rl.npz`, `move_rl_z1.nn` (since v1.2.23) and `move_rl_z2.nn` from the
+the git clone. Download `move_rl.nn`, `shop_rl.npz`, `move_rl_z1.nn` (since v1.3.0) and `move_rl_z2.nn` from the
 [release page](https://github.com/devdo-eu/Brotato-Brobot/releases) of the Brobot version you cloned, check them
 with `shasum -a 256` against the `brobot_nn`, `shop`, `brobot_nn_z1` and `brobot_nn_z2` lines of
 `native/move_rl.txt`, and put them in `~/BrotatoBrobot/rl` (or pass `--rl-dir DIR`).

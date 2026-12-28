@@ -26,9 +26,9 @@ and no loss in the other team sizes.
 ## RL jungle net (zone 2)
 
 Shipped since v1.2.15 as `move_rl_z2.nn`. In the jungle (Primal Dread zone, zone 2) the RL CPU loads this net in
-place of the base map net (`policies.RLMove.ZONE_W`, set by the CPU player program); in zones 0 and 1 it plays RL
-movement model v3, since v1.2.23 the small net trained from it (see
-[below](#small-base-map-net-with-weights--101)).
+place of the base map net (`policies.RLMove.ZONE_W`, set by the CPU player program). On the base map (zone 0) it plays
+RL movement model v3, since v1.3.0 the small net trained from it (see [below](#small-base-map-net-with-weights--101));
+the abyss (zone 1) has its own net since v1.3.0 (see [below](#rl-abyss-net-zone-1)) and played v3 before.
 The net is v3 fine-tuned with PPO in zone 2 on game build 27087826 (1.2.0.5), with the same far view
 (`FAR_FROM_VIEW=1 FAR_MAX=48`). Series in zone 2 on build 27087826, seeds 101–200, RL CPUs with the jungle net against
 the same teams with v3:
@@ -78,6 +78,39 @@ on that. The net was not retrained. Zone 2, teams of the human stand-in and the 
 1.2.0.8 also changed the jungle backgrounds and the draw of evolved elites, which can change the game a seed gives; the
 two series are compared as wholes, not in pairs. The wins did not drop on 1.2.0.8.
 
+## RL abyss net (zone 1)
+
+Shipped since v1.3.0 as `move_rl_z1.nn`. In the abyss (Abyssal Terrors zone, zone 1) the RL CPU loads this net in place
+of the base map net. Up to v1.2.22 it played RL movement model v3 there, which was trained on the base map and had not
+met most enemies of the abyss.
+
+The net has the size of v3 (4 layers, d 256) and a wider input (`encode.encode(ext=True)`, 48 numbers per token against
+32): the path, width and timing of slashes, the time until a pillar strikes, the centre and turn of orbiting projectiles,
+the offset of an enemy's hitbox and the timing and range of its shots. Projectiles on screen that will pass the player
+within 150 px in the next 0.6 s stay in the input at any distance. It was trained on Brotato 1.2.0.8 in zone 1: first it
+imitated Helper on 750 recorded games, then it was trained further with PPO. The shipped snapshot is the one after 40
+PPO updates, chosen from five candidates on 300 games each (seeds 501-600), which are not part of the result below.
+
+Series in zone 1 on 1.2.0.8 (build 27597900), wins (wave 20 survived). Each team is the human stand-in with RL CPUs or
+with Helper CPUs (2 players: one human stand-in and one CPU; 3 players: one and two; 4 players: two and two):
+
+| Team | RL with the abyss net | Helper | RL of v1.2.22 (v3) |
+| --- | --- | --- | --- |
+| 2 players | 215/250 | 197/250 (p 0.034) | 147/250 |
+| 3 players | 247/250 | 236/250 (p 0.006) | 212/250 |
+| 4 players | 215/250 | 187/250 (p 0.001) | 160/250 |
+| all | 677/750 (90.3%) | 620/750 (82.7%) | 519/750 (69.2%) |
+
+The abyss net wins 7.6 percentage points more games than Helper (96.7% interval 4.0 to 11.2, the level set before the
+series) and 21.1 more than the RL CPU of v1.2.22 (95% interval 17.2 to 24.9). The criteria were written before the
+first game of the net. The RL series played seeds 101-350, Helper other seeds, and the wins are compared without
+pairing. The human stand-in died less often than next to the RL CPU of v1.2.22: 0.036 fewer deaths per wave (95%
+interval 0.027 to 0.045). Next to Helper the deaths are level (from -0.003 to +0.004 per wave by team size, on
+different seeds).
+
+The file has 4 319 296 bytes (int8 weights, 15-bit activations), sha256
+`6fc995de29e39b7b46ea889ee88d30d7e7b53f8b89c14728383eb87f42ce53f7`.
+
 ## Helper in the jungle: silesaurus skip
 
 Since v1.2.15 Helper does not pick a silesaurus as its target in zone 2 (`policies.HelperMove.SIL_SKIP`, on by zone). In
@@ -89,7 +122,7 @@ because a silesaurus that is no longer chased shoots at the humans. Zones 0 and 
 
 ## Small base map net with weights -1/0/1
 
-Shipped since v1.2.23 as `move_rl.nn`; it plays the base map (zone 0). The net has the size and the inputs of RL
+Shipped since v1.3.0 as `move_rl.nn`; it plays the base map (zone 0). The net has the size and the inputs of RL
 movement model v3 (4 layers, d 256), but every weight of its layer matrices is -1, 0 or 1 with one scale per output; the
 activations keep 15 bits. It was trained on the 9 move logits of v3 on recorded game states of zones 0 and 1 (KL loss,
 the quantization faded in over the first part of the training), without playing games of its own.

@@ -82,7 +82,7 @@ The launch options of the Steam entry of Brotato itself do not reach the launche
   rerolls a level-up offer when the expected gain is worth the gold);
   RL: movement from RL movement model v3 (v2 up to v1.2.12), in the jungle (Primal Dread zone) from the separate
   jungle net `move_rl_z2.nn` (since v1.2.15), in the abyss (Abyssal Terrors zone) from the abyss net `move_rl_z1.nn`
-  (since v1.2.23); shop, level-ups (including the level-up reroll) and crates from the S4d shop model (since v1.2.6;
+  (since v1.3.0); shop, level-ups (including the level-up reroll) and crates from the S4d shop model (since v1.2.6;
   before that the S3 shop model with level-ups and crates as Helper); an RL CPU plays the model with any number of
   players;
 - without `move_rl.nn` next to the CPU program, or with a broken file or a build without `ML=...`, an RL CPU

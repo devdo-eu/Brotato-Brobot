@@ -1,5 +1,5 @@
 # Weights of the CPU player's rl policy: the movement net of the base map, the file move_rl.nn next to the CPU player
-# program. It needs FAR_FROM_VIEW=1 FAR_MAX=48 (RELEASE_SETTINGS in brobot_main.py). Since v1.2.23 this is a small net:
+# program. It needs FAR_FROM_VIEW=1 FAR_MAX=48 (RELEASE_SETTINGS in brobot_main.py). Since v1.3.0 this is a small net:
 # layer weights -1/0/1, 15-bit activations, trained to imitate RL movement model v3 and stored in the
 # packed format (header "MLK3", expanded in memory by native/nn/nn_move.c; kernels up to v1.2.22 do not read it). From
 # v1.2.13 to v1.2.22 the file was the int8 export of v3 (python3 harness/nn_move.py export move_rl.npz move_rl.nn,

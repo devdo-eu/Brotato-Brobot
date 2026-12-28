@@ -85,9 +85,10 @@ CPU types
           separate model trained there on Brotato 1.2.0.5 (move_rl_z2.nn; checked again on 1.2.0.8: 106
           of 200 test games won with 2 players, 102 on 1.2.0.5); since v1.2.17 that model also sees
           the laser of the wave 20 tyrannosaurus along its beam. Since v1.2.18 it uses a later
-          version of that model, stronger in teams of 4. Since v1.2.23 it has a separate model for the
+          version of that model, stronger in teams of 4. Since v1.3.0 it has a separate model for the
           abyss (Abyssal Terrors zone, move_rl_z1.nn), which also sees where and when slashes and pillars
-          will hit, and on the base map it uses a small network trained to imitate v3; its weights are
+          will hit (677 of 750 test games won there on 1.2.0.8, Helper 620, the RL CPU of v1.2.22 519),
+          and on the base map it uses a small network trained to imitate v3; its weights are
           only -1, 0 and 1 and the file has 0.8 MB (4.3 MB before).
           Without move_rl.nn it moves like Helper; without shop_rl.npz it buys, levels up
           and opens crates like Helper.
