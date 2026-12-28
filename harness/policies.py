@@ -1437,8 +1437,8 @@ class NNMove:
         self.k = nn_move.Mlkc(weights=model or None, check=check)
         self.ext = self.k.F == f_ext  # the input layout follows from the weights file
         # ASCII only: in --replay mode Brobot.exe on Windows writes to a cp1252 console
-        print(f"NNMove: {self.k.weights_path} d={self.k.d} L={self.k.L} path={self.k.path} value={self.k.has_value}",
-              flush=True)
+        print(f"NNMove: {self.k.weights_path} d={self.k.d} L={self.k.L} path={self.k.path} value={self.k.has_value} "
+              f"F={self.k.F} bits={self.k.abits}", flush=True)
         self.seed, self.rng = seed, None
         self.prev_dir, self.last_note, self.last = 0, None, None
 
