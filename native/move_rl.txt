@@ -14,4 +14,5 @@ shop 1742fcc6d86e1fd2e9b64e8e2c5272f7b9e7765c732f4701705b3720e9594443
 # next to Brobot.exe (policies.RLMove.ZONE_W=1 in RELEASE_SETTINGS). package_release.sh checks the brobot_nn_z2 line.
 brobot_nn_z2 0db20f0b319dedb0c08b63bca29d30721198cacd35f2a686be2a2c814d86c5ee
 # Zone 1 (abyss) RL movement net, optional: a line "brobot_nn_z1 <sha256>" and the file move_rl_z1.nn next to the others.
+# Its input is the extended layout of harness/encode.py (F 48, encode(ext=True)); Brobot takes the layout from the file.
 # Without the line the packages have no such file and an RL CPU plays the base map net there.

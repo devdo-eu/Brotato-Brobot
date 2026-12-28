@@ -7,7 +7,7 @@
    the modded game (for example `C:\Games\BrotatoBrobot`). It has `python\` (the parts of the official Python 3.13
    embeddable package from python.org that the CPU player uses, signed by the Python Software Foundation), `app\` (the CPU
    player program `app\native\brobot_main.py`, its modules, `brobot_nn.dll` and the RL weights `move_rl.nn`,
-   `move_rl_z2.nn` and `shop_rl.npz` in `app\harness\`),
+   `move_rl_z1.nn`, `move_rl_z2.nn` and `shop_rl.npz` in `app\harness\`),
    `godot/bridge.gd`, `start_brobot.ps1` with its shortcut `Start Brotato Brobot.bat` and `README_INSTALL.txt`. Since
    v1.2.19 the package has no .exe of its own: each CPU player is `python\pythonw.exe app\native\brobot_main.py`
    (`Brobot.exe` from PyInstaller up to v1.2.18). The release asset `SHA256SUMS.txt` has the sha256 of the packages and
@@ -81,9 +81,10 @@ The launch options of the Steam entry of Brotato itself do not reach the launche
 - Helper: heuristic movement and shop (since v1.2.5 from wave 5 it sticks to the weapon family it holds most of and
   rerolls a level-up offer when the expected gain is worth the gold);
   RL: movement from RL movement model v3 (v2 up to v1.2.12), in the jungle (Primal Dread zone) from the separate
-  jungle net `move_rl_z2.nn` (since v1.2.15); shop, level-ups (including the level-up reroll) and crates from the
-  S4d shop model (since v1.2.6; before that the S3 shop model with level-ups and crates as Helper); an RL CPU plays
-  the model with any number of players;
+  jungle net `move_rl_z2.nn` (since v1.2.15), in the abyss (Abyssal Terrors zone) from the abyss net `move_rl_z1.nn`
+  (since v1.2.23); shop, level-ups (including the level-up reroll) and crates from the S4d shop model (since v1.2.6;
+  before that the S3 shop model with level-ups and crates as Helper); an RL CPU plays the model with any number of
+  players;
 - without `move_rl.nn` next to the CPU program, or with a broken file or a build without `ML=...`, an RL CPU
   moves like Helper for the whole run; without `shop_rl.npz` (or with a broken file, or without `ML=...`) it buys,
   levels up and opens crates like Helper for the whole run;

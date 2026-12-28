@@ -89,10 +89,10 @@ because a silesaurus that is no longer chased shoots at the humans. Zones 0 and 
 
 ## Small base map net with weights -1/0/1
 
-Shipped since v1.2.23 as `move_rl.nn`; it plays zones 0 and 1. The net has the size and the inputs of RL movement model
-v3 (4 layers, d 256), but every weight of its layer matrices is -1, 0 or 1 with one scale per output; the activations keep
-15 bits. It was trained on the 9 move logits of v3 on recorded game states of zones 0 and 1 (KL loss, the quantization
-faded in over the first part of the training), without playing games of its own.
+Shipped since v1.2.23 as `move_rl.nn`; it plays the base map (zone 0). The net has the size and the inputs of RL
+movement model v3 (4 layers, d 256), but every weight of its layer matrices is -1, 0 or 1 with one scale per output; the
+activations keep 15 bits. It was trained on the 9 move logits of v3 on recorded game states of zones 0 and 1 (KL loss,
+the quantization faded in over the first part of the training), without playing games of its own.
 
 The file is packed: five weights per byte, the embeddings in int8 with one scale per row, expanded in memory by the
 `brobot_nn` kernel when it loads. It has 755 492 bytes against 4 302 912 for v3 (739 248 against 3 939 952 in a zip); sha256

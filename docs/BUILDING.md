@@ -16,15 +16,16 @@ git clone https://github.com/devdo-eu/Brotato-Brobot.git && cd Brotato-Brobot
 bash native/nn/build_nn.sh dist/ml                        # brobot_nn.dll and brobot_nn.so
 ML=dist/ml bash native/build_brobot_embed.sh dist_win          # python/ and app/ for Windows (downloads the embeddable zip)
 ML=dist/ml bash native/build_brobot_linux.sh dist_linux        # the Linux Brobot binary
-cp move_rl.nn move_rl_z2.nn shop_rl.npz dist/                   # the RL weights from the GitHub release, used as they are
+cp move_rl.nn move_rl_z1.nn move_rl_z2.nn shop_rl.npz dist/     # the RL weights from the GitHub release, used as they are
 ```
 
-`move_rl.nn`, `move_rl_z2.nn` (jungle net) and `shop_rl.npz` (S4d shop) are assets of the GitHub release (see
-[RESULTS.md](RESULTS.md)); `native/move_rl.txt` has the sha256 of the weight files. `move_rl.npz`, also an asset, holds the
-training weights of RL movement model v3; up to v1.2.22 `move_rl.nn` was its int8 export (`python3 harness/nn_move.py
-export move_rl.npz move_rl.nn`, needs numpy), since v1.2.23 it is the packed -1/0/1 net trained from v3. Without
-`move_rl_z2.nn` in `dist` the package has no jungle net and an RL CPU plays the base map net in the jungle too. Without
-`ML=...` only the Helper CPU works.
+`move_rl.nn`, `move_rl_z1.nn` (abyss net, since v1.2.23), `move_rl_z2.nn` (jungle net) and `shop_rl.npz` (S4d shop) are
+assets of the GitHub release (see [RESULTS.md](RESULTS.md)); `native/move_rl.txt` has the sha256 of the weight files.
+`move_rl.npz`, also an asset, holds the training weights of RL movement model v3; up to v1.2.22 `move_rl.nn` was its
+int8 export (`python3 harness/nn_move.py export move_rl.npz move_rl.nn`, needs numpy), since v1.2.23 it is the packed
+-1/0/1 net trained from v3. A zone net missing from `dist` is left out of the package (its line in `native/move_rl.txt`
+has to go too) and an RL CPU plays the base map net in that zone. Without `ML=...` only the Helper CPU works.
+
 The Linux binary is built in `python:3.12-slim-bullseye` (`PIP_CA=<file>` adds a CA bundle for pip behind a
 TLS-inspecting proxy), see [LINUX.md](LINUX.md).
 
@@ -58,7 +59,7 @@ Wine); the bridge uses it when a folder has it and no `python\pythonw.exe`.
 | `harness/` | policies (`policies.py`: `helper` movement, `helper_shop` and others), state encoders, `run.py` for games in Docker |
 | `harness/mlmodel.py`, `harness/encode.py` | numpy inference for the learned movement policy (`--move-policy ml`) |
 | `harness/nn_move.py`, `native/nn/` | the same movement model through the C kernel `brobot_nn` (int8 and packed -1/0/1 or 4-bit weights; AVX2, AVX-VNNI and NEON paths), used by the RL CPU (`--policy rl`); `build_nn.sh` builds `brobot_nn.dll` and `brobot_nn.so` in Docker |
-| `native/move_rl.txt` | sha256 of the RL CPU weights (base map net `move_rl.nn`, jungle net `move_rl_z2.nn`, shop weights `shop_rl.npz`, RL movement model v3 `.npz`) |
+| `native/move_rl.txt` | sha256 of the RL CPU weights (base map net `move_rl.nn`, abyss net `move_rl_z1.nn`, jungle net `move_rl_z2.nn`, shop weights `shop_rl.npz`, RL movement model v3 `.npz`) |
 | `harness/shop_model.py`, `harness/shop_encode.py` | learned shop model S3/S4d (`--shop-policy ml`, numpy; S4d also level-ups and crates) |
 | `harness/nn_shop.py`, `native/nn/nn_shop.c` | the same shop model through the C kernel in `brobot_nn` without numpy, used by the RL CPU |
 | `ml/` | training: behaviour cloning and DAgger (`train_bc.py`), PPO (`train_rl.py`), shop model (`shop_prep.py`, `shop_train.py`, `shop_dag.py`) |

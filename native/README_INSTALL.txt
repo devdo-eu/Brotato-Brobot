@@ -14,7 +14,8 @@ Contents
                                 app\native\brobot_main.py (started by the game)
   app\native\brobot_main.py     the CPU player program
   app\harness\                  its modules, brobot_nn.dll (the C library of the RL network) and the RL weights
-                                move_rl.nn, move_rl_z2.nn (jungle, zone 2) and shop_rl.npz
+                                move_rl.nn, move_rl_z1.nn (abyss, zone 1), move_rl_z2.nn (jungle, zone 2)
+                                and shop_rl.npz
   Start Brotato Brobot.bat      double-click to start (runs start_brobot.ps1)
   start_brobot.ps1              the launcher
   godot\bridge.gd               the bridge (loaded by the game started from the launcher)
@@ -84,9 +85,10 @@ CPU types
           separate model trained there on Brotato 1.2.0.5 (move_rl_z2.nn; checked again on 1.2.0.8: 106
           of 200 test games won with 2 players, 102 on 1.2.0.5); since v1.2.17 that model also sees
           the laser of the wave 20 tyrannosaurus along its beam. Since v1.2.18 it uses a later
-          version of that model, stronger in teams of 4. In the other zones it uses, since
-          v1.2.23, a small network trained to imitate v3; its weights are only -1, 0 and 1 and the file has
-          0.8 MB (4.3 MB before).
+          version of that model, stronger in teams of 4. Since v1.2.23 it has a separate model for the
+          abyss (Abyssal Terrors zone, move_rl_z1.nn), which also sees where and when slashes and pillars
+          will hit, and on the base map it uses a small network trained to imitate v3; its weights are
+          only -1, 0 and 1 and the file has 0.8 MB (4.3 MB before).
           Without move_rl.nn it moves like Helper; without shop_rl.npz it buys, levels up
           and opens crates like Helper.
           Known issue: in a big crowd an RL CPU can get stuck for a few seconds in a map corner, pushing
