@@ -1424,17 +1424,26 @@ class NNMove:
     # enemy_far tokens (encode). Weights trained with these settings need the same ones in the game (the RL movement model v3
     # weights since v1.2.13: --move-set FAR_FROM_VIEW=1 FAR_MAX=48, set by Brobot.exe for rl)
     FAR_FROM_VIEW, FAR_MAX = 0, 0
+    # HOLE_MASK=k: a net without hole columns in its input (encode hole) stands at the edge of the jungle holes. When the
+    # chosen direction would move the character by less than k of a normal step (kinematics.hole_free), the next direction
+    # of the net that moves it wins. 0 = decisions unchanged bit for bit. No effect with SAMPLE (the learner takes lp from
+    # the full distribution).
+    HOLE_MASK = 0
 
     def __init__(self, seed, model=None, **_):
         import encode
         import nn_move
-        self.k = nn_move.Mlkc(weights=model or None)
-        if (self.k.F, self.k.n_cat, self.k.n_typ) != (encode.F, len(encode.CATS), encode.N_TYPES):
-            raise ValueError(f"model {self.k.weights_path}: F={self.k.F}, categories {self.k.n_cat}, types {self.k.n_typ}; "
-                             f"encode v{getattr(encode, 'VERSION', 1)}: F={encode.F}, {len(encode.CATS)}, {encode.N_TYPES}")
+        f_ext, f_hole = encode.F_BASE + encode.F_EXT, encode.F_BASE + encode.F_HOLE
+
+        def check(F, n_cat, n_typ):
+            if F not in (encode.F_BASE, f_ext, f_hole) or (n_cat, n_typ) != (len(encode.CATS), encode.N_TYPES):
+                raise ValueError(f"model {model or nn_move.default_weights()}: F={F}, categories {n_cat}, types {n_typ}; encode "
+                                 f"v{encode.VERSION}: F={encode.F_BASE}, {f_ext} or {f_hole}, {len(encode.CATS)}, {encode.N_TYPES}")
+        self.k = nn_move.Mlkc(weights=model or None, check=check)
+        self.ext, self.hole = self.k.F == f_ext, self.k.F == f_hole  # the input layout follows from the weights file
         # ASCII only: in --replay mode Brobot.exe on Windows writes to a cp1252 console
-        print(f"NNMove: {self.k.weights_path} d={self.k.d} L={self.k.L} path={self.k.path} value={self.k.has_value}",
-              flush=True)
+        print(f"NNMove: {self.k.weights_path} d={self.k.d} L={self.k.L} path={self.k.path} value={self.k.has_value} "
+              f"F={self.k.F} bits={self.k.abits}", flush=True)
         self.seed, self.rng = seed, None
         self.prev_dir, self.last_note, self.last = 0, None, None
 
@@ -1444,9 +1453,10 @@ class NNMove:
             if not getattr(self, "_far_logged", False):
                 self._far_logged = True
                 print(f"NNMove: far_from_view={int(self.FAR_FROM_VIEW)} far_max={int(self.FAR_MAX)}", flush=True)
-            x = encode.encode(s, self.prev_dir, far_from_view=bool(self.FAR_FROM_VIEW), far_max=int(self.FAR_MAX))
+            x = encode.encode(s, self.prev_dir, far_from_view=bool(self.FAR_FROM_VIEW), far_max=int(self.FAR_MAX),
+                              ext=self.ext, hole=self.hole)
         else:
-            x = encode.encode(s, self.prev_dir)
+            x = encode.encode(s, self.prev_dir, ext=self.ext, hole=self.hole)
         lg, v = self.k.forward_v(*x)
         if self.SAMPLE:
             import os
@@ -1463,8 +1473,22 @@ class NNMove:
             self.last = {"lp": round(float(lp[d]), 5), "v": round(float(v), 5)}
         else:
             d = int(max(range(9), key=lambda i: (lg[i], -i)))
+            if self.HOLE_MASK and d and s.get("holes"):
+                d = self._hole_dir(s, lg, d)
         self.prev_dir = d
         return {"dir": d}
+
+    def _hole_dir(self, s, lg, d):
+        """Direction d or the next one by the logits lg in which the character moves (HOLE_MASK). Standing still stays only
+        when the net chose it itself. With all directions blocked, or the body already in a hole: d."""
+        hl = kinematics.holes(s)
+        (x, y), step = s["player"]["pos"], s["player"]["speed"] * 0.1
+        if kinematics.hole_free(x, y, *DIRS[d], step, hl, self.HOLE_MASK):
+            return d
+        for i in sorted(range(1, 9), key=lambda i: (-lg[i], i)):
+            if i != d and kinematics.hole_free(x, y, *DIRS[i], step, hl, self.HOLE_MASK):
+                return i
+        return d
 
 
 class RLFruitHelper(HelperMove):
@@ -1501,10 +1525,10 @@ class RLMove:
     RL_FRUIT, RF_R = 0, 300.0
     # ZONE_W (v1.2.15, a separate jungle net): on set_zone(z) the model from <weights>_z<z><ext> next to the base weights
     # (e.g. move_rl_z2.nn next to move_rl.nn) when that file exists, otherwise the base weights. NNMove settings from
-    # --move-set (FAR_FROM_VIEW, FAR_MAX, SAMPLE, TEMP) and the previous direction carry over to the new model. 0 = unchanged.
+    # --move-set (FAR_FROM_VIEW, FAR_MAX, HOLE_MASK, SAMPLE, TEMP) and the previous direction carry over to the new model. 0 = unchanged.
     ZONE_W = 0
-    # zones with their own net in the release (move_rl_z2.nn): a missing file is noted in the log once
-    ZONE_FILES = (2,)
+    # zones with their own net in the release (move_rl_z1.nn, move_rl_z2.nn): a missing file is noted in the log once
+    ZONE_FILES = (1, 2)
 
     def __init__(self, seed, model=None, **_):
         import nn_move
@@ -1548,6 +1572,15 @@ class RLMove:
         if self.ml is not None:
             self.ml.FAR_MAX = v
 
+    @property
+    def HOLE_MASK(self):
+        return self.ml.HOLE_MASK if self.ml is not None else NNMove.HOLE_MASK
+
+    @HOLE_MASK.setter
+    def HOLE_MASK(self, v):
+        if self.ml is not None:
+            self.ml.HOLE_MASK = v
+
     def set_zone(self, z):
         self.helper.set_zone(z)
         if self.ZONE_W and self.ml is not None:
@@ -1566,16 +1599,20 @@ class RLMove:
             self._zone_noted.add(z)
             root, ext = os.path.splitext(self._base)
             print(f"{self.NOTE}: zone {z} model {os.path.basename(f'{root}_z{z}{ext}')} missing, "
-                  f"keep {os.path.basename(self._ml_path)}", flush=True)
-        if p == self._ml_path:
-            return
+                  f"use {os.path.basename(self._base)}", flush=True)
         old = self.ml
-        try:
-            new = NNMove(self._seed, model=p)
-        except (OSError, ValueError) as e:
-            print(f"{self.NOTE}: zone {z} model unavailable ({ascii(e)}), keep {os.path.basename(self._ml_path)}", flush=True)
-            return
-        for k in ("FAR_FROM_VIEW", "FAR_MAX", "SAMPLE", "TEMP"):  # --move-set settings on the instance
+        while True:
+            if p == self._ml_path:
+                return
+            try:
+                new = NNMove(self._seed, model=p)
+                break
+            except (OSError, ValueError) as e:
+                # a broken zone file: the base net plays, not the net of the zone played before
+                q = self._base if p != self._base else self._ml_path
+                print(f"{self.NOTE}: zone {z} model unavailable ({ascii(e)}), use {os.path.basename(q)}", flush=True)
+                p = q
+        for k in ("FAR_FROM_VIEW", "FAR_MAX", "HOLE_MASK", "SAMPLE", "TEMP"):  # --move-set settings on the instance
             if k in vars(old):
                 setattr(new, k, vars(old)[k])
         new.prev_dir = old.prev_dir

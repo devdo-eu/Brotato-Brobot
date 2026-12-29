@@ -62,19 +62,26 @@ ends. A lock left by a launcher that was killed is taken over.
 ## RL CPUs
 
 RL CPU players (`+ CPU RL` in the game, `--cpu-policy rl` for the test walk) need the RL weights, which are not in
-the git clone. Download `move_rl.nn`, `shop_rl.npz` and `move_rl_z2.nn` from the
+the git clone. Download `move_rl.nn`, `shop_rl.npz`, `move_rl_z1.nn` (since v1.3.0) and `move_rl_z2.nn` from the
 [release page](https://github.com/devdo-eu/Brotato-Brobot/releases) of the Brobot version you cloned, check them
-with `shasum -a 256` against the `brobot_nn`, `shop` and `brobot_nn_z2` lines of `native/move_rl.txt`, and put them
-in `~/BrotatoBrobot/rl` (or pass `--rl-dir DIR`).
+with `shasum -a 256` against the `brobot_nn`, `shop`, `brobot_nn_z1` and `brobot_nn_z2` lines of
+`native/move_rl.txt`, and put them in `~/BrotatoBrobot/rl` (or pass `--rl-dir DIR`).
 
 - At every start the launcher copies the weights to `rl/` in the work folder and uses a file only when its sha256
   matches `native/move_rl.txt`. A missing or mismatching file gives one warning line with the release page, and
   the game starts anyway; RL CPUs then play like Helper (Brobot's own fallback).
 - At the first start with checked weights the launcher builds the RL kernel `rl/brobot_nn.so` with `clang`
   (`native/nn/build_nn_mac.sh`). It is rebuilt only when the kernel sources change.
-- On Apple Silicon the kernel runs its portable scalar code; the AVX2 and AVX-VNNI code is built only for x86-64.
-  In a 2-wave headless test game an RL move decision took a median 8.4 ms (95th percentile 14.8 ms, max 24 ms)
-  on an M1.
+- On Apple Silicon the kernel uses NEON products for nets with 15-bit activations (since v1.3.0 the base map net), with
+  the sdot instructions, which every Apple M chip has; the log line is `NNMove: ... path=neon-dotprod`. The logits are
+  bit for bit those of the portable scalar path of the same build, so the moves do not change. Nets with 8-bit
+  activations (the abyss and jungle nets) run the portable C code (`path=scalar`). Up to v1.2.22 the kernel ran only
+  the portable code, with 15 bits: in a 2-wave headless test game an RL move decision took a median 8.4 ms (95th
+  percentile 14.8 ms, max 24 ms) on an M1. The 8-bit nets need less: on an x86-64 PC forced to the portable code, a
+  decision takes 0.57-0.60 of the time of the v1.2.22 kernel and nets. The v1.3.0 times on a Mac are not measured yet.
+- `native/nn/time_nn_mac.sh [RL_DIR]` builds the kernel in a temporary folder and times the scalar path against the
+  NEON paths on synthetic states, with a bit-for-bit check of the logits (exit code 0 when they match). Its output
+  has no host name, user or path.
 - The weights folder must not be the work folder or inside it: the launcher replaces the copies in `rl/` of the work
   folder on every start. With `--work-dir ~/BrotatoBrobot` pass another `--rl-dir`, or keep the default work folder.
   The check goes by file identity (device and inode of the existing folders), so a link or, on a case-insensitive

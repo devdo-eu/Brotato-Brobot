@@ -12,6 +12,7 @@ import os
 import struct
 import sys
 import zipfile
+import zlib
 from array import array
 
 import nn_move
@@ -69,11 +70,14 @@ def _npy(raw):
 
 def load(path):
     """npz -> W: cfg (d, L, H), vocab, enc, F, n_emb, n_cat, blob (float32 array in order(L))."""
-    # a broken file raises ValueError (RLShop then uses helper_shop); a missing file FileNotFoundError from open
+    # a broken file raises ValueError (RLShop then uses helper_shop); a missing file FileNotFoundError from open.
+    # zipfile on damaged bytes: zlib.error (deflate stream), EOFError (wrong sizes), RuntimeError (encryption bit) and
+    # its subclass NotImplementedError (zip version, compression method)
     try:
         with zipfile.ZipFile(path) as z:
             arr = {n[:-4]: _npy(z.read(n)) for n in z.namelist() if n.endswith(".npy")}
-    except (zipfile.BadZipFile, KeyError, struct.error, SyntaxError, UnicodeDecodeError) as e:
+    except (zipfile.BadZipFile, zlib.error, EOFError, RuntimeError, KeyError, struct.error, SyntaxError,
+            UnicodeDecodeError) as e:
         raise ValueError(f"{path}: {e!r}") from e
     d, L, H = (int(x) for x in arr["cfg"][2])
     W = {"cfg": (d, L, H), "vocab": json.loads(arr["vocab"][2]), "enc": int(arr["enc"][2][0]) if "enc" in arr else 1}

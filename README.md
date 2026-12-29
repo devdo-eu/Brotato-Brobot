@@ -3,6 +3,8 @@
 Play Brotato co-op with computer teammates. This mod adds up to three CPU players to your team: they walk, fight,
 shop and level up on their own, so you can play a co-op run alone.
 
+Brobot 1.3.0 is for Brotato 1.2.x (tested with 1.2.0.8): 1.3.0 is the version of the mod, the game has its own numbers.
+
 [![Watch the Brotato-Brobot trailer](docs/trailer.jpg)](https://youtu.be/_6a0aeXc6wo)
 
 [Watch the trailer (52 s)](https://youtu.be/_6a0aeXc6wo)
@@ -44,7 +46,7 @@ The Workshop item is v1.2.20 for now; it works with Brotato 1.2.0.8.
 
 Without the Workshop, the release zip has its own launcher:
 
-1. Download `Brotato-Brobot-1.2.22.zip` from the
+1. Download `Brotato-Brobot-1.3.0.zip` from the
    [latest release](https://github.com/devdo-eu/Brotato-Brobot/releases/latest).
 2. Unpack it into a new, empty folder, for example `C:\Games\BrotatoBrobot`.
 3. Double-click `Start Brotato Brobot.bat` in that folder. The first time, Windows may ask whether to run a file
@@ -82,9 +84,9 @@ below).
    With that switch on, Steam installs the Windows version of the game (it then runs through Proton), and the mod
    cannot use it.
 2. On the Steam Deck, switch to Desktop Mode (Steam button > Power > Switch to Desktop).
-3. Download `Brotato-Brobot-1.2.22-linux.tar.gz` from the
+3. Download `Brotato-Brobot-1.3.0-linux.tar.gz` from the
    [latest release](https://github.com/devdo-eu/Brotato-Brobot/releases/latest).
-4. Right-click the file > Extract > Extract archive here. You get a folder `Brotato-Brobot-1.2.22-linux`.
+4. Right-click the file > Extract > Extract archive here. You get a folder `Brotato-Brobot-1.3.0-linux`.
 5. Open that folder, right-click an empty spot > Open Terminal Here, type `./start_brobot.sh` and press Enter.
 6. To play from Game Mode later: in Steam (still in Desktop Mode) choose Games > Add a Non-Steam Game to My Library >
    Browse, switch the file type to "All files" and pick `start_brobot.sh`. From then on start it from your library.
@@ -107,7 +109,7 @@ Details: [docs/MACOS.md](docs/MACOS.md).
 
 ## Mod zip
 
-`Brotato-Brobot-mod-1.2.22.zip` from the release is the Workshop mod as a file for Godot Mod Loader. It carries the CPU
+`Brotato-Brobot-mod-1.3.0.zip` from the release is the Workshop mod as a file for Godot Mod Loader. It carries the CPU
 program for Windows and Linux and unpacks it by itself into the game's user data folder, so it needs no launcher. The
 Steam version of the game loads mods from the Workshop only, so on Steam subscribe to the Workshop item instead. Game
 builds that load mods from a folder take the zip in `<game directory>/mods/`.
@@ -124,8 +126,9 @@ builds that load mods from a folder take the zip in `<game directory>/mods/`.
 
 Helper plays by rules we wrote by hand: keep away from danger, collect materials, buy what fits its weapons. RL
 learned to play by itself, by practising over many games, and moves and shops in its own way. In the jungle (Primal
-Dread) RL uses a model trained there on Brotato 1.2.0.5 and checked again on 1.2.0.8, where it wins as often as
-before. The jungle is the zone of the Primal Dread DLC. Both play well; pick the one you like, or mix both in one team.
+Dread DLC) and in the abyss (Abyssal Terrors DLC) RL uses models trained for those maps; since v1.3.0 the jungle model
+also sees the holes in the floor. In our test games in the abyss on 1.2.0.8 teams with RL won 88% of the runs and
+teams with Helper 83%. Both play well; pick the one you like, or mix both in one team.
 
 ## Something went wrong
 

@@ -3,9 +3,11 @@
 NNRef(lib, model): model in the mlmodel.save format (fp32 or int8); fp32 is quantized on load the same way as
 mlmodel.save(fmt="int8") (per-column scale amax/127), so the results match those from the int8 file. The object keeps
 the weight arrays (the kernel gets pointers). forward(feat, cat, typ) takes the encode.encode output and returns 9 logits.
-path / force(p): the kernel's product path (2 AVX-VNNI, 1 AVX2, 0 scalar; force(-1) selects automatically).
+path / force(p): the kernel's product path (2 AVX-VNNI, 1 AVX2, 0 scalar; on arm64 2 NEON sdot, 1 NEON; force(-1) selects
+automatically).
 The kernel has global state: one model per process.
-export_bin / python3 nn_tool.py export WEIGHTS.npz OUTPUT.nn: version 2 .nn weight file (with the v head), code in harness/nn_move.py.
+export_bin / python3 nn_tool.py export WEIGHTS.npz OUTPUT.nn [8]: version 2 .nn weight file (with the v head), with 8 a version 3
+file flagged for 8-bit activations; code in harness/nn_move.py.
 """
 import ctypes as C
 import os
@@ -15,10 +17,9 @@ import numpy as np
 
 # quantization and .nn writing live in harness/nn_move.py (one source for RL actors, Brobot.exe and tests)
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "harness"))
-from nn_move import export_bin, fl, int8_weights  # noqa: E402,F401
+from nn_move import PATHS, export_bin, fl, int8_weights  # noqa: E402,F401
 
 _fp, _i8, _i32 = C.POINTER(C.c_float), C.POINTER(C.c_int8), C.POINTER(C.c_int32)
-PATHS = {2: "avxvnni", 1: "avx2", 0: "scalar"}
 
 
 def _p(a, t):
@@ -84,6 +85,6 @@ class NNRef:
 if __name__ == "__main__":
     import json
     import sys
-    if len(sys.argv) != 4 or sys.argv[1] != "export":
-        raise SystemExit("usage: python3 nn_tool.py export WEIGHTS.npz OUTPUT.nn")
-    print(json.dumps(export_bin(sys.argv[2], sys.argv[3])))
+    if len(sys.argv) not in (4, 5) or sys.argv[1] != "export":
+        raise SystemExit("usage: python3 nn_tool.py export WEIGHTS.npz OUTPUT.nn [8]")
+    print(json.dumps(export_bin(sys.argv[2], sys.argv[3], int(sys.argv[4]) if len(sys.argv) > 4 else 15)))

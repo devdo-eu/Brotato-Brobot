@@ -1,5 +1,5 @@
 #!/bin/bash
-# Mod zip for Godot Mod Loader: mods-unpacked/Brotato-Brobot/{manifest.json, mod_main.gd, bridge.gd}.
+# Mod zip for Godot Mod Loader: mods-unpacked/Brotato-Brobot/{manifest.json, mod_main.gd, bridge.gd, LICENSE}.
 # Usage (from the repo directory): bash mod/build_mod.sh [output file, default dist/Brotato-Brobot.zip]
 # The zip goes to <game directory>/mods/, Brobot.exe next to Brotato.exe or into the same mods/ directory.
 # Workshop zip (the CPU program inside, mod_main.gd unpacks it to user://brobot/<version>/ at start):
@@ -16,7 +16,7 @@ T=$(mktemp -d)
 D=$T/mods-unpacked/Brotato-Brobot
 mkdir -p "$D" "$(dirname "$OUT")"
 # BRIDGE: the bridge.gd to pack (package_release.sh passes its copy with the package version stamp)
-cp "$R/mod/manifest.json" "$R/mod/mod_main.gd" "${BRIDGE:-$R/godot/bridge.gd}" "$D/"
+cp "$R/mod/manifest.json" "$R/mod/mod_main.gd" "${BRIDGE:-$R/godot/bridge.gd}" "$R/LICENSE" "$D/"
 if [ -n "$VERSION" ]; then
   [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "VERSION: x.y.z (got $VERSION)" >&2; exit 1; }
   sed -i "s/\"version_number\": \"[^\"]*\"/\"version_number\": \"$VERSION\"/" "$D/manifest.json"

@@ -414,7 +414,8 @@ class RlKernel(unittest.TestCase):
 
     URL = "https://github.com/devdo-eu/Brotato-Brobot/releases"
     FILES = {"move_rl.nn": ("brobot_nn", b"move weights"), "shop_rl.npz": ("shop", b"shop weights"),
-             "move_rl_z2.nn": ("brobot_nn_z2", b"zone 2 weights")}
+             "move_rl_z2.nn": ("brobot_nn_z2", b"zone 2 weights"),
+             "move_rl_z1.nn": ("brobot_nn_z1", b"zone 1 weights")}
     VARS = ["BROBOT_NN_LIB", "BROBOT_NN_RL_WEIGHTS", "MLSHOP_RL_WEIGHTS"]
 
     def setUp(self):
@@ -431,7 +432,8 @@ class RlKernel(unittest.TestCase):
         os.makedirs(os.path.join(self.repo, "godot"))
         for n in ("start_brobot_mac.sh", "brobot_mac.py"):
             shutil.copy(os.path.join(HERE, n), self.native)
-        for n in ("nn_move.c", "nn_shop.c", "build_nn_mac.sh"):
+        for n in ("nn_move.c", "nn_fast.h", "nn_fast_vnni.h", "nn_fast_exp.h", "nn_fast_threads.h", "nn_shop.c",
+                  "build_nn_mac.sh"):
             shutil.copy(os.path.join(HERE, "nn", n), os.path.join(self.native, "nn"))
         for p in (os.path.join(self.native, "brobot_main.py"), os.path.join(self.repo, "godot", "bridge.gd")):
             with open(p, "w") as f:
@@ -539,6 +541,26 @@ class RlKernel(unittest.TestCase):
         self.assertEqual(sorted(self.env_lines(r)), self.VARS)
         self.assertFalse(os.path.exists(z2))
         self.assertIn("move_rl_z2.nn", r.stderr)
+
+    def test_z1_without_pin(self):
+        # the zone 1 net is optional: without its line in move_rl.txt the file is ignored without a message
+        pins = os.path.join(self.native, "move_rl.txt")
+        with open(pins) as f:
+            lines = [x for x in f if not x.startswith("brobot_nn_z1 ")]
+        with open(pins, "w") as f:
+            f.writelines(lines)
+        for present in (False, True):
+            with self.subTest(file_present=present):
+                self.put_all()
+                if not present:
+                    os.remove(os.path.join(self.rl, "move_rl_z1.nn"))
+                r = self.run_launcher("--cpu-policy", "rl")
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertNotIn("RL", r.stderr)
+                self.assertNotIn("move_rl_z1", r.stderr)
+                self.assertEqual(sorted(self.env_lines(r)), self.VARS)
+                self.assertFalse(os.path.exists(os.path.join(self.work, "rl", "move_rl_z1.nn")))
+                self.assertTrue(os.path.isfile(os.path.join(self.work, "rl", "move_rl_z2.nn")))
 
     def test_inherited_variables_dropped(self):
         os.makedirs(self.rl)

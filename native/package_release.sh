@@ -11,6 +11,7 @@
 # Usage (from the repo root, in a Linux container: the zips are written with python3 -m zipfile):
 #   WIN=<build_brobot_embed.sh output> LINUX=<directory with the Linux Brobot> \
 #   native/package_release.sh <version> <directory with move_rl.nn, move_rl_z2.nn, shop_rl.npz> [move_rl.npz]
+# The zone nets move_rl_z2.nn (jungle) and move_rl_z1.nn (abyss) are optional.
 # The weights must match the sha256 pinned in native/move_rl.txt. The packages go to the weights directory.
 set -eu
 V=$1
@@ -29,8 +30,14 @@ pin() {  # pin <line key in move_rl.txt> <file>
   got=$( [ -f "$B/$2" ] && sha256sum < "$B/$2" | cut -c1-64 || echo missing)
   [ "$got" = "$want" ] || { echo "$2 in $B: sha256 $got, pinned $want" >&2; exit 1; }
 }
-pin brobot_nn move_rl.nn; pin shop shop_rl.npz; pin brobot_nn_z2 move_rl_z2.nn
-W=(move_rl.nn shop_rl.npz); [ -f "$B/move_rl_z2.nn" ] && W+=(move_rl_z2.nn)
+pin brobot_nn move_rl.nn; pin shop shop_rl.npz; pin brobot_nn_z2 move_rl_z2.nn; pin brobot_nn_z1 move_rl_z1.nn
+W=(move_rl.nn shop_rl.npz)
+# zone nets: a file without a line in move_rl.txt is an error, so an unpinned net cannot get into a package
+for z in 2 1; do
+  [ -f "$B/move_rl_z$z.nn" ] || continue
+  grep -q "^brobot_nn_z$z " "$R/native/move_rl.txt" || { echo "move_rl_z$z.nn in $B, but no brobot_nn_z$z line in native/move_rl.txt" >&2; exit 1; }
+  W+=("move_rl_z$z.nn")
+done
 N=Brotato-Brobot-$V
 T=$(mktemp -d)
 # the bridge with the package version stamp (the launcher compares it with VERSION: mixed package check)

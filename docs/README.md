@@ -10,9 +10,12 @@ the bridge (`godot/bridge.gd`), loaded through `override.cfg`. Your game folder 
 add a CPU player, the bridge joins it to the co-op team like a gamepad and starts one CPU player process for it (on
 Windows the official Python in the package runs `app\native\brobot_main.py`, on Linux the `Brobot` binary). The
 Workshop mod loads the same bridge through Godot Mod Loader, without the launcher. The two talk over a local TCP
-port: many times per second during a wave the bridge sends what the player sees (enemies and projectiles inside the
-screen frame and fog, materials, the team) and gets back a direction to move;
-in the shop and on level-ups it sends the offer and gets back a choice. The weapon aiming is the game's own.
+port: many times per second during a wave the bridge sends the state of the wave and gets back a direction to move; in
+the shop and on level-ups it sends the offer and gets back a choice. The weapon aiming is the game's own.
+
+What a CPU player knows during a wave: of the enemies and projectiles it dodges only those inside the screen frame and,
+in a fog wave, inside the light radius. Spawn warnings, materials, consumables, trees and teammates it knows on the whole
+map, also off screen. Helper also picks the enemy to walk to from the whole map; the RL nets get only enemies in view.
 
 - Helper: hand-written rules for movement (`helper`) and the shop (`helper_shop`).
 - RL: a small transformer for movement, first copied from Helper's choices and then trained further with
@@ -67,7 +70,7 @@ stand-in and the RL CPU, 400 pairs each: 2 players wins 286 / 284 and last wave 
 Since v1.2.15 the RL CPU moves in the jungle (Primal Dread zone) with a separate net, v3 trained further with PPO in
 that zone on Brotato 1.2.0.5 (`move_rl_z2.nn`). Against v3 in the jungle, 100 pairs each in teams of a human stand-in
 and the RL CPU: 2 players last wave capped at 20 +4.42 and wins 19 / 2; 4 players +4.49 and wins 4 / 2. In the other
-zones RL plays v3 as before. Since v1.2.17 the jungle net also sees the tyrannosaurus laser of wave 20 along its beam;
+zones RL played v3 then. Since v1.2.17 the jungle net also sees the tyrannosaurus laser of wave 20 along its beam;
 against the v1.2.15 net (100 pairs) it won 57 against 19 games with 2 players and 49 against 4 with 4 players; the human
 stand-in died about as often (differences not significant). Since v1.2.18 a later snapshot of that net wins 123 against
 89 games with 4 players over the v1.2.17 net and is level with it with 2 players (102 / 110). Helper no longer targets
@@ -75,5 +78,17 @@ silesaurus in the jungle (200 pairs in teams of a human stand-in and Helper: win
 with 4 players). On Brotato 1.2.0.8 the jungle net, not retrained, won 106 of 200 games with 2 players (102 of 200 on
 1.2.0.5), although the brachiosaurus foot projectiles of wave 20 now deal full damage. See
 [RESULTS.md](RESULTS.md#rl-jungle-net-zone-2).
+
+Since v1.3.0 all three RL movement nets are small: every weight of their layer matrices is -1, 0 or 1, and a file has
+0.8 MB against 4.3 MB before. On Brotato 1.2.0.8 (danger 6, teams of 2, 3 and 4 players together, wave 20 survived):
+
+| Zone | New net | Wins | Compared with |
+| --- | --- | --- | --- |
+| base map | `move_rl.nn`, copies v3 | 234 of 300 | v3 227 of 300, the same seeds |
+| abyss | `move_rl_z1.nn`, its first own net, also sees where and when slashes and pillars hit | 657 of 750 (87.6%) | Helper 620 of 750 (82.7%), v3 519 of 750 (69.2%) |
+| jungle | `move_rl_z2.nn`, also sees the holes in the floor | 431 of 600 (71.8%) | jungle net of v1.2.22 455 of 705 (64.5%) |
+
+Details: [base map](RESULTS.md#small-base-map-net-with-weights--101), [abyss](RESULTS.md#rl-abyss-net-zone-1),
+[jungle](RESULTS.md#since-v130-the-jungle-net-with-holes-and-weights--101).
 
 Full tables, tests and weight checksums: [RESULTS.md](RESULTS.md).

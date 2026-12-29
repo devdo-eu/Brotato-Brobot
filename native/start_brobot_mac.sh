@@ -44,7 +44,8 @@
 # count. $WORK/rl must not be a symbolic link and must not be the weights folder.
 #
 # RL weights (--cpu-policy rl): downloaded by you from https://github.com/devdo-eu/Brotato-Brobot/releases into
-# --rl-dir (default ~/BrotatoBrobot/rl, outside the clone): move_rl.nn, shop_rl.npz and, when present, move_rl_z2.nn.
+# --rl-dir (default ~/BrotatoBrobot/rl, outside the clone): move_rl.nn, shop_rl.npz and, when present, the zone nets
+# move_rl_z1.nn and move_rl_z2.nn.
 # Each file is used only when its sha256 matches native/move_rl.txt; a missing or mismatching file gives a warning and
 # the CPU players use the Helper instead. The kernel is built once (clang) and rebuilt when the nn sources change.
 # The folder --rl-dir is only read; it must not be the work folder or inside it (by file identity: links count).
@@ -290,13 +291,13 @@ chmod u+x "$WORK/Brotato.app/Contents/MacOS/Brotato" 2>/dev/null
 
 # RL weights and kernel (only for --cpu-policy rl in practice, but prepared whenever the files are there). Every weight
 # file is copied into $WORK/rl and checked there against native/move_rl.txt, so the file that is checked is the file
-# that is used; Brobot looks for move_rl_z2.nn next to move_rl.nn, hence the old copies are removed on every start.
+# that is used; Brobot looks for move_rl_z<zone>.nn next to move_rl.nn, hence the old copies are removed on every start.
 unset BROBOT_NN_LIB BROBOT_NN_RL_WEIGHTS MLSHOP_RL_WEIGHTS
 RL_URL="https://github.com/devdo-eu/Brotato-Brobot/releases"
 RL_WORK="$WORK/rl"
 RL_PINS="$DIR/move_rl.txt"
 mkdir -p "$RL_WORK" || fail "$(T "Nie można utworzyć folderu: $RL_WORK" "Cannot create the folder: $RL_WORK")"
-rm_if "$RL_WORK/move_rl.nn" "$RL_WORK/move_rl_z2.nn" "$RL_WORK/shop_rl.npz"
+rm_if "$RL_WORK/move_rl.nn" "$RL_WORK/move_rl_z1.nn" "$RL_WORK/move_rl_z2.nn" "$RL_WORK/shop_rl.npz"
 rl_pin() { sed -n "s/^$1 \([0-9a-fA-F]\{64\}\)[[:space:]]*\$/\1/p" "$RL_PINS" 2>/dev/null | sed -n 1p; }
 # rl_stage FILE PIN-KEY REQUIRED: 0 when FILE passed the check and is staged
 rl_stage() {
@@ -336,10 +337,12 @@ RL_ENV=()
 RL_OK=0
 rl_stage move_rl.nn brobot_nn 1 && { RL_ENV+=("BROBOT_NN_RL_WEIGHTS=$RL_WORK/move_rl.nn"); RL_OK=1; }
 rl_stage shop_rl.npz shop 1 && { RL_ENV+=("MLSHOP_RL_WEIGHTS=$RL_WORK/shop_rl.npz"); RL_OK=1; }
-# the zone 2 file is used by Brobot when it is next to move_rl.nn; it is checked only when its pin is listed
-[ -n "$(rl_pin brobot_nn_z2)" ] && { rl_stage move_rl_z2.nn brobot_nn_z2 0 && RL_OK=1; }
+# a zone file is used by Brobot when it is next to move_rl.nn; it is checked and copied only when its pin is listed
+for z in 1 2; do
+    [ -n "$(rl_pin brobot_nn_z$z)" ] && { rl_stage move_rl_z$z.nn brobot_nn_z$z 0 && RL_OK=1; }
+done
 if [ "$RL_OK" = 1 ]; then
-    NN_ID=$(cd "$DIR/nn" && shasum -a 256 nn_move.c nn_shop.c build_nn_mac.sh | cut -d' ' -f1 | tr '\n' ' ')
+    NN_ID=$(cd "$DIR/nn" && shasum -a 256 nn_move.c nn_fast*.h nn_shop.c build_nn_mac.sh | cut -d' ' -f1 | tr '\n' ' ')
     if [ ! -f "$RL_WORK/brobot_nn.so" ] || [ "$(cat "$WORK/.kernel" 2>/dev/null)" != "$NN_ID" ]; then
         command -v clang >/dev/null 2>&1 || fail "$(T "Brak kompilatora clang: zainstaluj narzędzia wiersza "\
 "poleceń Xcode: xcode-select --install" "clang not found: install the Xcode command line tools: xcode-select "\
