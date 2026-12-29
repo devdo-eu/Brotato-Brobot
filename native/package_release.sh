@@ -13,6 +13,8 @@
 #   native/package_release.sh <version> <directory with move_rl.nn, move_rl_z2.nn, shop_rl.npz> [move_rl.npz]
 # The zone nets move_rl_z2.nn (jungle) and move_rl_z1.nn (abyss) are optional.
 # The weights must match the sha256 pinned in native/move_rl.txt. The packages go to the weights directory.
+# At the end native/check_package_nets.py loads the nets of the three packages (Linux x86-64) and compares them with the dims
+# lines of that file; when they differ, the packages are deleted and the exit code is 1.
 set -eu
 V=$1
 B=$(cd "$2" && pwd)
@@ -83,6 +85,9 @@ cp "$LINUX/Brobot" "$B/Brobot-linux"
 mkdir -p "$T/common"; for f in "${W[@]}"; do cp "$B/$f" "$T/common/"; done
 cp "$T/nets.sha256" "$T/common/"
 BRIDGE="$T/bridge.gd" WIN="$WIN" LINUX="$LINUX" COMMON="$T/common" VERSION="$V" bash "$R/mod/build_mod.sh" "$B/Brotato-Brobot-mod-$V.zip" > /dev/null
+# every net of the finished packages loads in their kernel with the dimensions of the dims lines in move_rl.txt
+python3 "$R/native/check_package_nets.py" "$B/$N.zip" "$B/$N-linux.tar.gz" "$B/Brotato-Brobot-mod-$V.zip" \
+  || { rm -f "$B/$N.zip" "$B/$N-linux.tar.gz" "$B/Brotato-Brobot-mod-$V.zip"; echo "package nets: no packages written" >&2; exit 1; }
 rm -rf "$T"
 cd "$B"
 files=("$N.zip" "$N-linux.tar.gz" "Brotato-Brobot-mod-$V.zip" Brobot-linux "${W[@]}")

@@ -5,8 +5,11 @@
 # v1.2.13 to v1.2.22 the file was the int8 export of v3 (python3 harness/nn_move.py export move_rl.npz move_rl.nn,
 # sha256 211960e9ab016676052f1bef40e0116ea35b819a57b217dbec2fe7c2c4d37974).
 # npz: the training weights of v3 (move_rl.npz). package_release.sh checks the brobot_nn line.
+# The dims line under each net: d, L, H, F, activation bits and full (first layers computed for all tokens; L - 1 in the nets
+# up to v1.3.0) as the kernel reports them after loading the file, checked in the finished packages (check_package_nets.py).
 npz cd314f74f54e650f5a47de5a210cea9abc570cfa41ea2853e4a1635fd0cc8d9b
 brobot_nn 4518152fc9eaafbe095a67559c9598258fcb59c194de6acfb0475d9c331b4764
+dims brobot_nn 256 4 4 32 15 3
 # Shop of the RL CPU since v1.2.6: the S4d shop model (shop, level-ups, crates; ml/shop_rl_v2.txt, shop_rl_v2_int8.npz)
 # as shop_rl.npz next to Brobot.exe. package_release.sh checks the shop line.
 shop 1742fcc6d86e1fd2e9b64e8e2c5272f7b9e7765c732f4701705b3720e9594443
@@ -18,8 +21,10 @@ shop 1742fcc6d86e1fd2e9b64e8e2c5272f7b9e7765c732f4701705b3720e9594443
 # It lies next to Brobot.exe (policies.RLMove.ZONE_W=1 in RELEASE_SETTINGS). package_release.sh checks the brobot_nn_z2
 # line.
 brobot_nn_z2 971b79752651b520e9de949ab64995260da16590b3ba7f4b71731eabbca71746
+dims brobot_nn_z2 256 4 4 69 8 3
 # Zone 1 (abyss) RL movement net, optional: a line "brobot_nn_z1 <sha256>" and the file move_rl_z1.nn next to the others.
 # Weights -1/0/1, 8-bit activations. Its input is the extended layout of harness/encode.py (F 48, encode(ext=True));
 # Brobot takes both from the file.
 # Without the line the packages have no such file and an RL CPU plays the base map net there.
 brobot_nn_z1 23b3c31793325de17dd6a6114b87ba740589156a4d165427f99537520baa9e00
+dims brobot_nn_z1 256 4 4 48 8 3
