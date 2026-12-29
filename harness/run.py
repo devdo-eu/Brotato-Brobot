@@ -234,6 +234,8 @@ def main():
     ap.add_argument("--async-q", action="store_true", help="co-op ASYNC_Q: the reply to the move state is received in the next frame (bridge --bridge-async-q)")
     ap.add_argument("--cpu-stagger", action="store_true", help="co-op: CPU k asks on frames wave_frame ≡ k (mod step), at most one question per frame (bridge --bridge-cpu-stagger)")
     ap.add_argument("--enemy-cache", action="store_true", help="co-op: constant enemy fields from memory in the state (bridge --bridge-enemy-cache), the same JSON; with --check-fast a byte comparison")
+    ap.add_argument("--net-fields", action="store_true",
+                    help="co-op test, all players RL: enemies in the state cut to the fields the nets read, as in the native game (bridge NET_KEYS)")
     ap.add_argument("--json-thread", action="store_true", help="co-op with --async-q: JSON of the shared part of the state in a thread (bridge --bridge-json-thread), the same bytes; sent in _process of the same frame")
     ap.add_argument("--check-shared", action="store_true",
                     help="co-op test: byte comparison of the state with the shared part against a state built from scratch (BRIDGE check-shared)")
@@ -703,9 +705,15 @@ def main():
                 for pol in (move, shop):  # human stand-in: draws by player index
                     if hasattr(pol, "coop_index"):
                         pol.coop_index(msg.get("cpu_index"))
+                ack = {"ok": True}
                 # net files the RL CPU plays without (policies.net_note): the bridge shows them to the player
                 notes = [n for pol in (move, shop) for n in getattr(pol, "notes", None) or []]
-                send_msg(conn, {"ok": True, "notes": notes} if notes else {"ok": True})
+                if notes:
+                    ack["notes"] = notes
+                if move_text is not None and (a.net_fields or a.external_game and not states):
+                    # RL net: shorter enemy descriptions from the bridge (0 = all fields, e.g. when the RL files are missing)
+                    ack["net_f"] = move.net_f()
+                send_msg(conn, ack)
                 if a.start_only:
                     end_reason = "start_only"
                     break

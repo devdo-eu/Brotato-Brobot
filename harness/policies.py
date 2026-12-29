@@ -1456,10 +1456,14 @@ class NNMove:
             self._far_logged = True
             print(f"NNMove: far_from_view={int(self.FAR_FROM_VIEW)} far_max={int(self.FAR_MAX)}", flush=True)
 
+    def fast(self):
+        """decide_text works: the settings of the release and a library with nn_state.c."""
+        return bool(self.FAR_FROM_VIEW and self.FAR_MAX == 48 and not self.SAMPLE and not self.HOLE_MASK and self.k.has_text)
+
     def decide_text(self, raw, threat_r, fruit=None):
         """(direction, wave, allies) from the text of the state in C (nn_move.Mlkc.move_text), the same direction as decide on
         the views of run.py, or None: the settings are other than those of the release or the state needs Python."""
-        if not self.FAR_FROM_VIEW or self.FAR_MAX != 48 or self.SAMPLE or self.HOLE_MASK:
+        if not self.fast():
             return None
         self._log_far()
         out = self.k.move_text(raw, self.prev_dir, threat_r, fruit)
@@ -1669,6 +1673,12 @@ class RLMove:
         mf = [(c_["pos"][0], c_["pos"][1] + 24.0) for c_ in s["consumables"] if c_.get("type") == "meca_consumable_fruit"]
         mf = [q for q in mf if math.hypot(q[0] - px, q[1] - py) <= self.RF_R]
         return min(mf, key=lambda q: math.hypot(q[0] - px, q[1] - py)) if mf else None
+
+    def net_f(self):
+        """Columns of the net's input when the decisions come from decide_text (32, 48 or 51), otherwise 0. The bridge then sends only
+        the enemy fields the net reads (bridge.gd NET_KEYS), and all fields near a meca fruit, where the helper decides."""
+        ml = self.ml
+        return ml.k.F if ml is not None and self.use != "helper" and ml.fast() else 0
 
     def decide_text(self, raw, threat_r):
         """The decision straight from the text of a move message: (direction, wave, allies). None = run.py parses the message
