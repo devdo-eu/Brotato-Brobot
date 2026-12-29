@@ -673,8 +673,9 @@ def main():
                 msg = json.loads(raw)
             except ValueError as e:
                 # a broken state (cut text, nan or inf from the game): in a native game the CPU player stands for one decision;
-                # without an answer the bridge would start a new Brobot.exe, 3-4 s without movement
-                if not a.external_game or a.series_child or b'"type":"move"' not in raw:
+                # without an answer the bridge would start a new Brobot.exe, 3-4 s without movement. The bridge sorts the keys, so
+                # "type" is near the end and a cut text may miss it; no other message has "enemies"
+                if not a.external_game or a.series_child or not (b'"type":"move"' in raw or b'"enemies":' in raw):
                     raise
                 perr["message"] = perr.get("message", 0) + 1
                 if perr["message"] <= 3:

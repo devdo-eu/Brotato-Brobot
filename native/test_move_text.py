@@ -80,18 +80,19 @@ def play(zone, texts, port, extra):
 
 def broken(s):
     """Texts of a move message no bridge should send: cut, nan and inf, missing and wrong fields."""
+    s = dict(sorted(s.items()))  # like the bridge: "type" near the end, so a cut text has none
     t = json.dumps(s, separators=(",", ":")).encode()
     e, rest = s["enemies"][0], s["enemies"][1:]
 
     def put(**k):
         return json.dumps(dict(s, **k), separators=(",", ":")).encode()
-    out = [t[:-1], t[:len(t) - len(t) // 4], t.replace(b'"pos":[', b'"pos":[nan,', 1), t.replace(b'"wave":', b'"wave":inf,"w":', 1)]
+    out = [t[:-1], t[:len(t) - len(t) // 4], t[:len(t) // 2], t.replace(b'"pos":[', b'"pos":[nan,', 1), t.replace(b'"wave":', b'"wave":inf,"w":', 1)]
     out += [put(enemies=[dict(e, **k)] + rest) for k in ({"pos": None}, {"pos": [1]}, {"pos": [1e300, 0]}, {"hp": "5"}, {"r": "x"},
                                                          {"vel": None}, {"type": 5}, {"type": "a\\b"})]
     out += [put(enemies=[None] + rest), put(projectiles=None), put(map=[0, 0, 5]), put(wave=None), put(player={}), t + b"xyz"]
     out += [json.dumps({k: v for k, v in s.items() if k != x}, separators=(",", ":")).encode()
             for x in ("enemies", "projectiles", "materials", "consumables", "player", "wave", "f")]
-    return [x for x in out if b'"type":"move"' in x]
+    return out
 
 
 def main():
@@ -118,9 +119,7 @@ def main():
         bad += diff + (not all(same))
         print(f"zone {zone} F={fast.ml.k.F} states {len(S)}, straight from the text {n_fast}, different directions {diff}; "
               f"run.py {len(cut)} answers, answers/files/summary the same: {same} {a[2]}", flush=True)
-        s = json.loads(max(cut, key=len))
-        s = {"type": "move", **{k: v for k, v in s.items() if k != "type"}}  # the bridge writes the type first
-        W = broken(s)
+        W = broken(json.loads(max(cut, key=len)))
         mix = [t for x in W for t in (x, cut[-1])]
         for j, extra in enumerate(([], ["--no-files"])):
             got = play(zone, mix, 7803 + 4 * i + j, extra)[0]
