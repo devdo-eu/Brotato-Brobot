@@ -7,7 +7,7 @@
    the modded game (for example `C:\Games\BrotatoBrobot`). It has `python\` (the parts of the official Python 3.13
    embeddable package from python.org that the CPU player uses, signed by the Python Software Foundation), `app\` (the CPU
    player program `app\native\brobot_main.py`, its modules, `brobot_nn.dll` and the RL weights `move_rl.nn`,
-   `move_rl_z2.nn` and `shop_rl.npz` in `app\harness\`),
+   `move_rl_z1.nn`, `move_rl_z2.nn` and `shop_rl.npz` in `app\harness\`),
    `godot/bridge.gd`, `start_brobot.ps1` with its shortcut `Start Brotato Brobot.bat` and `README_INSTALL.txt`. Since
    v1.2.19 the package has no .exe of its own: each CPU player is `python\pythonw.exe app\native\brobot_main.py`
    (`Brobot.exe` from PyInstaller up to v1.2.18). The release asset `SHA256SUMS.txt` has the sha256 of the packages and
@@ -81,12 +81,18 @@ The launch options of the Steam entry of Brotato itself do not reach the launche
 - Helper: heuristic movement and shop (since v1.2.5 from wave 5 it sticks to the weapon family it holds most of and
   rerolls a level-up offer when the expected gain is worth the gold);
   RL: movement from RL movement model v3 (v2 up to v1.2.12), in the jungle (Primal Dread zone) from the separate
-  jungle net `move_rl_z2.nn` (since v1.2.15); shop, level-ups (including the level-up reroll) and crates from the
-  S4d shop model (since v1.2.6; before that the S3 shop model with level-ups and crates as Helper); an RL CPU plays
-  the model with any number of players;
+  jungle net `move_rl_z2.nn` (since v1.2.15), in the abyss (Abyssal Terrors zone) from the abyss net `move_rl_z1.nn`
+  (since v1.3.0); shop, level-ups (including the level-up reroll) and crates from the S4d shop model (since v1.2.6;
+  before that the S3 shop model with level-ups and crates as Helper); an RL CPU plays the model with any number of
+  players;
 - without `move_rl.nn` next to the CPU program, or with a broken file or a build without `ML=...`, an RL CPU
   moves like Helper for the whole run; without `shop_rl.npz` (or with a broken file, or without `ML=...`) it buys,
   levels up and opens crates like Helper for the whole run;
+- each package carries `nets.sha256` with the sums of its net files (since v1.3.1). A net file that is missing or does
+  not match is not played, and a message for 15 s in the first wave names the file and what the CPU does without it. The
+  mod puts the right file back at the next game start; the launchers of the zip and tar packages name the changed file
+  and do not start the game. To play a net of your own, remove its line from `nets.sha256` (in the zip and tar packages
+  from `MANIFEST.sha256` too);
 - a Helper CPU wears a small animated terminal over its eyes, an RL CPU (since v1.2.13) a chrome robot skull with
   red glowing eyes, so you can tell a CPU from human players in the wave, the shop and the character screen;
 - remove: L3 removes the last added CPU; the "Remove (L3)" button in the CPU panel removes the selected one;

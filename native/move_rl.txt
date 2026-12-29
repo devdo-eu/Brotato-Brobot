@@ -1,11 +1,30 @@
-# Weights of the Brobot.exe rl policy: RL movement model v3 since v1.2.13 (v2 up to v1.2.12), the file move_rl.nn
-# next to Brobot.exe. RL movement model v3 needs FAR_FROM_VIEW=1 FAR_MAX=48 (RELEASE_SETTINGS in brobot_main.py).
-# Export: python3 harness/nn_move.py export move_rl.npz move_rl.nn (int8, brobot_nn kernel). package_release.sh checks the brobot_nn line.
+# Weights of the CPU player's rl policy: the movement net of the base map, the file move_rl.nn next to the CPU player
+# program. It needs FAR_FROM_VIEW=1 FAR_MAX=48 (RELEASE_SETTINGS in brobot_main.py). Since v1.3.0 this is a small net:
+# layer weights -1/0/1, 15-bit activations, trained to imitate RL movement model v3 and stored in the
+# packed format (header "MLK3", expanded in memory by native/nn/nn_move.c; kernels up to v1.2.22 do not read it). From
+# v1.2.13 to v1.2.22 the file was the int8 export of v3 (python3 harness/nn_move.py export move_rl.npz move_rl.nn,
+# sha256 211960e9ab016676052f1bef40e0116ea35b819a57b217dbec2fe7c2c4d37974).
+# npz: the training weights of v3 (move_rl.npz). package_release.sh checks the brobot_nn line.
+# The dims line under each net: d, L, H, F, activation bits and full (first layers computed for all tokens; L - 1 in the nets
+# up to v1.3.0) as the kernel reports them after loading the file, checked in the finished packages (check_package_nets.py).
 npz cd314f74f54e650f5a47de5a210cea9abc570cfa41ea2853e4a1635fd0cc8d9b
-brobot_nn 211960e9ab016676052f1bef40e0116ea35b819a57b217dbec2fe7c2c4d37974
+brobot_nn 4518152fc9eaafbe095a67559c9598258fcb59c194de6acfb0475d9c331b4764
+dims brobot_nn 256 4 4 32 15 3
 # Shop of the RL CPU since v1.2.6: the S4d shop model (shop, level-ups, crates; ml/shop_rl_v2.txt, shop_rl_v2_int8.npz)
 # as shop_rl.npz next to Brobot.exe. package_release.sh checks the shop line.
 shop 1742fcc6d86e1fd2e9b64e8e2c5272f7b9e7765c732f4701705b3720e9594443
-# Zone 2 (jungle) RL movement net since v1.2.15 (since v1.2.17 trained with the laser encoding, since v1.2.18 a later PPO snapshot): the file move_rl_z2.nn
-# next to Brobot.exe (policies.RLMove.ZONE_W=1 in RELEASE_SETTINGS). package_release.sh checks the brobot_nn_z2 line.
-brobot_nn_z2 0db20f0b319dedb0c08b63bca29d30721198cacd35f2a686be2a2c814d86c5ee
+# Zone 2 (jungle) RL movement net since v1.2.15: the file move_rl_z2.nn. From v1.2.18 to v1.2.22 it was int8 with the
+# laser encoding (sha256 0db20f0b319dedb0c08b63bca29d30721198cacd35f2a686be2a2c814d86c5ee). In v1.3.0 it had weights
+# -1/0/1, 8-bit activations and the input with the jungle holes (F 51, sha256
+# 82a2acea843fafe6bf40194de68ce4c1329dbf44152534618ddb2b1e04dd13e5). Since v1.3.1 the input also has slashes, pillars and
+# fixed type rows (F 69, encode(full=True)); Brobot takes the input and the activation bits from the file.
+# It lies next to Brobot.exe (policies.RLMove.ZONE_W=1 in RELEASE_SETTINGS). package_release.sh checks the brobot_nn_z2
+# line.
+brobot_nn_z2 971b79752651b520e9de949ab64995260da16590b3ba7f4b71731eabbca71746
+dims brobot_nn_z2 256 4 4 69 8 3
+# Zone 1 (abyss) RL movement net, optional: a line "brobot_nn_z1 <sha256>" and the file move_rl_z1.nn next to the others.
+# Weights -1/0/1, 8-bit activations. Its input is the extended layout of harness/encode.py (F 48, encode(ext=True));
+# Brobot takes both from the file.
+# Without the line the packages have no such file and an RL CPU plays the base map net there.
+brobot_nn_z1 23b3c31793325de17dd6a6114b87ba740589156a4d165427f99537520baa9e00
+dims brobot_nn_z1 256 4 4 48 8 3

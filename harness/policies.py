@@ -1424,29 +1424,61 @@ class NNMove:
     # enemy_far tokens (encode). Weights trained with these settings need the same ones in the game (the RL movement model v3
     # weights since v1.2.13: --move-set FAR_FROM_VIEW=1 FAR_MAX=48, set by Brobot.exe for rl)
     FAR_FROM_VIEW, FAR_MAX = 0, 0
+    # HOLE_MASK=k: a net without hole columns in its input (encode hole) stands at the edge of the jungle holes. When the
+    # chosen direction would move the character by less than k of a normal step (kinematics.hole_free), the next direction
+    # of the net that moves it wins. 0 = decisions unchanged bit for bit. No effect with SAMPLE (the learner takes lp from
+    # the full distribution).
+    HOLE_MASK = 0
 
     def __init__(self, seed, model=None, **_):
         import encode
         import nn_move
-        self.k = nn_move.Mlkc(weights=model or None)
-        if (self.k.F, self.k.n_cat, self.k.n_typ) != (encode.F, len(encode.CATS), encode.N_TYPES):
-            raise ValueError(f"model {self.k.weights_path}: F={self.k.F}, categories {self.k.n_cat}, types {self.k.n_typ}; "
-                             f"encode v{getattr(encode, 'VERSION', 1)}: F={encode.F}, {len(encode.CATS)}, {encode.N_TYPES}")
+        # input layouts by the number of columns: argument of encode.encode, rows of the type table
+        layouts = {encode.F_BASE: ({}, encode.N_TYPES), encode.F_BASE + encode.F_EXT: ({"ext": True}, encode.N_TYPES),
+                   encode.F_BASE + encode.F_HOLE: ({"hole": True}, encode.N_TYPES),
+                   encode.F_BASE + encode.F_FULL: ({"full": True}, encode.type_rows.N_TYPES)}
+
+        def check(F, n_cat, n_typ):
+            if F not in layouts or (n_cat, n_typ) != (len(encode.CATS), layouts[F][1]):
+                raise ValueError(f"model {model or nn_move.default_weights()}: F={F}, categories {n_cat}, types {n_typ}; encode "
+                                 f"v{encode.VERSION}: {len(encode.CATS)} categories, types by F: "
+                                 + ", ".join(f"{f}: {n}" for f, (_, n) in layouts.items()))
+        self.k = nn_move.Mlkc(weights=model or None, check=check)
+        self.layout = layouts[self.k.F][0]  # the input layout follows from the weights file
         # ASCII only: in --replay mode Brobot.exe on Windows writes to a cp1252 console
-        print(f"NNMove: {self.k.weights_path} d={self.k.d} L={self.k.L} path={self.k.path} value={self.k.has_value}",
-              flush=True)
+        print(f"NNMove: {self.k.weights_path} d={self.k.d} L={self.k.L} path={self.k.path} value={self.k.has_value} "
+              f"F={self.k.F} bits={self.k.abits}", flush=True)
         self.seed, self.rng = seed, None
         self.prev_dir, self.last_note, self.last = 0, None, None
+
+    def _log_far(self):
+        if not getattr(self, "_far_logged", False):
+            self._far_logged = True
+            print(f"NNMove: far_from_view={int(self.FAR_FROM_VIEW)} far_max={int(self.FAR_MAX)}", flush=True)
+
+    def fast(self):
+        """decide_text works: the settings of the release and a library with nn_state.c."""
+        return bool(self.FAR_FROM_VIEW and self.FAR_MAX == 48 and not self.SAMPLE and not self.HOLE_MASK and self.k.has_text)
+
+    def decide_text(self, raw, threat_r, fruit=None):
+        """(direction, wave, allies) from the text of the state in C (nn_move.Mlkc.move_text), the same direction as decide on
+        the views of run.py, or None: the settings are other than those of the release or the state needs Python."""
+        if not self.fast():
+            return None
+        self._log_far()
+        out = self.k.move_text(raw, self.prev_dir, threat_r, fruit)
+        if out is not None:
+            self.prev_dir = out[0]
+        return out
 
     def decide(self, s):
         import encode
         if self.FAR_FROM_VIEW or self.FAR_MAX:
-            if not getattr(self, "_far_logged", False):
-                self._far_logged = True
-                print(f"NNMove: far_from_view={int(self.FAR_FROM_VIEW)} far_max={int(self.FAR_MAX)}", flush=True)
-            x = encode.encode(s, self.prev_dir, far_from_view=bool(self.FAR_FROM_VIEW), far_max=int(self.FAR_MAX))
+            self._log_far()
+            x = encode.encode(s, self.prev_dir, far_from_view=bool(self.FAR_FROM_VIEW), far_max=int(self.FAR_MAX),
+                              **self.layout)
         else:
-            x = encode.encode(s, self.prev_dir)
+            x = encode.encode(s, self.prev_dir, **self.layout)
         lg, v = self.k.forward_v(*x)
         if self.SAMPLE:
             import os
@@ -1463,8 +1495,22 @@ class NNMove:
             self.last = {"lp": round(float(lp[d]), 5), "v": round(float(v), 5)}
         else:
             d = int(max(range(9), key=lambda i: (lg[i], -i)))
+            if self.HOLE_MASK and d and s.get("holes"):
+                d = self._hole_dir(s, lg, d)
         self.prev_dir = d
         return {"dir": d}
+
+    def _hole_dir(self, s, lg, d):
+        """Direction d or the next one by the logits lg in which the character moves (HOLE_MASK). Standing still stays only
+        when the net chose it itself. With all directions blocked, or the body already in a hole: d."""
+        hl = kinematics.holes(s)
+        (x, y), step = s["player"]["pos"], s["player"]["speed"] * 0.1
+        if kinematics.hole_free(x, y, *DIRS[d], step, hl, self.HOLE_MASK):
+            return d
+        for i in sorted(range(1, 9), key=lambda i: (-lg[i], i)):
+            if i != d and kinematics.hole_free(x, y, *DIRS[i], step, hl, self.HOLE_MASK):
+                return i
+        return d
 
 
 class RLFruitHelper(HelperMove):
@@ -1485,6 +1531,14 @@ class RLFruitHelper(HelperMove):
         return super()._point(s, c)
 
 
+def net_note(use, path, e=None):
+    """Entry of RLMove.notes and RLShop.notes, sent to the bridge in the reply to meta, which tells the player: use = what
+    plays without this file (move: Helper moves, shop: Helper buys, zone: the base net), file, why (missing, damaged,
+    unusable)."""
+    f, why = getattr(e, "net", None) or (os.path.basename(path), "missing" if e is None or isinstance(e, FileNotFoundError) else "damaged")
+    return {"use": use, "file": f, "why": why}
+
+
 class RLMove:
     """Brobot.exe policy rl: NNMove movement with the RL model v2 (nn_move.rl_weights, move_rl.nn next to the exe), solo
     shop as in the series. It plays the model with any number of players. Without the weights or brobot_nn (OSError,
@@ -1501,10 +1555,10 @@ class RLMove:
     RL_FRUIT, RF_R = 0, 300.0
     # ZONE_W (v1.2.15, a separate jungle net): on set_zone(z) the model from <weights>_z<z><ext> next to the base weights
     # (e.g. move_rl_z2.nn next to move_rl.nn) when that file exists, otherwise the base weights. NNMove settings from
-    # --move-set (FAR_FROM_VIEW, FAR_MAX, SAMPLE, TEMP) and the previous direction carry over to the new model. 0 = unchanged.
+    # --move-set (FAR_FROM_VIEW, FAR_MAX, HOLE_MASK, SAMPLE, TEMP) and the previous direction carry over to the new model. 0 = unchanged.
     ZONE_W = 0
-    # zones with their own net in the release (move_rl_z2.nn): a missing file is noted in the log once
-    ZONE_FILES = (2,)
+    # zones with their own net in the release (move_rl_z1.nn, move_rl_z2.nn): a missing file is noted in the log once
+    ZONE_FILES = (1, 2)
 
     def __init__(self, seed, model=None, **_):
         import nn_move
@@ -1513,14 +1567,16 @@ class RLMove:
         self._seed, self._base = seed, model or nn_move.rl_weights()
         self._ml_path = self._base
         self._zone_noted = set()
+        self.notes = []  # net_note: files the policy plays without
         # missing or broken weights or brobot_nn.dll (antivirus, Brobot.exe copied alone): helper movement for the whole run
         # instead of an exception, after which the exe exits with code 1 and the bridge restarts it without end
         try:
             self.ml = NNMove(seed, model=self._base)
             self.use = "rl"
-        except (OSError, ValueError) as e:
+        except (OSError, ValueError, ImportError) as e:
             self.ml = None
             self.use = "helper"
+            self.notes.append(net_note("move", self._base, e))
             print(f"{self.NOTE}: RL model unavailable ({ascii(e)}), move helper", flush=True)
         self.prev_dir, self.last_note, self.last, self.teach = 0, None, None, None
         self.latencies = []  # decision time in s (summary move_latency: p95 and share within the 100 ms bridge step)
@@ -1548,6 +1604,15 @@ class RLMove:
         if self.ml is not None:
             self.ml.FAR_MAX = v
 
+    @property
+    def HOLE_MASK(self):
+        return self.ml.HOLE_MASK if self.ml is not None else NNMove.HOLE_MASK
+
+    @HOLE_MASK.setter
+    def HOLE_MASK(self, v):
+        if self.ml is not None:
+            self.ml.HOLE_MASK = v
+
     def set_zone(self, z):
         self.helper.set_zone(z)
         if self.ZONE_W and self.ml is not None:
@@ -1561,21 +1626,29 @@ class RLMove:
 
     def _zone_model(self, z):
         p = self.zone_path(z)
-        if p == self._base and z in self.ZONE_FILES and z not in self._zone_noted:
+        self.notes = [n for n in self.notes if n["use"] != "zone"]
+        if p == self._base and z in self.ZONE_FILES:
             # the release has a net for this zone, but the file is missing (e.g. deleted with the package check skipped)
-            self._zone_noted.add(z)
             root, ext = os.path.splitext(self._base)
-            print(f"{self.NOTE}: zone {z} model {os.path.basename(f'{root}_z{z}{ext}')} missing, "
-                  f"keep {os.path.basename(self._ml_path)}", flush=True)
-        if p == self._ml_path:
-            return
+            zf = os.path.basename(f"{root}_z{z}{ext}")
+            self.notes.append(net_note("zone", zf))
+            if z not in self._zone_noted:
+                self._zone_noted.add(z)
+                print(f"{self.NOTE}: zone {z} model {zf} missing, use {os.path.basename(self._base)}", flush=True)
         old = self.ml
-        try:
-            new = NNMove(self._seed, model=p)
-        except (OSError, ValueError) as e:
-            print(f"{self.NOTE}: zone {z} model unavailable ({ascii(e)}), keep {os.path.basename(self._ml_path)}", flush=True)
-            return
-        for k in ("FAR_FROM_VIEW", "FAR_MAX", "SAMPLE", "TEMP"):  # --move-set settings on the instance
+        while True:
+            if p == self._ml_path:
+                return
+            try:
+                new = NNMove(self._seed, model=p)
+                break
+            except (OSError, ValueError, ImportError) as e:
+                # a broken zone file: the base net plays, not the net of the zone played before
+                q = self._base if p != self._base else self._ml_path
+                self.notes.append(net_note("zone", p, e))
+                print(f"{self.NOTE}: zone {z} model unavailable ({ascii(e)}), use {os.path.basename(q)}", flush=True)
+                p = q
+        for k in ("FAR_FROM_VIEW", "FAR_MAX", "HOLE_MASK", "SAMPLE", "TEMP"):  # --move-set settings on the instance
             if k in vars(old):
                 setattr(new, k, vars(old)[k])
         new.prev_dir = old.prev_dir
@@ -1600,6 +1673,26 @@ class RLMove:
         mf = [(c_["pos"][0], c_["pos"][1] + 24.0) for c_ in s["consumables"] if c_.get("type") == "meca_consumable_fruit"]
         mf = [q for q in mf if math.hypot(q[0] - px, q[1] - py) <= self.RF_R]
         return min(mf, key=lambda q: math.hypot(q[0] - px, q[1] - py)) if mf else None
+
+    def net_f(self):
+        """Columns of the net's input when the decisions come from decide_text (32, 48, 51 or 69), otherwise 0. The bridge then
+        sends only the enemy fields the net reads (bridge.gd NET_KEYS), and all fields near a meca fruit, where the helper
+        decides."""
+        ml = self.ml
+        return ml.k.F if ml is not None and self.use != "helper" and ml.fast() else 0
+
+    def decide_text(self, raw, threat_r):
+        """The decision straight from the text of a move message: (direction, wave, allies). None = run.py parses the message
+        and calls decide, as for the helper and for a meca fruit to eat (_fruit_goal; the shadow helper decides there)."""
+        if self.ml is None or self.use == "helper":
+            return None
+        t0 = time.perf_counter()
+        h = self.helper
+        out = self.ml.decide_text(raw, threat_r, (self.RF_R, -h.EVO_LOCK, h.MF_HI) if self.RL_FRUIT else None)
+        if out is not None:
+            self.latencies.append(time.perf_counter() - t0)
+            self.prev_dir, self.last_note = out[0], None
+        return out
 
     def decide(self, s):
         t0 = time.perf_counter()
@@ -3210,7 +3303,8 @@ class NNShopKernel(NNShop):
 class RLShop(NNShop):
     """Shop of the RL CPU type in Brobot.exe: the S3 shop model through the C kernel with the weights shop_rl.npz next to
     the exe (nn_shop.shop_weights). Without the weights or brobot_nn.dll it uses helper_shop (HelperShop) for the whole run,
-    with one log line and no exception; then upgrade and crate come from HelperShop too."""
+    with one log line and no exception; then upgrade and crate come from HelperShop too. The library is loaded here, not
+    at the first shop: there the exception came too late for helper_shop and the CPU left every shop without buying."""
 
     BACKEND = "nn_shop"
     # meca by the solo rule by default in the RL CPU (v1.2.8): a test series against a test series, differing wins 42/17 in total
@@ -3219,12 +3313,16 @@ class RLShop(NNShop):
 
     def __init__(self, seed, model=None, **kw):
         import nn_shop
+        self.notes = []
+        model = model or nn_shop.shop_weights()
         try:
-            super().__init__(seed, model=model or nn_shop.shop_weights(), **kw)
+            super().__init__(seed, model=model, **kw)
+            nn_shop.kernel()
             self.use = "ml"
         except (OSError, ValueError, KeyError) as e:
             HelperShop.__init__(self, seed, **kw)
             self.use = "helper_shop"
+            self.notes.append(net_note("shop", model, e))
             print(f"RL: shop model unavailable ({ascii(e)}), helper_shop", flush=True)
 
     def _shop_one(self, m):

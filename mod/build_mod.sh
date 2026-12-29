@@ -1,5 +1,5 @@
 #!/bin/bash
-# Mod zip for Godot Mod Loader: mods-unpacked/Brotato-Brobot/{manifest.json, mod_main.gd, bridge.gd}.
+# Mod zip for Godot Mod Loader: mods-unpacked/Brotato-Brobot/{manifest.json, mod_main.gd, bridge.gd, LICENSE}.
 # Usage (from the repo directory): bash mod/build_mod.sh [output file, default dist/Brotato-Brobot.zip]
 # The zip goes to <game directory>/mods/, Brobot.exe next to Brotato.exe or into the same mods/ directory.
 # Workshop zip (the CPU program inside, mod_main.gd unpacks it to user://brobot/<version>/ at start):
@@ -16,7 +16,7 @@ T=$(mktemp -d)
 D=$T/mods-unpacked/Brotato-Brobot
 mkdir -p "$D" "$(dirname "$OUT")"
 # BRIDGE: the bridge.gd to pack (package_release.sh passes its copy with the package version stamp)
-cp "$R/mod/manifest.json" "$R/mod/mod_main.gd" "${BRIDGE:-$R/godot/bridge.gd}" "$D/"
+cp "$R/mod/manifest.json" "$R/mod/mod_main.gd" "${BRIDGE:-$R/godot/bridge.gd}" "$R/LICENSE" "$D/"
 if [ -n "$VERSION" ]; then
   [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "VERSION: x.y.z (got $VERSION)" >&2; exit 1; }
   sed -i "s/\"version_number\": \"[^\"]*\"/\"version_number\": \"$VERSION\"/" "$D/manifest.json"
@@ -32,6 +32,7 @@ if [ -n "$WIN$LINUX$COMMON" ]; then
   find "$D/bin/windows" -name __pycache__ -prune -exec rm -r {} +
   cp "$LINUX/Brobot" "$D/bin/linux/Brobot"
   cp "$COMMON"/move_rl*.nn "$COMMON/shop_rl.npz" "$D/bin/common/"
+  if [ -f "$COMMON/nets.sha256" ]; then cp "$COMMON/nets.sha256" "$D/bin/common/"; fi
   printf '%s\n' "$VERSION" > "$D/bin/VERSION"
   # identity of the bin/ contents: the mod skips the per-file sha256 check while <copy>/.ok holds it (STAMP=0: no
   # stamp, the mod compares every file at each start, as up to v1.2.19)

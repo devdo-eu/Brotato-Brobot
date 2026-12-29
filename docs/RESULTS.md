@@ -26,9 +26,10 @@ and no loss in the other team sizes.
 ## RL jungle net (zone 2)
 
 Shipped since v1.2.15 as `move_rl_z2.nn`. In the jungle (Primal Dread zone, zone 2) the RL CPU loads this net in
-place of RL movement model v3 (`policies.RLMove.ZONE_W`, set by the CPU player program); in zones 0 and 1 it plays v3
-as before.
-The net is v3 fine-tuned with PPO in zone 2 on game build 27087826 (1.2.0.5), with the same far view
+place of the base map net (`policies.RLMove.ZONE_W`, set by the CPU player program). On the base map (zone 0) it plays
+RL movement model v3, since v1.3.0 the small net trained from it (see [below](#small-base-map-net-with-weights--101));
+the abyss (zone 1) has its own net since v1.3.0 (see [below](#rl-abyss-net-zone-1)) and played v3 before.
+The first jungle net was v3 fine-tuned with PPO in zone 2 on game build 27087826 (1.2.0.5), with the same far view
 (`FAR_FROM_VIEW=1 FAR_MAX=48`). Series in zone 2 on build 27087826, seeds 101–200, RL CPUs with the jungle net against
 the same teams with v3:
 
@@ -66,8 +67,9 @@ stand-in in the same team: 0.004 more per wave on the waves both teams reached (
 ### The jungle net on Brotato 1.2.0.8
 
 Brotato 1.2.0.8 (game build 27597900) changed one thing the jungle net sees: the projectiles of the brachiosaurus foot
-(wave 20 boss) now deal full damage that grows with the wave. Before, they took 1 HP per hit, and the net was trained
-on that. The net was not retrained. Zone 2, teams of the human stand-in and the RL CPU (2 players), seeds 101–300:
+(wave 20 boss) now deal full damage that grows with the wave. Before, they took 1 HP per hit, and the net was trained on
+that. The jungle net of v1.2.18 to v1.2.22 was not retrained. Zone 2, teams of the human stand-in and the RL CPU (2
+players), seeds 101–300:
 
 | Game version | Games | Wins |
 | --- | --- | --- |
@@ -77,6 +79,101 @@ on that. The net was not retrained. Zone 2, teams of the human stand-in and the 
 1.2.0.8 also changed the jungle backgrounds and the draw of evolved elites, which can change the game a seed gives; the
 two series are compared as wholes, not in pairs. The wins did not drop on 1.2.0.8.
 
+### v1.3.0: the jungle net with holes and weights -1/0/1
+
+Shipped in v1.3.0 as `move_rl_z2.nn`. The net has the size of the net of v1.2.18 (4 layers, d 256), but every weight
+of its layer matrices is -1, 0 or 1 with one scale per output, and its activations have 8 bits. Its input is wider (51
+numbers per token against 32): the player token also carries the holes in the jungle floor within 300 px, that is which
+directions they block, how far their edge is in each direction and which way the nearest one lies. It was trained to
+copy the moves of an int8 net on recorded game states of zone 2 (KL loss), without playing games of its own. That int8
+net is the jungle net of v1.2.22 extended with these inputs and trained further with PPO on 1.2.0.8.
+
+Series in zone 2 on 1.2.0.8 (build 27597900), wins (wave 20 survived), teams of the human stand-in with RL CPUs (2
+players: one human stand-in and one CPU; 3 players: one and two; 4 players: two and two):
+
+| Team | v1.3.0 jungle net | Jungle net of v1.2.22 |
+| --- | --- | --- |
+| 2 players | 121/200 | 129/235 |
+| 3 players | 186/200 | 195/235 |
+| 4 players | 124/200 | 131/235 |
+| all | 431/600 (71.8%) | 455/705 (64.5%) |
+
+The difference is +7.3 percentage points (95% interval +2.5 to +12.1). The new net played seeds 101-300,
+the old one 101-335, and the wins are compared without pairing. The rule for shipping it was written before its first
+game: at most 5 percentage points fewer wins than the old net, with a margin for chance. It is the better of two
+candidates tested this way, so its number may be slightly too high. Deaths of the human stand-in per wave against the
+old net: +0.008 (95% interval -0.004 to +0.019). This counts waves 1 to 20 that both teams reached.
+
+The human stand-in dies more often with the new net on wave 20 and later. Deaths per human stand-in on the 600 games
+both nets played on the same seeds (counted after the decision to ship):
+
+| Deaths | v1.3.0 jungle net | Jungle net of v1.2.22 | Difference (95% interval) |
+| --- | --- | --- | --- |
+| per wave, waves 1-19 | 0.182 | 0.176 | +0.006 (-0.005 to +0.017) |
+| on wave 20 | 0.82 | 0.75 | +0.07 (+0.02 to +0.12) |
+| per wave, waves 21 and later | 0.49 | 0.44 | +0.05 (+0.02 to +0.08) |
+| per game | 6.9 | 6.1 | +0.8 (+0.4 to +1.2) |
+
+Part of the difference per game comes from longer games: the last wave is 24.7 on average against 23.7.
+
+The file is packed like the base map net and has 799 018 bytes against 4 302 912; sha256
+`82a2acea843fafe6bf40194de68ce4c1329dbf44152534618ddb2b1e04dd13e5`.
+
+### Since v1.3.1: the jungle net that sees slashes and pillars
+
+Shipped since v1.3.1 as `move_rl_z2.nn`. Size, weights and activations are those of the v1.3.0 net. The input is wider
+(69 numbers per token against 51). On top of the holes the net now gets:
+
+- for each slash its direction, width and the times it starts and stops hurting, for each pillar the time it hits
+  (these two are the inputs of the abyss net),
+- the place where a large enemy hurts, when it differs from the position of its body,
+- dodge at its true scale and the number of next hits that cost no HP,
+- the type of every enemy without mix-ups: before, some pairs of enemy names shared one entry of the type table,
+- no move targets far outside the map, which carnivorous plants and the brachiosaurus report, and up to 8 puddles
+  (4 before).
+
+It started from the v1.3.0 net and was trained to copy the moves of a teacher net on recorded game states of zone 2, without
+playing games of its own. The teacher is the teacher of the v1.3.0 net with these inputs added: first trained on recorded
+states away from directions that end in a slash or a pillar within 0.3 s, then with PPO on 1.2.0.8.
+
+The file has 823 168 bytes; sha256 `971b79752651b520e9de949ab64995260da16590b3ba7f4b71731eabbca71746`.
+
+## RL abyss net (zone 1)
+
+Shipped since v1.3.0 as `move_rl_z1.nn`. In the abyss (Abyssal Terrors zone, zone 1) the RL CPU loads this net in place
+of the base map net. Up to v1.2.22 it played RL movement model v3 there, which was trained on the base map and had not
+met most enemies of the abyss.
+
+The net has the size of v3 (4 layers, d 256) and a wider input (`encode.encode(ext=True)`, 48 numbers per token against
+32): the path, width and timing of slashes, the time until a pillar strikes, the centre and turn of orbiting projectiles,
+the offset of an enemy's hitbox and the timing and range of its shots. Projectiles on screen that will pass the player
+within 150 px in the next 0.6 s stay in the input at any distance.
+
+It was made in two steps on Brotato 1.2.0.8 in zone 1. A net with int8 weights first imitated Helper on 750 recorded
+games and was then trained further with PPO; the snapshot after 40 PPO updates was the best of five on 300 games each.
+The shipped net was trained to copy the moves of that snapshot on recorded game states (KL loss). Every weight of its
+layer matrices is -1, 0 or 1 with one scale per output, and its activations have 8 bits.
+
+Series of the shipped net in zone 1 on 1.2.0.8 (build 27597900), wins (wave 20 survived). Each team is the human
+stand-in with RL CPUs or with Helper CPUs (2 players: one human stand-in and one CPU; 3 players: one and two; 4 players:
+two and two):
+
+| Team | RL with the abyss net | Helper | RL of v1.2.22 (v3) |
+| --- | --- | --- | --- |
+| 2 players | 205/250 | 197/250 (p 0.367) | 147/250 |
+| 3 players | 242/250 | 236/250 (p 0.190) | 212/250 |
+| 4 players | 210/250 | 187/250 (p 0.010) | 160/250 |
+| all | 657/750 (87.6%) | 620/750 (82.7%) | 519/750 (69.2%) |
+
+Against Helper the difference is +4.9 percentage points (95% interval +1.4 to +8.4; at the 98.4% level set before the
+series +0.6 to +9.2). Most of it comes from teams of 4; with 2 and 3 players alone the difference is not significant.
+Against the RL CPU of v1.2.22 it is +18.4 (95% interval +14.4 to +22.4). The criteria were written before the first game
+of the net. The RL series played seeds 101-350, Helper other seeds, and the wins are compared without pairing. Deaths of
+the human stand-in per wave against the RL CPU of v1.2.22: -0.038 (95% interval -0.047 to -0.030).
+
+The file is packed like the base map net and has 797 482 bytes; sha256
+`23b3c31793325de17dd6a6114b87ba740589156a4d165427f99537520baa9e00`.
+
 ## Helper in the jungle: silesaurus skip
 
 Since v1.2.15 Helper does not pick a silesaurus as its target in zone 2 (`policies.HelperMove.SIL_SKIP`, on by zone). In
@@ -85,6 +182,41 @@ its target. Zone 2 series on build 26406319, teams of the `human` stand-in and `
 players: two of each), 200 pairs per team size: 2 players wins 88 against 81, last wave capped at 20 +0.26 (p 0.016); 4
 players wins 75 against 63 (McNemar p 0.023), +0.45. Deaths of the human stand-in rose by 1.2% with 4 players (p 0.022),
 because a silesaurus that is no longer chased shoots at the humans. Zones 0 and 1 have no silesaurus and are unchanged.
+
+## Small base map net with weights -1/0/1
+
+Shipped since v1.3.0 as `move_rl.nn`; it plays the base map (zone 0). The net has the size and the inputs of RL
+movement model v3 (4 layers, d 256), but every weight of its layer matrices is -1, 0 or 1 with one scale per output; the
+activations keep 15 bits. It was trained on the 9 move logits of v3 on recorded game states of zones 0 and 1 (KL loss,
+the quantization faded in over the first part of the training), without playing games of its own.
+
+Series in zone 0, teams of the human stand-in with RL CPUs, wins of the small net against v3 (the net of v1.2.22), the
+same seeds for both nets. The first series is the full comparison, the second one checks that Brotato 1.2.0.8 did not
+make the net worse:
+
+| Team | 1.2.0.1 (build 26406319), seeds 101-300 | 1.2.0.8 (build 27597900), seeds 101-200 |
+| --- | --- | --- |
+| 2 players | 149 vs 147 of 200 | 71 vs 77 of 100 |
+| 3 players | 190 vs 185 of 200 | 93 vs 89 of 100 |
+| 4 players | 139 vs 127 of 200 | 70 vs 61 of 100 |
+| all | 478 vs 459 of 600 | 234 vs 227 of 300 |
+
+The small net won 3.2 percentage points more on 1.2.0.1 (98.3% interval -2.2 to +8.5, the level set before the series)
+and 2.3 more on 1.2.0.8 (95% interval -4.2 to +8.8). Neither difference is significant: the two nets are level. Deaths
+of the human stand-in on 1.2.0.8 were level too (+0.002 per wave, 95% interval -0.016 to +0.020).
+
+The file is packed: five weights per byte, the embeddings in int8 with one scale per row, expanded in memory by the
+`brobot_nn` kernel when it loads. It has 755 492 bytes against 4 302 912 for v3 (739 248 against 3 939 952 in a zip); sha256
+`4518152fc9eaafbe095a67559c9598258fcb59c194de6acfb0475d9c331b4764`.
+
+## Speed of the movement kernel
+
+Since v1.3.0 the C kernel `brobot_nn` runs the RL movement nets 1.5 to 1.75 times as fast as in v1.2.22. Measured on one
+x86-64 PC core with other work running next to it, the v1.2.22 nets of the base map and the jungle, 991 recorded game
+states, old and new kernel in turn, median of the ratio over 8 rounds: 1.50 and 1.70 with AVX-VNNI, 1.74 and 1.75 with
+AVX2. The Linux library gives bit for bit the same logits as in v1.2.22. In the Windows library up to 0.62% of the
+logits differ, by at most 0.002, because the exponential function is now the same on both systems; the chosen direction
+was the same in every compared state.
 
 ## RL movement model v3
 
@@ -109,8 +241,8 @@ team sizes. RL movement model v3 meets it; it shows no significant gain.
 
 The RL movement model v3 weights (`move_rl.npz`, 12 737 312 bytes, sha256
 `cd314f74f54e650f5a47de5a210cea9abc570cfa41ea2853e4a1635fd0cc8d9b`) are attached to the GitHub release;
-`move_rl.nn` (4 302 912 bytes, sha256 `211960e9ab016676052f1bef40e0116ea35b819a57b217dbec2fe7c2c4d37974`) is in the
-release zip.
+its int8 export (4 302 912 bytes, sha256 `211960e9ab016676052f1bef40e0116ea35b819a57b217dbec2fe7c2c4d37974`) was
+`move_rl.nn` in the packages from v1.2.13 to v1.2.22.
 
 ## RL movement model v2
 

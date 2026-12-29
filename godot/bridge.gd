@@ -163,6 +163,7 @@ const HS_SAME_MS := 20000
 # Start retries in a run without a limit: the first CPU_RUN_STARTS attempts every 1 s, then every CPU_RETRY_SLOW_MS.
 const CPU_RUN_STARTS := 3
 const CPU_RETRY_SLOW_MS := 5000
+const NET_NOTE_MS := 15000  # how long _cpu_net_notes stays on screen
 # A CPU without Brobot for longer than CPU_AUTO_MS in the shop or on the upgrade screen confirms by itself (Go, first upgrade, crate
 # taken), so the game does not wait for it; reconnecting under Wine takes 2–2.6 s
 const CPU_AUTO_MS := 5000
@@ -718,6 +719,44 @@ func _cpu_note_clear() -> void:
 	if cpu_notes.has(dev):
 		cpu_notes.erase(dev)
 		print("BRIDGE cpu note dev=", dev, " removed")
+
+
+# Net files the RL CPU plays without (notes in Brobot's reply to meta: [{use, file, why}], policies.net_note): on screen
+# for NET_NOTE_MS at the start of the run, a line per file. In the mod the .ok mark of the unpacked program is removed,
+# so mod_main compares every file at the next game start and puts the right one back.
+func _cpu_net_notes(notes: Array) -> void:
+	var files := {}
+	for n in notes:
+		if n is Dictionary and n.has("file"):
+			if not files.has(n["file"]):
+				files[n["file"]] = [str(n.get("why", "")), []]
+			files[n["file"]][1].append(str(n.get("use", "")))
+	if files.empty():
+		return
+	var pl := []
+	var en := []
+	for f in files:
+		var why: String = files[f][0]
+		var use: Array = files[f][1]
+		var both: bool = "move" in use and "shop" in use
+		en.append("%s %s, so it %s" % [f, "is missing" if why == "missing" else "cannot be loaded" if why == "unusable" else "is damaged",
+			"moves and shops like Helper" if both else "moves like Helper" if "move" in use else "shops like Helper" if "shop" in use
+			else "plays this map with the base net"])
+		pl.append("%s %s, więc %s" % ["brak pliku" if why == "missing" else "nie działa plik" if why == "unusable" else "uszkodzony plik", f,
+			"rusza się i kupuje jak Helper" if both else "rusza się jak Helper" if "move" in use else "kupuje jak Helper" if "shop" in use
+			else "gra na tej mapie siecią podstawową"])
+	var hint_pl := "Rozpakuj paczkę Brobota jeszcze raz."
+	var hint_en := "Unpack the Brobot package again to fix it."
+	if OS.get_name() == "OSX":
+		hint_pl = "Pobierz pliki sieci jeszcze raz (docs/MACOS.md)."
+		hint_en = "Download the net files again (docs/MACOS.md)."
+	var ok: String = str(Engine.get_meta("brobot_exe_dir")).plus_file(".ok") if Engine.has_meta("brobot_exe_dir") else ""
+	if ok != "":
+		var _r := Directory.new().remove(ok)
+		hint_pl = "Naprawi się przy następnym uruchomieniu gry."
+		hint_en = "It will be repaired at the next game start."
+	_cpu_say("net files " + to_json(notes), PoolStringArray(pl + [hint_pl]).join("\n"), PoolStringArray(en + [hint_en]).join("\n"))
+	cpu_notes[dev]["until"] = OS.get_ticks_msec() + NET_NOTE_MS
 
 
 # Text of the CPU caption: error messages per device, expired ones removed.
@@ -2914,7 +2953,10 @@ func _cpu_meta() -> void:
 	if cpu_test:
 		m["test"] = true
 	var r := _ask(m)
+	bots[cur]["net_f"] = int(r.get("net_f", 0))
 	print("BRIDGE cpu meta dev=", dev, " variant=", variant, " ack=", r)
+	if r.get("notes") is Array:
+		_cpu_net_notes(r["notes"])
 	var wl := []
 	for w in RunData.get_player_weapons(B):
 		wl.append(w.my_id)
@@ -3088,9 +3130,7 @@ func _in_main(cs) -> void:
 				want_dir = int(rq.get("dir", 0))
 			if player.dead:
 				want_dir = 0
-			# --bridge-cpu-stagger=1 (native game): CPU k asks in frames where wave_frame ≡ k (mod step), so at most one CPU asks in a single
-			# physics frame (frame peak: shared part + 1 CPU instead of + N CPUs)
-			elif (wave_frame - (cur % step if coop and _arg("cpu-stagger", "0") == "1" else 0)) % step == 0:
+			elif _asks():
 				var t_ask := OS.get_ticks_usec()
 				var ms := _move_state(cs, player)
 				if prof_on:
@@ -3141,7 +3181,10 @@ func _in_main(cs) -> void:
 			_pa("upg", t0)
 	if prof_on:
 		t0 = OS.get_ticks_usec()
-	_store_pos(cs)
+	# the state takes velocities from the positions one frame back, so the frame before a decision is enough (wave_frame
+	# already counts the next frame); the hit log needs the attacker's velocity in every frame
+	if hit_log_on or phase == "wave" and _asks():
+		_store_pos(cs)
 	if prof_on:
 		_pa("pos", t0)
 	if trace_on:
@@ -3149,6 +3192,13 @@ func _in_main(cs) -> void:
 	frame += 1
 	if quit_frame > 0 and frame >= quit_frame:
 		_finish(cs, false)
+
+
+# The current CPU asks for a direction in every step-th frame of the wave. --bridge-cpu-stagger=1 (native game): CPU k asks in
+# frames where wave_frame ≡ k (mod step), so at most one CPU asks in a single physics frame (frame peak: shared part + 1 CPU
+# instead of + N CPUs)
+func _asks() -> bool:
+	return (wave_frame - (cur % step if coop and _arg("cpu-stagger", "0") == "1" else 0)) % step == 0
 
 
 # Trace for hunting reproducibility divergences: full precision, every frame, to a local file.
@@ -3849,13 +3899,185 @@ func _enemy_fast(e) -> Dictionary:
 	return d
 
 
+# --- short enemy description for the RL nets ---
+# Fields of an enemy that the RL movement nets read (harness/encode.py, native/nn/nn_state.c); NET_EXT only for the widths in NET_F_EXT.
+# The harness says in its answer to meta (net_f) that it plays a net and with which input; test: native/nn/test_nn_state.py.
+const NET_KEYS := ["id", "type", "pos", "vel", "hp", "r", "speed", "move_speed", "border_run", "move_target", "harmless", "boosted",
+	"boss", "elite", "dmg", "attack", "charge_speed", "charge_range", "charge_cd", "charge_duration", "state", "charge_left",
+	"recover_left", "wind_left", "charge_dir", "charge_v", "shot_in", "target"]
+const NET_EXT := ["hit_pos", "shoot_cd", "shoot_range"]
+const NET_F_EXT := [48, 69]  # input widths with NET_EXT: the Abyss net and the layout with all columns
+# RLMove.RF_R 300 px from the fruit moved by 24 px, plus a margin: closer than this Brobot asks the Helper, which needs all fields
+const FRUIT_FULL_R := 340.0
+
+
+# 0: full descriptions; otherwise the widest input of the nets. The shared part goes to all CPUs, so every one of them must play
+# a net, and none may have a meca fruit near.
+func _net_f(cs) -> int:
+	if not coop:
+		return 0
+	var f := 0
+	for b in bots:
+		var n: int = b.get("net_f", 0)
+		if n <= 0:
+			return 0
+		f = int(max(f, n))
+	for c in cs._consumables:
+		if is_instance_valid(c) and c.visible and c.consumable_data and c.consumable_data.my_id == "meca_consumable_fruit":
+			for b in bots:
+				var i: int = b["B"]
+				if i >= 0 and i < cs._players.size() and is_instance_valid(cs._players[i]) \
+						and cs._players[i].global_position.distance_to(c.global_position) <= FRUIT_FULL_R:
+					return 0
+	return f
+
+
+# What the movement script of an enemy has, by script: 1 switches to a child after detecting a target, 2 the run from edge to
+# edge, 4 a target fixed at the start of the run (the conditions of _enemy_full).
+func _mflags(mb) -> int:
+	var c := _ecache("mf")
+	var s = mb.get_script()
+	if s != null and c.has(s):
+		return c[s]
+	var f := 0
+	if "current_movement_behavior" in mb and "detection_range" in mb:
+		f |= 1
+	if "warning_time" in mb and "movement_started" in mb:
+		f |= 2
+	if "vector_done" in mb and "target_pos" in mb and "max_Y_diff" in mb:
+		f |= 4
+	if s != null:
+		c[s] = f
+	return f
+
+
+# _enemy_full cut to NET_KEYS (with NET_EXT for ext): the same values of the fields the nets read. Explanations of the fields
+# are there. --bridge-check-fast=1 compares both.
+func _enemy_net(e, ext: bool) -> Dictionary:
+	var en := _enodes(e)
+	var pos: Vector2 = e.global_position
+	var st = e.current_stats
+	var iid: int = e.get_instance_id()
+	var vel := Vector2.ZERO
+	if prev_pos.has(iid):
+		vel = (pos - prev_pos[iid]) * Engine.iterations_per_second
+	var d := {"id": iid, "type": _bn(e.stats) if e.stats else e.name, "pos": [stepify(pos.x, 0.1), stepify(pos.y, 0.1)],
+		"vel": [stepify(vel.x, 0.1), stepify(vel.y, 0.1)], "hp": st.health, "r": _radius_c(en[0]), "speed": st.speed,
+		"move_speed": stepify(e.get_move_speed(), 0.1)}
+	if ext and en[0] != null and en[0] is Node2D:
+		d["hit_pos"] = _r(en[0].global_position)
+	var mb = e._current_movement_behavior
+	if mb:
+		var f := _mflags(mb)
+		if f & 1 and mb.current_movement_behavior:
+			mb = mb.current_movement_behavior
+			f = _mflags(mb)
+		if f & 2:
+			d["border_run"] = {"target": _r(mb.target_pos)} if mb.movement_started and mb.vector_done else {}
+		if mb.get_script():
+			var tp = null
+			if f & 4:
+				if mb.vector_done:
+					tp = mb.target_pos
+			else:
+				tp = mb.get_target_position()
+			if tp is Vector2 and tp != Vector2.ZERO:
+				d["move_target"] = [stepify(tp.x, 0.1), stepify(tp.y, 0.1)]
+	if e._hitbox.is_disabled():
+		d["harmless"] = true
+	if e.is_boosted:
+		d["boosted"] = true
+	if e is Boss:
+		d["boss"] = true
+		if e.is_elite:
+			d["elite"] = true
+	var hb = en[2]
+	if hb and "damage" in hb:
+		d["dmg"] = hb.damage
+	var ab = e._current_attack_behavior if "_current_attack_behavior" in e and e._current_attack_behavior else en[3]
+	if ab is SpawningAttackBehavior:
+		d["attack"] = "spawn"
+	elif ab is ChargingAttackBehavior:
+		d["attack"] = "charge"
+		d["charge_speed"] = ab.charge_speed
+		d["charge_range"] = [ab.min_range, ab.max_range]
+		d["charge_cd"] = stepify(ab._current_cd / 60.0, 0.01)
+		d["charge_duration"] = ab._unlock_move_timer.wait_time
+		var dir_known := false
+		if e._move_locked:
+			d["state"] = "charging"
+			d["charge_left"] = stepify(ab._unlock_move_timer.time_left, 0.01)
+			dir_known = true
+		elif "_recovery_timer" in ab and ab._recovery_timer != null and ab._recovery_timer.time_left > 0:
+			d["state"] = "recovering"
+			d["recover_left"] = stepify(ab._recovery_timer.time_left, 0.01)
+		elif not e._can_move:
+			d["state"] = "winding_up"
+			var t := _time_to_method(e._animation_player, "shoot")
+			if t >= 0.0:
+				d["wind_left"] = stepify(t, 0.01)
+			dir_known = ab.target_calculation_timing == ChargingAttackBehavior.Timing.START_SHOOT
+		if dir_known and ab._charge_direction != Vector2.ZERO:
+			var cdir: Vector2 = ab._charge_direction.normalized()
+			d["charge_dir"] = [stepify(cdir.x, 0.001), stepify(cdir.y, 0.001)]
+			var spd: float = RunData.current_run_accessibility_settings.speed
+			var v: float = e.get_move_speed() if e._move_locked else st.speed + ab.charge_speed * spd + e.decaying_bonus_speed
+			d["charge_v"] = stepify(max(v, 0.0), 0.1)
+	elif ab and ab.get_script() and _is_shoot(ab.get_script()):
+		d["attack"] = "shoot"
+		if ext:
+			d["shoot_cd"] = stepify((ab._current_initial_cooldown + ab._current_cd) / 60.0, 0.01)
+			d["shoot_range"] = [ab.min_range, ab.max_range]
+		if e.is_playing_shoot_animation():
+			d["state"] = "aiming"
+			var t := _time_to_method(e._animation_player, "shoot")
+			if t >= 0.0:
+				d["shot_in"] = stepify(t, 0.01)
+	if "current_target" in e:
+		var tg = e.current_target
+		if tg != null and is_instance_valid(tg):
+			d["target"] = tg.player_index if tg is Player else -1
+	return d
+
+
+func _net_same(e, d: Dictionary, ext: bool) -> bool:
+	var a := _enemy_full(e)
+	# not read by the nets: the attack kind "jump", the course of the edge run beyond its target
+	if a.get("attack", "") == "jump":
+		a.erase("attack")
+	if a.has("border_run"):
+		a["border_run"] = {"target": a["border_run"]["target"]} if a["border_run"].has("target") else {}
+	var n := 0
+	for k in NET_KEYS + (NET_EXT if ext else []):
+		if a.has(k) != d.has(k) or a.has(k) and to_json(a[k]) != to_json(d[k]):
+			printerr("BRIDGE check-fast enemy_net ", k, " full=", a.get(k), " net=", d.get(k), " type=", a.get("type"))
+			return false
+		n += int(a.has(k))
+	return n == d.size()
+
+
+# Whether an enemy can have orbiting projectiles (_pivot_projectiles): a Pivot child, kept in the metadata (a pooled node has the
+# same children in every life). Bosses are always searched, they get their pivots during the fight.
+func _has_pivots(e) -> bool:
+	if e is Boss or "pivots" in e and e.pivots != null:
+		return true
+	if e.has_meta("bp_pv"):
+		return e.get_meta("bp_pv")
+	var r := false
+	for x in e.get_children():
+		if x is Pivot:
+			r = true
+	e.set_meta("bp_pv", r)
+	return r
+
+
 # --bridge-enemy-cache=1: _enemy_fast is _enemy with the constant fields from memory
 # (resource and script names in the bridge metadata, Hitbox/Collision nodes, Collision, Hitbox, AttackBehavior in the enemy
 # metadata, a pooled node has the same children in every life); variable values are read on every query, keys in the same
 # order, so the JSON is the same. --bridge-check-fast: both versions and a byte comparison (enemy counter in the log).
 func _ecache(k: String) -> Dictionary:
 	if not has_meta("bp_c"):
-		set_meta("bp_c", {"bn": {}, "mk": {}, "ns": {}, "sh": {}})
+		set_meta("bp_c", {"bn": {}, "mk": {}, "ns": {}, "sh": {}, "mf": {}})
 	return get_meta("bp_c")[k]
 
 
@@ -4192,9 +4414,17 @@ func _shared_ph(cs) -> Dictionary:
 func _shared_parts(cs) -> Dictionary:
 	var tp := OS.get_ticks_usec() if prof_on else 0
 	var enemies := []
+	var cache := _arg("enemy-cache", "0") == "1"
+	var nf := _net_f(cs) if cache else 0
 	for e in _units(cs):
 		if is_instance_valid(e) and not e.dead:
-			enemies.append(_enemy(e))
+			if nf > 0:
+				var ed := _enemy_net(e, nf in NET_F_EXT)
+				if check_fast:
+					_fc("enemy_net", _net_same(e, ed, nf in NET_F_EXT))
+				enemies.append(ed)
+			else:
+				enemies.append(_enemy(e))
 	if prof_on:
 		_pa("sh_en", tp)
 		tp = OS.get_ticks_usec()
@@ -4202,7 +4432,12 @@ func _shared_parts(cs) -> Dictionary:
 	_projectiles(cs._enemy_projectiles, eproj)
 	for e in _units(cs):
 		if is_instance_valid(e) and not e.dead:
-			_pivot_projectiles(e, eproj)
+			if not cache or _has_pivots(e):
+				_pivot_projectiles(e, eproj)
+			elif check_fast:
+				var missed := []
+				_pivot_projectiles(e, missed)
+				_fc("no_pivots", missed.empty())
 	if prof_on:
 		_pa("sh_pr", tp)
 		tp = OS.get_ticks_usec()
