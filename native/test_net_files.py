@@ -69,6 +69,14 @@ def expected(f, how, zone):
     return [{"use": use, "file": f, "why": why}] if use else []
 
 
+def reply(exp, zone, f=None):
+    """Reply to meta: notes when there are any; net_f, the input width of the net that plays (0 = Helper moves), by which the
+    bridge cuts the enemy descriptions."""
+    use = exp[0]["use"] if exp else None
+    f = 0 if use == "move" else f or (32 if use == "zone" else {0: 32, 1: 48, 2: 51}[zone])
+    return dict({"ok": True, "net_f": f}, **({"notes": exp} if exp else {}))
+
+
 def talk(td, zone, lib, state=None):
     """The player program against a fake bridge: (reply to meta, reply to a movement state, exit code)."""
     with socket.socket() as s:
@@ -139,7 +147,7 @@ def main():
         want = {}
         for zone in (0, 1, 2):
             meta, move, rc = talk(td, zone, lib, rows[-1] if rows else None)
-            ok(f"intact zone {zone}", meta == {"ok": True} and move and rc == 0, (meta, move, rc))
+            ok(f"intact zone {zone}", meta == reply([], zone) and move and rc == 0, (meta, move, rc))
             if rows:
                 want[zone] = dirs(rl(td, zone), rows)
         if rows:
@@ -162,7 +170,7 @@ def main():
                     exp = expected(f, how, zone)
                     meta, move, rc = talk(td, zone, lib, rows[-1] if rows else None)
                     n += 1
-                    ok(f"{f} {how} zone {zone}", meta == ({"ok": True, "notes": exp} if exp else {"ok": True}) and move and rc == 0,
+                    ok(f"{f} {how} zone {zone}", meta == reply(exp, zone) and move and rc == 0,
                        (meta, move, rc))
                     if rows:
                         use = exp[0]["use"] if exp else None
@@ -186,10 +194,10 @@ def main():
         ok("swapped net refused", (talk(td, 2, lib)[0] or {}).get("notes") == expected("move_rl_z2.nn", "bit", 2))
         with open(sums, "w", encoding="utf-8") as fh:
             fh.writelines(x for x in lines if "_z2" not in x)
-        ok("swapped net without its line", talk(td, 2, lib)[0] == {"ok": True})
+        ok("swapped net without its line", talk(td, 2, lib)[0] == reply([], 2, 48))
         make(td, src, sums=False)
         damage(os.path.join(td, "move_rl.nn"), "bit")
-        ok("no list: a flipped bit passes", talk(td, 0, lib)[0] == {"ok": True})
+        ok("no list: a flipped bit passes", talk(td, 0, lib)[0] == reply([], 0))
     print(f"{n} damaged sets, {len(rows)} states from {len(games)} games: {'OK' if not bad else 'FAILED: ' + ', '.join(bad)}")
     sys.exit(1 if bad else 0)
 

@@ -221,7 +221,8 @@ class Mlkc:
         self._lg, self._v = (C.c_float * 9)(), C.c_float(0.0)
         # nn_state.c: state text -> direction without Python objects; None with a library built before it existed
         self._text = getattr(self.lib, "mlk_state_move", None)
-        if self._text is not None:
+        self.has_text = self._text is not None
+        if self.has_text:
             self._text.restype = C.c_int
             self._text.argtypes = [C.c_char_p, C.c_size_t, C.c_int, C.c_int, C.c_double, C.c_void_p, C.c_void_p, C.c_void_p]
             self._info = (C.c_int32 * 2)()
@@ -231,7 +232,7 @@ class Mlkc:
         forward(*encode.encode(view, prev_dir, far_from_view=True, far_max=48)) with the views of run.py. None when the state
         must go through Python: a meca fruit to eat (fruit = radius, lowest and highest evolution value, the rule of
         policies.RLMove._fruit_goal), a text the kernel does not take, an old library."""
-        if self._text is None:
+        if not self.has_text:
             return None
         fr = (C.c_double * 3)(*fruit) if fruit else None
         d = self._text(raw, len(raw), prev_dir, self.F, threat_r, fr, self._lg, self._info)
