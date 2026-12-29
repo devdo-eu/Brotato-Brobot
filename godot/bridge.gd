@@ -163,6 +163,7 @@ const HS_SAME_MS := 20000
 # Start retries in a run without a limit: the first CPU_RUN_STARTS attempts every 1 s, then every CPU_RETRY_SLOW_MS.
 const CPU_RUN_STARTS := 3
 const CPU_RETRY_SLOW_MS := 5000
+const NET_NOTE_MS := 15000  # how long _cpu_net_notes stays on screen
 # A CPU without Brobot for longer than CPU_AUTO_MS in the shop or on the upgrade screen confirms by itself (Go, first upgrade, crate
 # taken), so the game does not wait for it; reconnecting under Wine takes 2–2.6 s
 const CPU_AUTO_MS := 5000
@@ -718,6 +719,44 @@ func _cpu_note_clear() -> void:
 	if cpu_notes.has(dev):
 		cpu_notes.erase(dev)
 		print("BRIDGE cpu note dev=", dev, " removed")
+
+
+# Net files the RL CPU plays without (notes in Brobot's reply to meta: [{use, file, why}], policies.net_note): on screen
+# for NET_NOTE_MS at the start of the run, a line per file. In the mod the .ok mark of the unpacked program is removed,
+# so mod_main compares every file at the next game start and puts the right one back.
+func _cpu_net_notes(notes: Array) -> void:
+	var files := {}
+	for n in notes:
+		if n is Dictionary and n.has("file"):
+			if not files.has(n["file"]):
+				files[n["file"]] = [str(n.get("why", "")), []]
+			files[n["file"]][1].append(str(n.get("use", "")))
+	if files.empty():
+		return
+	var pl := []
+	var en := []
+	for f in files:
+		var why: String = files[f][0]
+		var use: Array = files[f][1]
+		var both: bool = "move" in use and "shop" in use
+		en.append("%s %s, so it %s" % [f, "is missing" if why == "missing" else "cannot be loaded" if why == "unusable" else "is damaged",
+			"moves and shops like Helper" if both else "moves like Helper" if "move" in use else "shops like Helper" if "shop" in use
+			else "plays this map with the base net"])
+		pl.append("%s %s, więc %s" % ["brak pliku" if why == "missing" else "nie działa plik" if why == "unusable" else "uszkodzony plik", f,
+			"rusza się i kupuje jak Helper" if both else "rusza się jak Helper" if "move" in use else "kupuje jak Helper" if "shop" in use
+			else "gra na tej mapie siecią podstawową"])
+	var hint_pl := "Rozpakuj paczkę Brobota jeszcze raz."
+	var hint_en := "Unpack the Brobot package again to fix it."
+	if OS.get_name() == "OSX":
+		hint_pl = "Pobierz pliki sieci jeszcze raz (docs/MACOS.md)."
+		hint_en = "Download the net files again (docs/MACOS.md)."
+	var ok: String = str(Engine.get_meta("brobot_exe_dir")).plus_file(".ok") if Engine.has_meta("brobot_exe_dir") else ""
+	if ok != "":
+		var _r := Directory.new().remove(ok)
+		hint_pl = "Naprawi się przy następnym uruchomieniu gry."
+		hint_en = "It will be repaired at the next game start."
+	_cpu_say("net files " + to_json(notes), PoolStringArray(pl + [hint_pl]).join("\n"), PoolStringArray(en + [hint_en]).join("\n"))
+	cpu_notes[dev]["until"] = OS.get_ticks_msec() + NET_NOTE_MS
 
 
 # Text of the CPU caption: error messages per device, expired ones removed.
@@ -2915,6 +2954,8 @@ func _cpu_meta() -> void:
 		m["test"] = true
 	var r := _ask(m)
 	print("BRIDGE cpu meta dev=", dev, " variant=", variant, " ack=", r)
+	if r.get("notes") is Array:
+		_cpu_net_notes(r["notes"])
 	var wl := []
 	for w in RunData.get_player_weapons(B):
 		wl.append(w.my_id)

@@ -15,7 +15,8 @@ Contents
   app\native\brobot_main.py     the CPU player program
   app\harness\                  its modules, brobot_nn.dll (the C library of the RL network) and the RL weights
                                 move_rl.nn, move_rl_z1.nn (abyss, zone 1), move_rl_z2.nn (jungle, zone 2)
-                                and shop_rl.npz
+                                and shop_rl.npz; nets.sha256 lists their sums, a net file that does not match is
+                                not played and a message in the first wave says so
   Start Brotato Brobot.bat      double-click to start (runs start_brobot.ps1)
   start_brobot.ps1              the launcher
   godot\bridge.gd               the bridge (loaded by the game started from the launcher)

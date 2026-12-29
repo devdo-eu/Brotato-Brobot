@@ -1509,6 +1509,14 @@ class RLFruitHelper(HelperMove):
         return super()._point(s, c)
 
 
+def net_note(use, path, e=None):
+    """Entry of RLMove.notes and RLShop.notes, sent to the bridge in the reply to meta, which tells the player: use = what
+    plays without this file (move: Helper moves, shop: Helper buys, zone: the base net), file, why (missing, damaged,
+    unusable)."""
+    f, why = getattr(e, "net", None) or (os.path.basename(path), "missing" if e is None or isinstance(e, FileNotFoundError) else "damaged")
+    return {"use": use, "file": f, "why": why}
+
+
 class RLMove:
     """Brobot.exe policy rl: NNMove movement with the RL model v2 (nn_move.rl_weights, move_rl.nn next to the exe), solo
     shop as in the series. It plays the model with any number of players. Without the weights or brobot_nn (OSError,
@@ -1537,14 +1545,16 @@ class RLMove:
         self._seed, self._base = seed, model or nn_move.rl_weights()
         self._ml_path = self._base
         self._zone_noted = set()
+        self.notes = []  # net_note: files the policy plays without
         # missing or broken weights or brobot_nn.dll (antivirus, Brobot.exe copied alone): helper movement for the whole run
         # instead of an exception, after which the exe exits with code 1 and the bridge restarts it without end
         try:
             self.ml = NNMove(seed, model=self._base)
             self.use = "rl"
-        except (OSError, ValueError) as e:
+        except (OSError, ValueError, ImportError) as e:
             self.ml = None
             self.use = "helper"
+            self.notes.append(net_note("move", self._base, e))
             print(f"{self.NOTE}: RL model unavailable ({ascii(e)}), move helper", flush=True)
         self.prev_dir, self.last_note, self.last, self.teach = 0, None, None, None
         self.latencies = []  # decision time in s (summary move_latency: p95 and share within the 100 ms bridge step)
@@ -1594,12 +1604,15 @@ class RLMove:
 
     def _zone_model(self, z):
         p = self.zone_path(z)
-        if p == self._base and z in self.ZONE_FILES and z not in self._zone_noted:
+        self.notes = [n for n in self.notes if n["use"] != "zone"]
+        if p == self._base and z in self.ZONE_FILES:
             # the release has a net for this zone, but the file is missing (e.g. deleted with the package check skipped)
-            self._zone_noted.add(z)
             root, ext = os.path.splitext(self._base)
-            print(f"{self.NOTE}: zone {z} model {os.path.basename(f'{root}_z{z}{ext}')} missing, "
-                  f"use {os.path.basename(self._base)}", flush=True)
+            zf = os.path.basename(f"{root}_z{z}{ext}")
+            self.notes.append(net_note("zone", zf))
+            if z not in self._zone_noted:
+                self._zone_noted.add(z)
+                print(f"{self.NOTE}: zone {z} model {zf} missing, use {os.path.basename(self._base)}", flush=True)
         old = self.ml
         while True:
             if p == self._ml_path:
@@ -1607,9 +1620,10 @@ class RLMove:
             try:
                 new = NNMove(self._seed, model=p)
                 break
-            except (OSError, ValueError) as e:
+            except (OSError, ValueError, ImportError) as e:
                 # a broken zone file: the base net plays, not the net of the zone played before
                 q = self._base if p != self._base else self._ml_path
+                self.notes.append(net_note("zone", p, e))
                 print(f"{self.NOTE}: zone {z} model unavailable ({ascii(e)}), use {os.path.basename(q)}", flush=True)
                 p = q
         for k in ("FAR_FROM_VIEW", "FAR_MAX", "HOLE_MASK", "SAMPLE", "TEMP"):  # --move-set settings on the instance
@@ -3247,7 +3261,8 @@ class NNShopKernel(NNShop):
 class RLShop(NNShop):
     """Shop of the RL CPU type in Brobot.exe: the S3 shop model through the C kernel with the weights shop_rl.npz next to
     the exe (nn_shop.shop_weights). Without the weights or brobot_nn.dll it uses helper_shop (HelperShop) for the whole run,
-    with one log line and no exception; then upgrade and crate come from HelperShop too."""
+    with one log line and no exception; then upgrade and crate come from HelperShop too. The library is loaded here, not
+    at the first shop: there the exception came too late for helper_shop and the CPU left every shop without buying."""
 
     BACKEND = "nn_shop"
     # meca by the solo rule by default in the RL CPU (v1.2.8): a test series against a test series, differing wins 42/17 in total
@@ -3256,12 +3271,16 @@ class RLShop(NNShop):
 
     def __init__(self, seed, model=None, **kw):
         import nn_shop
+        self.notes = []
+        model = model or nn_shop.shop_weights()
         try:
-            super().__init__(seed, model=model or nn_shop.shop_weights(), **kw)
+            super().__init__(seed, model=model, **kw)
+            nn_shop.kernel()
             self.use = "ml"
         except (OSError, ValueError, KeyError) as e:
             HelperShop.__init__(self, seed, **kw)
             self.use = "helper_shop"
+            self.notes.append(net_note("shop", model, e))
             print(f"RL: shop model unavailable ({ascii(e)}), helper_shop", flush=True)
 
     def _shop_one(self, m):

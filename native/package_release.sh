@@ -40,6 +40,8 @@ for z in 2 1; do
 done
 N=Brotato-Brobot-$V
 T=$(mktemp -d)
+# sha256 of the nets for the player process (harness/nn_move.py read_net): a damaged net is refused and named in the game
+(cd "$B" && sha256sum "${W[@]}") > "$T/nets.sha256"
 # the bridge with the package version stamp (the launcher compares it with VERSION: mixed package check)
 cp "$R/godot/bridge.gd" "$T/bridge.gd"
 n=$(grep -c '^const PACKAGE_VERSION := "dev"$' "$T/bridge.gd" || true)
@@ -51,6 +53,7 @@ mkdir -p "$P/godot"
 cp -r "$WIN/python" "$WIN/app" "$P/"
 find "$P/app" -name __pycache__ -prune -exec rm -r {} +
 for f in "${W[@]}"; do cp "$B/$f" "$P/app/harness/"; done
+cp "$T/nets.sha256" "$P/app/harness/"
 cp "$R/native/start_brobot.ps1" "$R/native/Start Brotato Brobot.bat" "$P/"
 cp "$T/bridge.gd" "$P/godot/"
 cp "$R/native/README_INSTALL.txt" "$R/LICENSE" "$P/"
@@ -67,6 +70,7 @@ L=$T/$N-linux
 mkdir -p "$L/godot"
 cp "$LINUX/Brobot" "$R/native/start_brobot.sh" "$R/native/README_INSTALL.txt" "$R/LICENSE" "$L/"
 for f in "${W[@]}"; do cp "$B/$f" "$L/"; done
+cp "$T/nets.sha256" "$L/"
 cp "$T/bridge.gd" "$L/godot/"
 printf '%s\n' "$V" > "$L/VERSION"
 for f in README_INSTALL.txt LICENSE; do sed -i 's/\r$//' "$L/$f"; done
@@ -77,6 +81,7 @@ rm -f "$B/$N-linux.tar.gz"
 cp "$LINUX/Brobot" "$B/Brobot-linux"
 # mod zip (Mod Loader, Steam Workshop): both systems and the weights inside
 mkdir -p "$T/common"; for f in "${W[@]}"; do cp "$B/$f" "$T/common/"; done
+cp "$T/nets.sha256" "$T/common/"
 BRIDGE="$T/bridge.gd" WIN="$WIN" LINUX="$LINUX" COMMON="$T/common" VERSION="$V" bash "$R/mod/build_mod.sh" "$B/Brotato-Brobot-mod-$V.zip" > /dev/null
 rm -rf "$T"
 cd "$B"

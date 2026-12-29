@@ -16,7 +16,9 @@ bits or base 3, embeddings f16/i8, about 0.75 MB zipped for -1/0/1 weights) and 
 than the kernel (unknown version, flags or codes) gives a load error with its reason.
 """
 import ctypes as C
+import hashlib
 import os
+import re
 import struct
 import sys
 from array import array
@@ -45,6 +47,7 @@ def default_weights():
 
 
 RL_FILE = "move_rl.nn"
+SUMS_FILE = "nets.sha256"  # sha256 of the net files in the same directory, written by package_release.sh
 
 
 def rl_weights():
@@ -55,6 +58,46 @@ def rl_weights():
         return os.environ["BROBOT_NN_RL_WEIGHTS"]
     d = os.path.dirname(os.path.abspath(sys.executable)) if getattr(sys, "frozen", False) else os.path.dirname(os.path.abspath(__file__))
     return os.path.join(d, RL_FILE)
+
+
+def net_error(e, path, why):
+    """e with .net = (file name, why): what RLMove and RLShop tell the player; why: missing, damaged or unusable."""
+    e.net = (os.path.basename(path), why)
+    return e
+
+
+def net_sums(d):
+    """{file name: sha256} from nets.sha256 in directory d; {} without the file. Lines that are not "<sha256>  <file>" are
+    skipped, so a damaged list turns the check off instead of refusing good nets."""
+    try:
+        with open(os.path.join(d, SUMS_FILE), encoding="utf-8", errors="replace") as fh:
+            m = [re.fullmatch(r"([0-9a-f]{64}) [ *](\S+)", x.strip()) for x in fh]
+    except OSError:
+        return {}
+    return {x[2]: x[1] for x in m if x}
+
+
+def read_net(path):
+    """Bytes of a net file. With a line for it in nets.sha256 next to the file the content must match, otherwise
+    ValueError; a file without a line (a net swapped by hand: remove its line) is taken as it is."""
+    with open(path, "rb") as fh:
+        raw = fh.read()
+    want = net_sums(os.path.dirname(os.path.abspath(path))).get(os.path.basename(path))
+    if want and hashlib.sha256(raw).hexdigest() != want:
+        raise net_error(ValueError(f"{path}: {len(raw)} bytes, sha256 differs from {SUMS_FILE}"), path, "damaged")
+    return raw
+
+
+def check_nets(d):
+    """One log line about every net file listed in nets.sha256 in directory d (the player process at its start)."""
+    sums, bad = net_sums(d), []
+    for f in sorted(sums):
+        try:
+            read_net(os.path.join(d, f))
+        except (OSError, ValueError) as e:
+            bad.append(f"{f} {'missing' if isinstance(e, FileNotFoundError) else 'damaged'}")
+    return f"net files: {', '.join(bad) or 'ok'} ({len(sums)} in {SUMS_FILE})" if sums else f"net files: no {SUMS_FILE}"
+
 
 
 # embeddings, pi and v: float math in the kernel, so from an fp32 file they go in without quantization (KL vs fp32
@@ -140,18 +183,21 @@ class Mlkc:
         self.lib_path, self.weights_path = lib or default_lib(), weights or default_weights()
         for f in (self.lib_path, self.weights_path):
             if not os.path.isfile(f):
-                raise FileNotFoundError(f"nn_move: missing {f} (the CPU player needs the network kernel brobot_nn and, "
-                                        f"for --policy rl, move_rl.nn in its program directory; outside the release "
-                                        f"package BROBOT_NN_LIB and BROBOT_NN_WEIGHTS or --model)")
-        self.lib = C.CDLL(self.lib_path)
+                raise net_error(FileNotFoundError(
+                    f"nn_move: missing {f} (the CPU player needs the network kernel brobot_nn and, for --policy rl, "
+                    f"move_rl.nn in its program directory; outside the release package BROBOT_NN_LIB and "
+                    f"BROBOT_NN_WEIGHTS or --model)"), f, "missing")
+        try:
+            self.lib = C.CDLL(self.lib_path)
+        except OSError as e:
+            raise net_error(e, self.lib_path, "unusable")
         self.lib.mlk_load_mem.restype = C.c_int
         self.lib.mlk_load_mem.argtypes = [C.c_char_p, C.c_size_t]
         self.lib.mlk_forward_v.restype = C.c_int
         if self.weights_path.endswith(".npz"):
             raw = npz_to_nn(self.weights_path)
         else:
-            with open(self.weights_path, "rb") as fh:
-                raw = fh.read()
+            raw = read_net(self.weights_path)
         if check and raw[:4] in (b"MLK2", b"MLK3") and len(raw) >= 32:  # any other file is rejected by the kernel
             check(*struct.unpack("<3i", raw[20:32]))
         rc = self.lib.mlk_load_mem(raw, len(raw))

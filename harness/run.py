@@ -628,7 +628,9 @@ def main():
                 for pol in (move, shop):  # human stand-in: draws by player index
                     if hasattr(pol, "coop_index"):
                         pol.coop_index(msg.get("cpu_index"))
-                send_msg(conn, {"ok": True})
+                # net files the RL CPU plays without (policies.net_note): the bridge shows them to the player
+                notes = [n for pol in (move, shop) for n in getattr(pol, "notes", None) or []]
+                send_msg(conn, {"ok": True, "notes": notes} if notes else {"ok": True})
                 if a.start_only:
                     end_reason = "start_only"
                     break

@@ -88,6 +88,11 @@ The launch options of the Steam entry of Brotato itself do not reach the launche
 - without `move_rl.nn` next to the CPU program, or with a broken file or a build without `ML=...`, an RL CPU
   moves like Helper for the whole run; without `shop_rl.npz` (or with a broken file, or without `ML=...`) it buys,
   levels up and opens crates like Helper for the whole run;
+- each package carries `nets.sha256` with the sums of its net files (since v1.3.1). A net file that is missing or does
+  not match is not played, and a message for 15 s in the first wave names the file and what the CPU does without it. The
+  mod puts the right file back at the next game start; the launchers of the zip and tar packages name the changed file
+  and do not start the game. To play a net of your own, remove its line from `nets.sha256` (in the zip and tar packages
+  from `MANIFEST.sha256` too);
 - a Helper CPU wears a small animated terminal over its eyes, an RL CPU (since v1.2.13) a chrome robot skull with
   red glowing eyes, so you can tell a CPU from human players in the wave, the shop and the character screen;
 - remove: L3 removes the last added CPU; the "Remove (L3)" button in the CPU panel removes the selected one;
