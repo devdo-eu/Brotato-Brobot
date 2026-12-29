@@ -1451,12 +1451,26 @@ class NNMove:
         self.seed, self.rng = seed, None
         self.prev_dir, self.last_note, self.last = 0, None, None
 
+    def _log_far(self):
+        if not getattr(self, "_far_logged", False):
+            self._far_logged = True
+            print(f"NNMove: far_from_view={int(self.FAR_FROM_VIEW)} far_max={int(self.FAR_MAX)}", flush=True)
+
+    def decide_text(self, raw, threat_r, fruit=None):
+        """(direction, wave, allies) from the text of the state in C (nn_move.Mlkc.move_text), the same direction as decide on
+        the views of run.py, or None: the settings are other than those of the release or the state needs Python."""
+        if not self.FAR_FROM_VIEW or self.FAR_MAX != 48 or self.SAMPLE or self.HOLE_MASK:
+            return None
+        self._log_far()
+        out = self.k.move_text(raw, self.prev_dir, threat_r, fruit)
+        if out is not None:
+            self.prev_dir = out[0]
+        return out
+
     def decide(self, s):
         import encode
         if self.FAR_FROM_VIEW or self.FAR_MAX:
-            if not getattr(self, "_far_logged", False):
-                self._far_logged = True
-                print(f"NNMove: far_from_view={int(self.FAR_FROM_VIEW)} far_max={int(self.FAR_MAX)}", flush=True)
+            self._log_far()
             x = encode.encode(s, self.prev_dir, far_from_view=bool(self.FAR_FROM_VIEW), far_max=int(self.FAR_MAX),
                               **self.layout)
         else:
@@ -1655,6 +1669,19 @@ class RLMove:
         mf = [(c_["pos"][0], c_["pos"][1] + 24.0) for c_ in s["consumables"] if c_.get("type") == "meca_consumable_fruit"]
         mf = [q for q in mf if math.hypot(q[0] - px, q[1] - py) <= self.RF_R]
         return min(mf, key=lambda q: math.hypot(q[0] - px, q[1] - py)) if mf else None
+
+    def decide_text(self, raw, threat_r):
+        """The decision straight from the text of a move message: (direction, wave, allies). None = run.py parses the message
+        and calls decide, as for the helper and for a meca fruit to eat (_fruit_goal; the shadow helper decides there)."""
+        if self.ml is None or self.use == "helper":
+            return None
+        t0 = time.perf_counter()
+        h = self.helper
+        out = self.ml.decide_text(raw, threat_r, (self.RF_R, -h.EVO_LOCK, h.MF_HI) if self.RL_FRUIT else None)
+        if out is not None:
+            self.latencies.append(time.perf_counter() - t0)
+            self.prev_dir, self.last_note = out[0], None
+        return out
 
     def decide(self, s):
         t0 = time.perf_counter()
