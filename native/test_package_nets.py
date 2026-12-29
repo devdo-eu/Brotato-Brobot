@@ -59,13 +59,23 @@ def case(name, nets, text, want=None, **kw):
         print(f"FAILED {name}: {got}", flush=True)
 
 
+def version2(raw):
+    """The packed file as version 2 (one packing for all matrices, no full), also from version 3 or 4."""
+    if struct.unpack("<i", raw[4:8])[0] < 3:
+        return raw
+    table = 40 + 8 * struct.unpack("<i", raw[12:16])[0]
+    assert raw[40:table] == raw[40:42] * ((table - 40) // 2), "a net with several packings"
+    return raw[:4] + struct.pack("<i", 2) + raw[8:34] + raw[40:42] + raw[36:38] + b"\0\0" + raw[table:]
+
+
 def version1(raw):
     """The packed file as version 1: no flag byte, no full."""
+    raw = version2(raw)
     return raw[:4] + struct.pack("<i", 1) + raw[8:37] + b"\0\0\0" + raw[40:]
 
 
 def version4(raw, full):
-    layers = struct.unpack("<i", raw[12:16])[0]
+    raw, layers = version2(raw), struct.unpack("<i", raw[12:16])[0]
     return raw[:4] + struct.pack("<i", 4) + raw[8:34] + b"\0\0" + raw[36:38] + bytes([full, 0]) + raw[34:36] * 4 * layers + raw[40:]
 
 
@@ -79,14 +89,14 @@ case("net not listed", {**NETS, "move_rl_z3.nn": NETS[Z1]}, "move_rl_z3.nn: 1 in
 case("cut net", {**NETS, Z1: NETS[Z1][:-1000]}, f"{Z1}: the kernel gives -3")
 case("swapped nets", {**NETS, Z1: NETS["move_rl.nn"]}, f"{Z1}: the kernel gives {WANT['move_rl.nn'][1]}")
 case("other content", {**NETS, Z1: NETS[Z1][:-4] + b"\0\0\0\0"}, f"{Z1}: sha256 differs", pin=False)
-case("bits lost", {**NETS, Z1: version1(NETS[Z1])}, f"{Z1}: the kernel gives {(d, layers, h, f, 15, full)}")
+case("bits lost", {**NETS, Z1: version1(NETS[Z1])}, f"{Z1}: the kernel gives {(d, layers, h, f, 15, layers - 1)}")
 name = max(k.exports)
 case("older dll", NETS, f"brobot_nn.dll without {name.decode()}", dll=SO.replace(b"\0" + name + b"\0", b"\0" + name[:-1] + b"Z\0"))
 case("two kernels", NETS, "2 different kernels", so2=SO + b"\0")
 if hasattr(k.lib, "mlk_full"):
     want4 = {**WANT, Z1: ("", (d, layers, h, f, bits, 1))}
     case("full 1", {**NETS, Z1: version4(NETS[Z1], 1)}, None, want=want4)
-    case("full lost", {**NETS, Z1: version1(version4(NETS[Z1], 1)[:32] + NETS[Z1][32:])}, f"{Z1}: the kernel gives {(d, layers, h, f, 15, full)}", want=want4)
+    case("full lost", {**NETS, Z1: version1(version4(NETS[Z1], 1))}, f"{Z1}: the kernel gives {(d, layers, h, f, 15, layers - 1)}", want=want4)
 else:
     print("a kernel without mlk_full: the two cases with it are left out")
 print("bad: " + ", ".join(bad) if bad else "package nets: ok")
