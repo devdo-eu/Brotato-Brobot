@@ -126,10 +126,9 @@ builds that load mods from a folder take the zip in `<game directory>/mods/`.
 
 Helper plays by rules we wrote by hand: keep away from danger, collect materials, buy what fits its weapons. RL
 learned to play by itself, by practising over many games, and moves and shops in its own way. In the jungle (Primal
-Dread) RL uses a model trained there on Brotato 1.2.0.5 and checked again on 1.2.0.8, where it wins as often as
-before. The jungle is the zone of the Primal Dread DLC. In the abyss (Abyssal Terrors) RL has its own model since
-v1.3.0; in our test games there on 1.2.0.8 teams with RL won 90% of the runs and teams with Helper 83%. Both play well;
-pick the one you like, or mix both in one team.
+Dread DLC) and in the abyss (Abyssal Terrors DLC) RL uses models trained for those maps; since v1.3.0 the jungle model
+also sees the holes in the floor. In our test games in the abyss on 1.2.0.8 teams with RL won 88% of the runs and
+teams with Helper 83%. Both play well; pick the one you like, or mix both in one team.
 
 ## Something went wrong
 

@@ -87,9 +87,11 @@ CPU types
           the laser of the wave 20 tyrannosaurus along its beam. Since v1.2.18 it uses a later
           version of that model, stronger in teams of 4. Since v1.3.0 it has a separate model for the
           abyss (Abyssal Terrors zone, move_rl_z1.nn), which also sees where and when slashes and pillars
-          will hit (677 of 750 test games won there on 1.2.0.8, Helper 620, the RL CPU of v1.2.22 519),
-          and on the base map it uses a small network trained to imitate v3; its weights are
-          only -1, 0 and 1 and the file has 0.8 MB (4.3 MB before).
+          will hit (657 of 750 test games won there on 1.2.0.8, Helper 620, the RL CPU of v1.2.22 519),
+          and a new jungle model that also sees the holes in the floor (431 of 600 test games won
+          on 1.2.0.8, the model of v1.2.22 455 of 705). On the base map it uses a small network trained
+          to imitate v3 (234 of 300 test games won, v3 227). In all three models almost every
+          weight is -1, 0 or 1, and each file has 0.8 MB (4.3 MB before).
           Without move_rl.nn it moves like Helper; without shop_rl.npz it buys, levels up
           and opens crates like Helper.
           Known issue: in a big crowd an RL CPU can get stuck for a few seconds in a map corner, pushing
