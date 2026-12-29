@@ -32,6 +32,8 @@ PATHS = {2: "neon-dotprod", 1: "neon", 0: "scalar"} if ARM else {2: "avxvnni", 1
 LOAD_ERR = {-1: "bad header", -2: "bad version or dimensions", -3: "bad file size", -4: "out of memory",
             -5: "unknown flags or packed format codes (file newer than this kernel?)"}
 VERSION = 2
+# functions of the kernel Mlkc cannot do without; mlk_state_move and mlk_state_types are optional (has_text)
+NEEDED = ("mlk_load_mem", "mlk_forward_v", "mlk_dims", "mlk_full", "mlk_has_value", "mlk_abits", "mlk_force", "mlk_path")
 
 
 def bundle_dir():
@@ -196,6 +198,10 @@ class Mlkc:
             self.lib = C.CDLL(self.lib_path)
         except OSError as e:
             raise net_error(e, self.lib_path, "unusable")
+        lack = [f for f in NEEDED if not hasattr(self.lib, f)]
+        if lack:  # a library left from an older release: OSError as for a broken one, so the caller plays without the net
+            raise net_error(OSError(f"nn_move: {self.lib_path} has no {', '.join(lack)} (library older than this program?)"),
+                            self.lib_path, "unusable")
         self.lib.mlk_load_mem.restype = C.c_int
         self.lib.mlk_load_mem.argtypes = [C.c_char_p, C.c_size_t]
         self.lib.mlk_forward_v.restype = C.c_int

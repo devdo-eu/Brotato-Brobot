@@ -7,8 +7,9 @@ in half, with one bit flipped and missing, in each zone:
   files the CPU plays without (policies.net_note), the answers to a movement state and to a shop come, exit code 0;
 - on the states of GAME (states.jsonl.gz from run.py --dump-states) the directions are those of Helper without the base
   net, of the base net without the zone net, and of the intact set otherwise.
-Also: without the kernel library both movement and shop are Helper's; a net swapped by hand plays when its line is removed
-from nets.sha256; a flipped bit without nets.sha256 is not noticed (what the list is for). Exit code 0 when all agree.
+Also: without the kernel library both movement and shop are Helper's; with a library from an older release (no mlk_full) the
+movement is; a net swapped by hand plays when its line is removed from nets.sha256; a flipped bit without nets.sha256 is
+not noticed (what the list is for). Exit code 0 when all agree.
 """
 import gzip
 import hashlib
@@ -191,6 +192,16 @@ def main():
             meta, move, rc = talk(td, 1, nolib, rows[-1] if rows else None)
             exp = [{"use": u, "file": os.path.basename(nolib), "why": why} for u in ("move", "shop")]
             ok(name, (meta or {}).get("notes") == exp and rc == 0, (meta, rc))
+        # a library from an older release: the same file without the name of one needed function; its shop functions still work
+        old = os.path.join(tmp, "old.so")
+        with open(lib, "rb") as fh:
+            raw = fh.read()
+        with open(old, "wb") as fh:
+            fh.write(raw.replace(b"\0mlk_full\0", b"\0mlk_fulX\0"))
+        for zone in (0, 1, 2):
+            meta, move, rc = talk(td, zone, old, rows[-1] if rows else None)
+            ok(f"old library zone {zone}", meta == reply([{"use": "move", "file": "old.so", "why": "unusable"}], zone) and move and rc == 0,
+               (meta, move, rc))
         # swapped by hand: the line of the file removed from the list
         shutil.copy(os.path.join(src, "move_rl_z1.nn"), os.path.join(td, "move_rl_z2.nn"))
         sums = os.path.join(td, nn_move.SUMS_FILE)
