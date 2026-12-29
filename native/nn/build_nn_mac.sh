@@ -1,5 +1,6 @@
 #!/bin/bash
-# Builds brobot_nn.so for macOS from nn_move.c (movement model) and nn_shop.c (S3 shop model) with clang.
+# Builds brobot_nn.so for macOS from nn_move.c (movement model), nn_shop.c (S3 shop model) and nn_state.c (game state text ->
+# input of the movement model) with clang.
 # Usage: native/nn/build_nn_mac.sh OUTPUT_DIR
 # Builds for the host CPU (uname -m): arm64 (Apple Silicon) is tested, x86_64 is allowed but untested. On arm64 the
 # NEON paths are built (sdot on every Apple M chip, see NN_ARM in nn_move.c), on x86_64 AVX2 / AVX-VNNI. Same flags as
@@ -23,6 +24,6 @@ cd "$HERE"
 # from the x86-64 builds of build_nn.sh; off keeps the same separate multiply and add. The NEON paths match the scalar
 # path bit for bit only in a build without fused multiply-adds (clang, or any compiler with -ffp-contract=off)
 clang -arch "$ARCH" -O3 -ffp-contract=off -fno-math-errno -fPIC -shared -fvisibility=hidden -Wall \
-    -Wno-unused-function -o "$TMP" nn_move.c nn_shop.c -lm
+    -Wno-unused-function -o "$TMP" nn_move.c nn_shop.c nn_state.c -lm
 mv -f "$TMP" "$OUT/brobot_nn.so"
 file "$OUT/brobot_nn.so"

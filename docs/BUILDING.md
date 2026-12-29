@@ -60,6 +60,7 @@ Wine); the bridge uses it when a folder has it and no `python\pythonw.exe`.
 | `harness/` | policies (`policies.py`: `helper` movement, `helper_shop` and others), state encoders, `run.py` for games in Docker |
 | `harness/mlmodel.py`, `harness/encode.py` | numpy inference for the learned movement policy (`--move-policy ml`) |
 | `harness/nn_move.py`, `native/nn/` | the same movement model through the C kernel `brobot_nn` (int8 and packed -1/0/1 or 4-bit weights; AVX2, AVX-VNNI and NEON paths), used by the RL CPU (`--policy rl`); `build_nn.sh` builds `brobot_nn.dll` and `brobot_nn.so` in Docker |
+| `native/nn/nn_state.c`, `native/nn/test_nn_state.py` | the text of a game state straight to the input of the movement model, for the RL CPU in the game (training uses `harness/encode.py`); the test compares both byte for byte |
 | `native/move_rl.txt` | sha256 of the RL CPU weights (base map net `move_rl.nn`, abyss net `move_rl_z1.nn`, jungle net `move_rl_z2.nn`, shop weights `shop_rl.npz`, RL movement model v3 `.npz`) |
 | `harness/shop_model.py`, `harness/shop_encode.py` | learned shop model S3/S4d (`--shop-policy ml`, numpy; S4d also level-ups and crates) |
 | `harness/nn_shop.py`, `native/nn/nn_shop.c` | the same shop model through the C kernel in `brobot_nn` without numpy, used by the RL CPU |
@@ -79,6 +80,8 @@ BROBOT_NN_LIB=dist/ml/brobot_nn.so python3 native/test_shop_s3.py shop_rl_v1_int
 BROBOT_NN_LIB=dist/ml/brobot_nn.so python3 native/test_shop_s4.py shop_rl_v2_int8.npz <CPU player dirs with teacher.jsonl.gz>
 BROBOT_NN_LIB=dist/ml/brobot_nn.so python3 native/test_shop_file.py shop_rl.npz
 BROBOT_NN_LIB=dist/ml/brobot_nn.so python3 native/test_net_files.py <dir with the four net files> <game dirs with states.jsonl.gz>
+python3 native/nn/test_nn_state.py --lib dist/ml/brobot_nn.so --n 200 <states.jsonl.gz files>
+BROBOT_NN_LIB=dist/ml/brobot_nn.so BROBOT_NN_RL_WEIGHTS=<move_rl.nn> python3 native/test_move_text.py <zone>:<states.jsonl.gz>
 python3 native/test_start_brobot_mac.py && python3 native/test_watch_game_mac.py && python3 native/nn/test_build_nn_mac.py   # macOS
 ```
 
@@ -92,4 +95,7 @@ shop, level-up and crate states, and also checks that the model rerolls level-up
 runs the CPU player program with every net file cut, with one flipped bit and missing, and checks what it tells the
 bridge and that it moves like Helper or plays the base net. `test_shop_file.py`
 loads 1500 randomly damaged copies of the shop weights and copies with damaged zip headers; the RL shop must fall back to
-`helper_shop` with a log line and never raise.
+`helper_shop` with a log line and never raise. `test_nn_state.py` compares the input of the movement model made by the
+kernel from the text of a state with the one from Python, in the three layouts, and feeds it damaged texts;
+`test_move_text.py` compares both ways in the player program: the directions of
+whole games and the answers, logs and summary of `run.py`.

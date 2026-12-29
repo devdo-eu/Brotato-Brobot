@@ -3129,9 +3129,7 @@ func _in_main(cs) -> void:
 				want_dir = int(rq.get("dir", 0))
 			if player.dead:
 				want_dir = 0
-			# --bridge-cpu-stagger=1 (native game): CPU k asks in frames where wave_frame ≡ k (mod step), so at most one CPU asks in a single
-			# physics frame (frame peak: shared part + 1 CPU instead of + N CPUs)
-			elif (wave_frame - (cur % step if coop and _arg("cpu-stagger", "0") == "1" else 0)) % step == 0:
+			elif _asks():
 				var t_ask := OS.get_ticks_usec()
 				var ms := _move_state(cs, player)
 				if prof_on:
@@ -3182,7 +3180,10 @@ func _in_main(cs) -> void:
 			_pa("upg", t0)
 	if prof_on:
 		t0 = OS.get_ticks_usec()
-	_store_pos(cs)
+	# the state takes velocities from the positions one frame back, so the frame before a decision is enough (wave_frame
+	# already counts the next frame); the hit log needs the attacker's velocity in every frame
+	if hit_log_on or phase == "wave" and _asks():
+		_store_pos(cs)
 	if prof_on:
 		_pa("pos", t0)
 	if trace_on:
@@ -3190,6 +3191,13 @@ func _in_main(cs) -> void:
 	frame += 1
 	if quit_frame > 0 and frame >= quit_frame:
 		_finish(cs, false)
+
+
+# The current CPU asks for a direction in every step-th frame of the wave. --bridge-cpu-stagger=1 (native game): CPU k asks in
+# frames where wave_frame ≡ k (mod step), so at most one CPU asks in a single physics frame (frame peak: shared part + 1 CPU
+# instead of + N CPUs)
+func _asks() -> bool:
+	return (wave_frame - (cur % step if coop and _arg("cpu-stagger", "0") == "1" else 0)) % step == 0
 
 
 # Trace for hunting reproducibility divergences: full precision, every frame, to a local file.
