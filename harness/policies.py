@@ -1675,8 +1675,9 @@ class RLMove:
         return min(mf, key=lambda q: math.hypot(q[0] - px, q[1] - py)) if mf else None
 
     def net_f(self):
-        """Columns of the net's input when the decisions come from decide_text (32, 48 or 51), otherwise 0. The bridge then sends only
-        the enemy fields the net reads (bridge.gd NET_KEYS), and all fields near a meca fruit, where the helper decides."""
+        """Columns of the net's input when the decisions come from decide_text (32, 48, 51 or 69), otherwise 0. The bridge then
+        sends only the enemy fields the net reads (bridge.gd NET_KEYS), and all fields near a meca fruit, where the helper
+        decides."""
         ml = self.ml
         return ml.k.F if ml is not None and self.use != "helper" and ml.fast() else 0
 

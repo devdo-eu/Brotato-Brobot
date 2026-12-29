@@ -30,6 +30,7 @@ import policies  # noqa: E402
 
 NETS = ("move_rl.nn", "move_rl_z1.nn", "move_rl_z2.nn", "shop_rl.npz")
 SETTINGS = {"FAR_FROM_VIEW": 1, "FAR_MAX": 48, "ZONE_W": 1}
+WIDTH = {}  # zone: columns of the input of its net, from the file (32, 48, 51 or 69)
 bad = []
 
 
@@ -73,7 +74,7 @@ def reply(exp, zone, f=None):
     """Reply to meta: notes when there are any; net_f, the input width of the net that plays (0 = Helper moves), by which the
     bridge cuts the enemy descriptions."""
     use = exp[0]["use"] if exp else None
-    f = 0 if use == "move" else f or (32 if use == "zone" else {0: 32, 1: 48, 2: 51}[zone])
+    f = 0 if use == "move" else f or WIDTH[0 if use == "zone" else zone]
     return dict({"ok": True, "net_f": f}, **({"notes": exp} if exp else {}))
 
 
@@ -140,6 +141,9 @@ def main():
     src, games = sys.argv[1], sys.argv[2:]
     lib = nn_move.default_lib()
     rows = [s for g in games for s in states(g)]
+    for zone, f in enumerate(NETS[:3]):
+        with open(os.path.join(src, f), "rb") as fh:
+            WIDTH[zone] = struct.unpack("<i", fh.read(24)[20:])[0]
     n = 0
     with tempfile.TemporaryDirectory() as tmp:
         td = os.path.join(tmp, "ż nets")  # a non-ASCII path, as in a user directory
@@ -194,7 +198,7 @@ def main():
         ok("swapped net refused", (talk(td, 2, lib)[0] or {}).get("notes") == expected("move_rl_z2.nn", "bit", 2))
         with open(sums, "w", encoding="utf-8") as fh:
             fh.writelines(x for x in lines if "_z2" not in x)
-        ok("swapped net without its line", talk(td, 2, lib)[0] == reply([], 2, 48))
+        ok("swapped net without its line", talk(td, 2, lib)[0] == reply([], 2, WIDTH[1]))
         make(td, src, sums=False)
         damage(os.path.join(td, "move_rl.nn"), "bit")
         ok("no list: a flipped bit passes", talk(td, 0, lib)[0] == reply([], 0))

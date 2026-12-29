@@ -3,7 +3,7 @@
 Container with Python 3 only, no numpy:
   python3 test_nn_state.py --lib /k/brobot_nn.so [--n 2000] STATES...
 STATES: states.jsonl.gz of recorded games ({"state": ...} per line) or .jsonl files with raw messages of the bridge
-({"msg": "<text>", "prev": k}). Every state is encoded in the three layouts (32, 48 and 51 columns) by encode.encode on the
+({"msg": "<text>", "prev": k}). Every state is encoded in the four layouts (32, 48, 51 and 69 columns) by encode.encode on the
 views of run.py and by mlk_state. The same with enemies cut to the fields the bridge sends to an RL CPU (NET_KEYS and NET_EXT in
 godot/bridge.gd): the tokens must not change, in Python either (it decides when the kernel refuses a text). Then a set of
 bad texts: each must give a negative code, never a crash.
@@ -24,8 +24,9 @@ sys.path.insert(0, os.environ.get("HARNESS", os.path.join(HERE, "..", "..", "har
 import encode  # noqa: E402
 import kinematics  # noqa: E402
 import policies  # noqa: E402
+import type_rows  # noqa: E402
 
-LAYOUTS = {32: {}, 48: {"ext": True}, 51: {"hole": True}}
+LAYOUTS = {32: {}, 48: {"ext": True}, 51: {"hole": True}, 69: {"full": True}}
 E_FRUIT = -6
 
 
@@ -47,7 +48,7 @@ def net_keys():
         t = fh.read()
     base, ext = (set(re.findall(r'"(\w+)"', re.search(rf"^const {n} := \[(.*?)\]", t, re.S | re.M).group(1))) for n in ("NET_KEYS", "NET_EXT"))
     assert len(base) > 20 and len(ext) == 3, (base, ext)
-    return {32: base, 48: base | ext, 51: base}
+    return {32: base, 48: base | ext, 51: base, 69: base | ext}
 
 
 def crowd(R, rng):
@@ -69,8 +70,9 @@ def main():
     lib = C.CDLL(a.lib)
     lib.mlk_state.argtypes = [C.c_char_p, C.c_size_t, C.c_int, C.c_int, C.c_double, C.c_void_p, C.c_void_p, C.c_void_p,
                               C.c_void_p, C.c_void_p]
-    f, c, t, info = (C.c_float * (128 * 51))(), (C.c_int32 * 128)(), (C.c_int32 * 128)(), (C.c_int32 * 2)()
+    f, c, t, info = (C.c_float * (128 * 69))(), (C.c_int32 * 128)(), (C.c_int32 * 128)(), (C.c_int32 * 2)()
 
+    assert lib.mlk_state_types("\n".join(type_rows.NAMES).encode()) == len(type_rows.NAMES)
     rl = policies.RLMove.__new__(policies.RLMove)  # only its rule of the meca fruit, without a net
     rl.helper = policies.RLFruitHelper(1)
     eat = (C.c_double * 3)(rl.RF_R, -rl.helper.EVO_LOCK, rl.helper.MF_HI)
@@ -138,10 +140,10 @@ def main():
     for m in texts:
         for _ in range(10):
             cut = m[:rng.randrange(len(m))]
-            refused += native(cut, 0, 51) < 0
+            refused += native(cut, 0, 69) < 0
             taken += 1
             i = rng.randrange(len(m))
-            native(m[:i] + rng.choice('{}[]",:0-e.xn') + m[i + 1:], 0, 51)  # may still be valid JSON; must not crash
+            native(m[:i] + rng.choice('{}[]",:0-e.xn') + m[i + 1:], 0, 69)  # may still be valid JSON; must not crash
     for m in ("", "{}", "[]", "nan", "null", '{"type":"shop"}', '{"type":"move"}', '{"type":"move","player":1}', "[" * 100000,
               '{"type":"move","player":{"pos":[1]},"enemies":[],"projectiles":[],"materials":[],"consumables":[]}',
               '{"type":"move","player":{"pos":[1,2]},"enemies":[{}],"projectiles":[],"materials":[],"consumables":[]}',

@@ -226,6 +226,11 @@ class Mlkc:
             self._text.restype = C.c_int
             self._text.argtypes = [C.c_char_p, C.c_size_t, C.c_int, C.c_int, C.c_double, C.c_void_p, C.c_void_p, C.c_void_p]
             self._info = (C.c_int32 * 2)()
+            import encode
+            if self.F == encode.F_BASE + encode.F_FULL:  # the full layout has its own type rows; the kernel gets them from here
+                self._types = getattr(self.lib, "mlk_state_types", None)
+                names = encode.type_rows.NAMES
+                self.has_text = self._types is not None and self._types("\n".join(names).encode()) == len(names)
 
     def move_text(self, raw, prev_dir, threat_r, fruit=None):
         """Text of a move message (bytes) -> (direction, wave, number of allies or None), the same direction as argmax over

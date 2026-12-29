@@ -1,9 +1,9 @@
 /* Game state text from the bridge (JSON) straight to the movement net input, without Python objects.
  *
  * The same result as json.loads + kinematics.honest_view + kinematics.threat_view + encode.encode(far_from_view=True,
- * far_max=48) in harness/, for the three input layouts of encode.py: 32 columns, 48 (ext, the Abyss net) and 51 (hole, the
- * jungle net). native/nn/test_nn_state.py compares both byte for byte. Training uses the Python encoder, the game this one,
- * so a change in encode.py or kinematics.py must be repeated here.
+ * far_max=48) in harness/, for the input layouts of encode.py: 32 columns, 48 (ext, the Abyss net), 51 (hole) and 69 (full,
+ * the jungle net since v1.3.1). native/nn/test_nn_state.py compares both byte for byte. Training uses the Python encoder, the
+ * game this one, so a change in encode.py or kinematics.py must be repeated here.
  *
  * A state this file cannot take (malformed text, a string with a backslash, a missing position, more objects than the
  * tables hold) returns a negative code and the caller goes through Python, as before this file existed. */
@@ -205,10 +205,10 @@ static double or_def(double v, double def) { return v != 0 ? v : def; }
 static double clamp(double v, double lo, double hi) { return v < lo ? lo : v > hi ? hi : v; }
 static double hyp(double a, double b) { return (double)sqrtl((long double)a * a + (long double)b * b); }
 
-/* encode.type_id: 1 + crc32(name) % 1023 */
-static int type_id(int i) {
+static int width, ext, hole, full; /* columns of a token and what they hold */
+
+static uint32_t crc(const char *s, int n) {
     static uint32_t tab[256];
-    if (i < 0 || N[i].type != J_STR || !N[i].str_len) return 0;
     if (!tab[1])
         for (uint32_t x = 0; x < 256; x++) {
             uint32_t c = x;
@@ -216,8 +216,41 @@ static int type_id(int i) {
             tab[x] = c;
         }
     uint32_t c = ~0u;
-    for (int k = 0; k < N[i].str_len; k++) c = tab[(c ^ (uint8_t)N[i].str[k]) & 255] ^ (c >> 8);
-    return 1 + (int)(~c % 1023);
+    for (int k = 0; k < n; k++) c = tab[(c ^ (uint8_t)s[k]) & 255] ^ (c >> 8);
+    return ~c;
+}
+
+/* rows of the type table of the full layout (type_rows.py), found through the hash of the name; row 0 = free slot */
+#define MAX_NAME 1024
+static struct { char s[60]; int len, row; } name_tab[2 * MAX_NAME];
+static int n_names;
+
+/* names: the names of type_rows.NAMES in order, a line each; they get rows 2, 3, ... Returns their number or a negative code. */
+API int mlk_state_types(const char *names) {
+    memset(name_tab, 0, sizeof name_tab);
+    n_names = 0;
+    for (int row = 2; *names; row++) {
+        int l = (int)strcspn(names, "\n");
+        if (l < 1 || l > (int)sizeof name_tab[0].s || row >= MAX_NAME) { n_names = 0; return -E_SIZE; }
+        uint32_t k = crc(names, l) % (2 * MAX_NAME);
+        while (name_tab[k].row) k = (k + 1) % (2 * MAX_NAME);
+        memcpy(name_tab[k].s, names, (size_t)l);
+        name_tab[k].len = l;
+        name_tab[k].row = row;
+        n_names++;
+        names += l + (names[l] == '\n');
+    }
+    return n_names;
+}
+
+/* encode.type_id, 1 + crc32(name) % 1023, or type_rows.type_id with the full layout */
+static int type_id(int i) {
+    if (i < 0 || N[i].type != J_STR || !N[i].str_len) return 0;
+    uint32_t c = crc(N[i].str, N[i].str_len);
+    if (!full) return 1 + (int)(c % 1023);
+    for (uint32_t k = c % (2 * MAX_NAME); name_tab[k].row; k = (k + 1) % (2 * MAX_NAME))
+        if (name_tab[k].len == N[i].str_len && !memcmp(name_tab[k].s, N[i].str, (size_t)name_tab[k].len)) return name_tab[k].row;
+    return 1; /* type_rows.UNKNOWN */
 }
 
 /* ---- objects of one category, sorted by distance like the stable sorted() ---- */
@@ -227,6 +260,8 @@ static int type_id(int i) {
 #define F_BASE 32
 #define F_EXT 48
 #define F_HOLE 51
+#define F_FULL 69 /* 32 base, 16 ext, 19 hole, 2 of encode.player_full */
+#define TGT_OUT 300.0
 #define SCALE 500.0
 
 typedef struct { double d; int node; double x, y; } Obj;
@@ -301,11 +336,12 @@ static void segment(int slash, double s[4]) {
 
 static float *Feat;
 static int32_t *Cat, *Typ;
-static int n_tok, width;
+static int n_tok;
+static double map_box[4];
 
 /* the first six columns; returns the row (rows over the limit are written aside and dropped) */
 static float *row(double x, double y, double vx, double vy, double r, int cat, int typ) {
-    static float dropped[F_HOLE];
+    static float dropped[F_FULL];
     float *f = n_tok < MAX_TOK ? Feat + n_tok * width : dropped;
     if (n_tok < MAX_TOK) { Cat[n_tok] = cat; Typ[n_tok] = typ; }
     n_tok++;
@@ -347,9 +383,9 @@ static void enemy_row(const Obj *o, int cat, int self) {
         case 15: if (IS("charge_duration")) duration = v; break;
         }
     }
-    int ext = width == F_EXT, shoots = is_str(attack, KEY("shoot"));
+    int shoots = is_str(attack, KEY("shoot"));
     /* encode.EXT_ID: diplocaulus_stats shares its hash with another enemy of the Abyss */
-    int id = ext && is_str(type, KEY("diplocaulus_stats")) ? 1019 : type_id(type);
+    int id = ext && !full && is_str(type, KEY("diplocaulus_stats")) ? 1019 : type_id(type);
     float *f = row(o->x, o->y, el(vel, 0), el(vel, 1), r, cat, id);
     f[6] = (float)(log1p(hp > 0 ? hp : 0) / 10.0);
     f[7] = (float)(dmg / 50.0);
@@ -375,6 +411,11 @@ static void enemy_row(const Obj *o, int cat, int self) {
     f[27] = (float)recover;
     f[28] = (float)((shot_in < 10.0 ? shot_in : 10.0) / 5.0);
     f[29] = (float)(move_speed / 1000.0);
+    if (full && truth(move_target)) { /* a target far outside the map is none (encode.TGT_OUT) */
+        double x = el(move_target, 0), y = el(move_target, 1);
+        if (!(map_box[0] - TGT_OUT <= x && x <= map_box[2] + TGT_OUT && map_box[1] - TGT_OUT <= y && y <= map_box[3] + TGT_OUT))
+            move_target = -1;
+    }
     if (truth(move_target)) {
         f[30] = (float)((el(move_target, 0) - px) / SCALE);
         f[31] = (float)((el(move_target, 1) - py) / SCALE);
@@ -410,7 +451,7 @@ static void projectile_row(const Obj *o) {
         f[16] = (float)clamp(t_on, 0, 5);
         f[17] = (float)clamp(t_off, 0, 5);
     }
-    if (width != F_EXT) return;
+    if (!ext) return;
     f += F_BASE; /* encode.ext_proj */
     if (has_seg(slash)) {
         double s[4], x, y;
@@ -621,7 +662,7 @@ static void split_projectiles(int list, double threat) {
             near = hyp(x - px, y - py) <= threat + r;
         }
         if (near) add(&A, e, tx, ty);
-        else if (width == F_EXT && passes_near(e, x, y)) add(&B, e, x, y);
+        else if (ext && passes_near(e, x, y)) add(&B, e, x, y);
     }
 }
 
@@ -650,15 +691,16 @@ static void material_rows(int list) {
 }
 
 /* js: the text of a move message, js[len] must be 0. prev: direction of the previous decision. f: columns of the net
- * (32, 48 or 51). threat: --threat-r. fruit: NULL or {radius, lowest and highest evolution value}; a meca fruit the CPU would
- * eat (policies.RLMove._fruit_goal) returns -E_FRUIT, the helper decides there in Python. Writes at most 128 tokens to feat,
- * cat, typ and {wave, number of allies or -1} to info. Returns the number of tokens or a negative code. */
+ * (32, 48, 51 or 69; 69 needs mlk_state_types first). threat: --threat-r. fruit: NULL or {radius, lowest and highest evolution
+ * value}; a meca fruit the CPU would eat (policies.RLMove._fruit_goal) returns -E_FRUIT, the helper decides there in Python.
+ * Writes at most 128 tokens to feat, cat, typ and {wave, number of allies or -1} to info. Returns the number of tokens or a
+ * negative code. */
 API int mlk_state(const char *js, size_t len, int prev, int f, double threat, const double *fruit, float *feat, int32_t *cat,
                   int32_t *typ, int32_t *info) {
     int enemies = -1, projectiles = -1, materials = -1, consumables = -1, births_info = -1, births = -1, neutrals = -1;
     int puddles = -1, allies = -1, player = -1, map = -1, self = -1, holes = -1, type = -1;
     double wave = 0, t_left = 0, fog_vis = 0;
-    if (f != F_BASE && f != F_EXT && f != F_HOLE) return -E_NET;
+    if (f != F_BASE && f != F_EXT && f != F_HOLE && (f != F_FULL || !n_names)) return -E_NET;
     n_node = err = n_tok = 0;
     P = js;
     End = js + len;
@@ -666,6 +708,9 @@ API int mlk_state(const char *js, size_t len, int prev, int f, double threat, co
     Cat = cat;
     Typ = typ;
     width = f;
+    full = f == F_FULL;
+    ext = f == F_EXT || full;
+    hole = f == F_HOLE || full;
     parse_val(NULL, 0, 0);
     if (err) return -err;
     if (N[0].type != J_OBJ) return -E_JSON;
@@ -706,6 +751,7 @@ API int mlk_state(const char *js, size_t len, int prev, int f, double threat, co
         for (int k = 0; k < 4; k++) m[k] = el(map, k);
         if (m[2] > m[0]) memcpy(b, m, sizeof b);
     }
+    memcpy(map_box, m, sizeof map_box);
     double x0 = b[0] - 96, y0 = b[1] - 192, x1 = b[2] + 96, y1 = b[3] + 96; /* kinematics.camera_rect */
     double cx = x1 - x0 <= 1920 ? (x0 + x1) / 2 : fmin(fmax(px, x0 + 960), x1 - 960);
     double cy = y1 - y0 <= 1080 ? (y0 + y1) / 2 : fmin(fmax(py, y0 + 540), y1 - 540);
@@ -737,7 +783,11 @@ API int mlk_state(const char *js, size_t len, int prev, int f, double threat, co
     q[21] = (float)(threat / SCALE);
     q[22] = (float)fog;
     q[23 + (prev >= 0 && prev < 9 ? prev : 0)] = 1;
-    if (width == F_HOLE && truth(holes)) hole_cols(q + F_BASE, holes, player);
+    if (hole && truth(holes)) hole_cols(q + (full ? F_EXT : F_BASE), holes, player);
+    if (full) { /* encode.player_full */
+        q[F_FULL - 2] = (float)num(get(player, KEY("dodge")));
+        q[F_FULL - 1] = (float)(fmin(num(get(player, KEY("hit_prot"))), 5.0) / 5.0);
+    }
 
     split_enemies(enemies, b, threat);
     nearest(&A, 48);
@@ -779,7 +829,7 @@ API int mlk_state(const char *js, size_t len, int prev, int f, double threat, co
         point(get(e, KEY("pos")), &x, &y);
         if (visible(x, y, r) && hyp(x - px, y - py) <= threat + r) add(&A, e, x, y);
     }
-    nearest(&A, 4);
+    nearest(&A, full ? 8 : 4);
     for (int k = 0; k < A.n; k++) {
         int e = A.o[k].node;
         q = row(A.o[k].x, A.o[k].y, 0, 0, num(get(e, KEY("r"))), 4, type_id(get(e, KEY("kind"))));
@@ -825,7 +875,7 @@ API int mlk_state(const char *js, size_t len, int prev, int f, double threat, co
 /* text of a move message -> direction 0-8 (the highest logit, the lower number on a tie) or a negative code of mlk_state */
 API int mlk_state_move(const char *js, size_t len, int prev, int f, double threat, const double *fruit, float *logits,
                        int32_t *info) {
-    static float feat[MAX_TOK * F_HOLE];
+    static float feat[MAX_TOK * F_FULL];
     static int32_t cat[MAX_TOK], typ[MAX_TOK];
     float v;
     int n = mlk_state(js, len, prev, f, threat, fruit, feat, cat, typ, info), d = 0;

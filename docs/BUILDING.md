@@ -97,6 +97,6 @@ runs the CPU player program with every net file cut, with one flipped bit and mi
 bridge and that it moves like Helper or plays the base net. `test_shop_file.py`
 loads 1500 randomly damaged copies of the shop weights and copies with damaged zip headers; the RL shop must fall back to
 `helper_shop` with a log line and never raise. `test_nn_state.py` compares the input of the movement model made by the
-kernel from the text of a state with the one from Python, in the three layouts, and feeds it damaged texts;
+kernel from the text of a state with the one from Python, in the four layouts, and feeds it damaged texts;
 `test_move_text.py` compares both ways in the player program: the directions of
 whole games and the answers, logs and summary of `run.py`.
