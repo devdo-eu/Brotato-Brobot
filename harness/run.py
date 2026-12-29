@@ -592,8 +592,8 @@ def main():
     # the RL net in C straight from the text of the state (policies.RLMove.decide_text): only with the views of the release;
     # the message is parsed after the answer, and only when something reads it
     move_text = getattr(move, "decide_text", None)
-    if (not a.view_honest or not a.fog_honest or a.threat_r_late or a.react_lag or feed is not None or a.dump_teacher
-            or kinematics.FAST_TR or kinematics.CHG_VIEW):
+    if (not a.view_honest or not a.fog_honest or a.threat_r <= 0 or a.threat_r_late or a.react_lag or feed is not None
+            or a.dump_teacher or kinematics.FAST_TR or kinematics.CHG_VIEW):
         move_text = None
     log_steps = not a.no_files
 
@@ -641,6 +641,10 @@ def main():
             rec["model"] = move.last
         steps.write(json.dumps(rec) + "\n")
 
+    def log_move(msg, reply):
+        log_state(msg)
+        log_step(msg, reply)
+
     end_reason = "ok"
     try:
         while True:
@@ -662,12 +666,21 @@ def main():
                     if out[2] is not None and hasattr(shop, "team_n"):
                         shop.team_n = 1 + out[2]
                     if log_steps:
-                        msg = json.loads(raw)
-                        log_state(msg)
-                        log_step(msg, reply)
+                        native_call(a, perr, "step record", lambda: log_move(json.loads(raw), reply), None)
                     counts["move"] += 1
                     continue
-            msg = json.loads(raw)
+            try:
+                msg = json.loads(raw)
+            except ValueError as e:
+                # a broken state (cut text, nan or inf from the game): in a native game the CPU player stands for one decision;
+                # without an answer the bridge would start a new Brobot.exe, 3-4 s without movement
+                if not a.external_game or a.series_child or b'"type":"move"' not in raw:
+                    raise
+                perr["message"] = perr.get("message", 0) + 1
+                if perr["message"] <= 3:
+                    log_line(f"harness: broken movement message, {len(raw)} bytes: {e!r}")
+                send_msg(conn, {"dir": 0})
+                continue
             typ = msg.get("type")
             if typ == "hello":
                 # bridge handshake in the native game: the bridge checks that the solo it started listens on the port
@@ -779,8 +792,9 @@ def main():
                     break
                 dec_time["move"] += time.perf_counter() - t1
                 send_msg(conn, reply)
-                seen_wave = msg["wave"]
-                log_step(msg, reply)
+                seen_wave = msg.get("wave", seen_wave)
+                # a record of a broken state must not end the player program: the answer is already sent
+                native_call(a, perr, "step record", lambda: log_step(msg, reply), None)
                 if teacher:
                     teacher.write(json.dumps({"t": "move", "f": msg["f"], "wave": msg["wave"], "dir": reply.get("dir", 0),
                                               "teacher": getattr(move, "teach", None)}) + "\n")

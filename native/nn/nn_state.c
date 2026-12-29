@@ -194,11 +194,13 @@ static int item(int i, int k) {
 /* element k of a list, 0 when there is none */
 static double el(int i, int k) { return k < arr_len(i) ? N[item(i, k)].v : 0; }
 
-/* a required point [x, y] */
+/* a required point [x, y]; a position far outside any map (1e999 reads as inf) is refused: it would not fit the int of a
+ * material cell or of the steps along a laser */
 static void point(int i, double *x, double *y) {
     if (arr_len(i) < 2) { fail(E_FIELD); *x = *y = 0; return; }
     *x = N[i + 1].v;
     *y = N[N[i + 1].next].v;
+    if (!(fabs(*x) < 1e7 && fabs(*y) < 1e7)) { fail(E_FIELD); *x = *y = 0; }
 }
 
 static double or_def(double v, double def) { return v != 0 ? v : def; }
@@ -742,7 +744,7 @@ API int mlk_state(const char *js, size_t len, int prev, int f, double threat, co
     if (player < 0 || enemies < 0 || projectiles < 0 || materials < 0 || consumables < 0) return -E_FIELD;
     point(get(player, KEY("pos")), &px, &py);
     if (err) return -err;
-    info[0] = (int32_t)wave;
+    info[0] = (int32_t)clamp(wave, -1e9, 1e9);
     info[1] = allies < 0 ? -1 : arr_len(allies);
 
     double m[4] = {0, 0, 2048, 1536}, b[4] = {0, 0, 2048, 1536};
