@@ -72,7 +72,7 @@ Wine); the bridge uses it when a folder has it and no `python\pythonw.exe`.
 ## Tests
 
 ```
-cd harness && python3 test_encode_ext.py && python3 test_holes.py && python3 test_shot_pred.py && python3 test_proj_speed_step.py && python3 test_hc_per_wave.py
+cd harness && python3 test_encode_ext.py && python3 test_encode_full.py && python3 test_holes.py && python3 test_shot_pred.py && python3 test_proj_speed_step.py && python3 test_hc_per_wave.py
 cd native && python3 test_brobot_main.py && python3 defaults_test.py && python3 test_native_guard.py
 BROBOT_NN_LIB=dist/ml/brobot_nn.so BROBOT_NN_RL_TEST=<move_rl.nn> python3 native/test_rl_fallback.py <game dir with states.jsonl.gz>
 BROBOT_NN_LIB=dist/ml/brobot_nn.so python3 native/test_shop_s3.py shop_rl_v1_int8.npz <game dirs with msgs.jsonl.gz>
@@ -85,7 +85,8 @@ python3 native/test_start_brobot_mac.py && python3 native/test_watch_game_mac.py
 `test_rl_fallback.py` checks that an RL CPU without weights, or with broken ones, moves like Helper, and with
 `BROBOT_NN_RL_TEST` that it plays the model in a team of 4, refuses a zone net of an unknown input width and loads one of
 the extended layout. `test_encode_ext.py` checks that layout (`encode(ext=True)`, F 48, used by the abyss net).
-`test_holes.py` checks the hole layout as well (`encode(hole=True)`, F 51).
+`test_holes.py` checks the hole layout as well (`encode(hole=True)`, F 51), `test_encode_full.py` the full one
+(`encode(full=True)`, F 69, used by the jungle net since v1.3.1).
 `test_shop_s3.py` (image `Dockerfile.ml`) compares the C shop kernel with the numpy model and checks that the RL shop
 without weights, or with broken ones, buys like `helper_shop`. `test_shop_s4.py` does the same for the S4d weights on
 shop, level-up and crate states, and also checks that the model rerolls level-ups. `test_net_files.py`

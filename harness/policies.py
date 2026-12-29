@@ -1433,14 +1433,18 @@ class NNMove:
     def __init__(self, seed, model=None, **_):
         import encode
         import nn_move
-        f_ext, f_hole = encode.F_BASE + encode.F_EXT, encode.F_BASE + encode.F_HOLE
+        # input layouts by the number of columns: argument of encode.encode, rows of the type table
+        layouts = {encode.F_BASE: ({}, encode.N_TYPES), encode.F_BASE + encode.F_EXT: ({"ext": True}, encode.N_TYPES),
+                   encode.F_BASE + encode.F_HOLE: ({"hole": True}, encode.N_TYPES),
+                   encode.F_BASE + encode.F_FULL: ({"full": True}, encode.type_rows.N_TYPES)}
 
         def check(F, n_cat, n_typ):
-            if F not in (encode.F_BASE, f_ext, f_hole) or (n_cat, n_typ) != (len(encode.CATS), encode.N_TYPES):
+            if F not in layouts or (n_cat, n_typ) != (len(encode.CATS), layouts[F][1]):
                 raise ValueError(f"model {model or nn_move.default_weights()}: F={F}, categories {n_cat}, types {n_typ}; encode "
-                                 f"v{encode.VERSION}: F={encode.F_BASE}, {f_ext} or {f_hole}, {len(encode.CATS)}, {encode.N_TYPES}")
+                                 f"v{encode.VERSION}: {len(encode.CATS)} categories, types by F: "
+                                 + ", ".join(f"{f}: {n}" for f, (_, n) in layouts.items()))
         self.k = nn_move.Mlkc(weights=model or None, check=check)
-        self.ext, self.hole = self.k.F == f_ext, self.k.F == f_hole  # the input layout follows from the weights file
+        self.layout = layouts[self.k.F][0]  # the input layout follows from the weights file
         # ASCII only: in --replay mode Brobot.exe on Windows writes to a cp1252 console
         print(f"NNMove: {self.k.weights_path} d={self.k.d} L={self.k.L} path={self.k.path} value={self.k.has_value} "
               f"F={self.k.F} bits={self.k.abits}", flush=True)
@@ -1454,9 +1458,9 @@ class NNMove:
                 self._far_logged = True
                 print(f"NNMove: far_from_view={int(self.FAR_FROM_VIEW)} far_max={int(self.FAR_MAX)}", flush=True)
             x = encode.encode(s, self.prev_dir, far_from_view=bool(self.FAR_FROM_VIEW), far_max=int(self.FAR_MAX),
-                              ext=self.ext, hole=self.hole)
+                              **self.layout)
         else:
-            x = encode.encode(s, self.prev_dir, ext=self.ext, hole=self.hole)
+            x = encode.encode(s, self.prev_dir, **self.layout)
         lg, v = self.k.forward_v(*x)
         if self.SAMPLE:
             import os

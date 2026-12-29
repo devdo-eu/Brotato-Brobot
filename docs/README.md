@@ -89,6 +89,9 @@ Since v1.3.0 all three RL movement nets are small: every weight of their layer m
 | jungle | `move_rl_z2.nn`, also sees the holes in the floor | 431 of 600 (71.8%) | jungle net of v1.2.22 455 of 705 (64.5%) |
 
 Details: [base map](RESULTS.md#small-base-map-net-with-weights--101), [abyss](RESULTS.md#rl-abyss-net-zone-1),
-[jungle](RESULTS.md#since-v130-the-jungle-net-with-holes-and-weights--101).
+[jungle](RESULTS.md#v130-the-jungle-net-with-holes-and-weights--101).
+
+Since v1.3.1 the jungle net also sees where and when slashes and pillars hit, like the abyss net, and where large enemies
+hurt. See [RESULTS.md](RESULTS.md#since-v131-the-jungle-net-that-sees-slashes-and-pillars).
 
 Full tables, tests and weight checksums: [RESULTS.md](RESULTS.md).

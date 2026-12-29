@@ -79,9 +79,9 @@ players), seeds 101–300:
 1.2.0.8 also changed the jungle backgrounds and the draw of evolved elites, which can change the game a seed gives; the
 two series are compared as wholes, not in pairs. The wins did not drop on 1.2.0.8.
 
-### Since v1.3.0: the jungle net with holes and weights -1/0/1
+### v1.3.0: the jungle net with holes and weights -1/0/1
 
-Shipped since v1.3.0 as `move_rl_z2.nn`. The net has the size of the net of v1.2.18 (4 layers, d 256), but every weight
+Shipped in v1.3.0 as `move_rl_z2.nn`. The net has the size of the net of v1.2.18 (4 layers, d 256), but every weight
 of its layer matrices is -1, 0 or 1 with one scale per output, and its activations have 8 bits. Its input is wider (51
 numbers per token against 32): the player token also carries the holes in the jungle floor within 300 px, that is which
 directions they block, how far their edge is in each direction and which way the nearest one lies. It was trained to
@@ -118,6 +118,25 @@ Part of the difference per game comes from longer games: the last wave is 24.7 o
 
 The file is packed like the base map net and has 799 018 bytes against 4 302 912; sha256
 `82a2acea843fafe6bf40194de68ce4c1329dbf44152534618ddb2b1e04dd13e5`.
+
+### Since v1.3.1: the jungle net that sees slashes and pillars
+
+Shipped since v1.3.1 as `move_rl_z2.nn`. Size, weights and activations are those of the v1.3.0 net. The input is wider
+(69 numbers per token against 51). On top of the holes the net now gets:
+
+- for each slash its direction, width and the times it starts and stops hurting, for each pillar the time it hits
+  (these two are the inputs of the abyss net),
+- the place where a large enemy hurts, when it differs from the position of its body,
+- dodge at its true scale and the number of next hits that cost no HP,
+- the type of every enemy without mix-ups: before, some pairs of enemy names shared one entry of the type table,
+- no move targets far outside the map, which carnivorous plants and the brachiosaurus report, and up to 8 puddles
+  (4 before).
+
+It started from the v1.3.0 net and was trained to copy the moves of a teacher net on recorded game states of zone 2, without
+playing games of its own. The teacher is the teacher of the v1.3.0 net with these inputs added: first trained on recorded
+states away from directions that end in a slash or a pillar within 0.3 s, then with PPO on 1.2.0.8.
+
+The file has 823 168 bytes; sha256 `971b79752651b520e9de949ab64995260da16590b3ba7f4b71731eabbca71746`.
 
 ## RL abyss net (zone 1)
 

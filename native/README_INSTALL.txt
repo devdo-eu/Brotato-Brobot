@@ -92,7 +92,8 @@ CPU types
           and a new jungle model that also sees the holes in the floor (431 of 600 test games won
           on 1.2.0.8, the model of v1.2.22 455 of 705). On the base map it uses a small network trained
           to imitate v3 (234 of 300 test games won, v3 227). In all three models almost every
-          weight is -1, 0 or 1, and each file has 0.8 MB (4.3 MB before).
+          weight is -1, 0 or 1, and each file has 0.8 MB (4.3 MB before). Since v1.3.1 the jungle model
+          also sees where and when slashes and pillars will hit.
           Without move_rl.nn it moves like Helper; without shop_rl.npz it buys, levels up
           and opens crates like Helper.
           Known issue: in a big crowd an RL CPU can get stuck for a few seconds in a map corner, pushing
