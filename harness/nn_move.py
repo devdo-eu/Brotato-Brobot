@@ -11,7 +11,8 @@ per process.
 int8 with a per-column scale amax/127 (np.round) as in mlmodel.save(fmt="int8"); embeddings, pi and v in float32, taken
 from an fp32 file without quantization (older .nn files have them quantized and still load). Version 3 = version 2 with
 int32 flags at offset 32, bit 0 = the net was trained for 8-bit activations: the kernel sets them on load (Mlkc.abits),
-so the caller does not set mlk_abits. The kernel also loads the packed "MLK3" files (weights in 2
+so the caller does not set mlk_abits. Version 4 = version 3 with int32 full at offset 36: only the first full layers are
+computed for all tokens, the later ones only for the player token (Mlkc.full; without it L - 1). The kernel also loads the packed "MLK3" files (weights in 2
 bits or base 3, embeddings f16/i8, about 0.75 MB zipped for -1/0/1 weights) and expands them in memory. A file newer
 than the kernel (unknown version, flags or codes) gives a load error with its reason.
 """
@@ -31,6 +32,8 @@ PATHS = {2: "neon-dotprod", 1: "neon", 0: "scalar"} if ARM else {2: "avxvnni", 1
 LOAD_ERR = {-1: "bad header", -2: "bad version or dimensions", -3: "bad file size", -4: "out of memory",
             -5: "unknown flags or packed format codes (file newer than this kernel?)"}
 VERSION = 2
+# functions of the kernel Mlkc cannot do without; mlk_state_move and mlk_state_types are optional (has_text)
+NEEDED = ("mlk_load_mem", "mlk_forward_v", "mlk_dims", "mlk_full", "mlk_has_value", "mlk_abits", "mlk_force", "mlk_path")
 
 
 def bundle_dir():
@@ -139,10 +142,13 @@ def int8_weights(path):
 
 def npz_to_nn(path, abits=15):
     """.npz weights (fp32 or int8) as the bytes of a version 2 .nn file (with the v head); abits=8: version 3 with flag
-    bit 0 (8-bit activations), the same arrays."""
+    bit 0 (8-bit activations); a fourth number in cfg (full: layers computed for all tokens, 0..L-1, the later ones only
+    for the player token): version 4. The arrays are the same in every version."""
     import numpy as np
     W = int8_weights(path)
-    d, L, H = (int(x) for x in W["cfg"])
+    d, L, H, *full = (int(x) for x in W["cfg"])
+    if full and (len(full) > 1 or not 0 <= full[0] < L):
+        raise ValueError(f"{path}: cfg {[int(x) for x in W['cfg']]}: full layers must be 0..{L - 1}")
     deq = [fl(W[k]) for k in ("inp", "cat", "typ", "pi")]
     F, nc, nt = deq[0].shape[0], deq[1].shape[0], deq[2].shape[0]
     arrs = deq + [W["gf"], W["bf"], fl(W["v"]).reshape(d)]
@@ -153,9 +159,10 @@ def npz_to_nn(path, abits=15):
         arrs += [W[f"{k}{l}"] for k in ("g1", "b1", "g2", "b2")]
     if abits not in (8, 15):
         raise ValueError(f"abits {abits}: 8 or 15")
-    buf = bytearray(b"MLK2" + struct.pack("<7i", VERSION if abits == 15 else 3, d, L, H, F, nc, nt))
-    if abits == 8:
-        buf += struct.pack("<i", 1)
+    ver = 4 if full else 3 if abits == 8 else VERSION
+    buf = bytearray(b"MLK2" + struct.pack("<7i", ver, d, L, H, F, nc, nt))
+    if ver >= 3:
+        buf += struct.pack("<2i", int(abits == 8), full[0] if full else 0)
     for a in arrs:
         buf += b"\0" * (-len(buf) % 64)
         a = np.ascontiguousarray(a)
@@ -173,7 +180,7 @@ def export_bin(model, out, abits=15):
     os.replace(tmp, out)
     d, L, H, F = struct.unpack("<4i", raw[8:24])
     return {"out": out, "bytes": len(raw), "version": struct.unpack("<i", raw[4:8])[0], "abits": abits, "d": d, "L": L,
-            "H": H, "F": F}
+            "H": H, "F": F, "full": struct.unpack("<i", raw[36:40])[0] if raw[4] == 4 else L - 1}
 
 
 class Mlkc:
@@ -191,6 +198,10 @@ class Mlkc:
             self.lib = C.CDLL(self.lib_path)
         except OSError as e:
             raise net_error(e, self.lib_path, "unusable")
+        lack = [f for f in NEEDED if not hasattr(self.lib, f)]
+        if lack:  # a library left from an older release: OSError as for a broken one, so the caller plays without the net
+            raise net_error(OSError(f"nn_move: {self.lib_path} has no {', '.join(lack)} (library older than this program?)"),
+                            self.lib_path, "unusable")
         self.lib.mlk_load_mem.restype = C.c_int
         self.lib.mlk_load_mem.argtypes = [C.c_char_p, C.c_size_t]
         self.lib.mlk_forward_v.restype = C.c_int
@@ -206,6 +217,7 @@ class Mlkc:
         dims = (C.c_int32 * 6)()
         self.lib.mlk_dims(dims)
         self.d, self.L, self.H, self.F, self.n_cat, self.n_typ = list(dims)
+        self.full = int(self.lib.mlk_full())  # layers computed for all tokens (version 4 file), else L - 1
         self.has_value = bool(self.lib.mlk_has_value())
         # activation bits: 15, or 8 from flag bit 0 of a version 3 .nn file / version 2 MLK3 file (set by the kernel on
         # load); mlk_abits with another value only reads
