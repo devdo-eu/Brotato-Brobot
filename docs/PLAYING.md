@@ -64,7 +64,7 @@ Options):
 | Option | Windows equivalent | Meaning |
 | --- | --- | --- |
 | `--game-dir DIR` | `-GameDir` | the folder with `Brotato.x86_64` and `Brotato.pck` (a game from outside Steam) |
-| `--no-steam` | `-NoSteam` | do not write `steam_appid.txt` |
+| `--no-steam` | `-NoSteam` | do not write `steam_appid.txt`; only for a game from outside Steam (the Steam version then closes itself and asks Steam to start it, without the mod) |
 | `--port N` | `-Port` | the first CPU port (47770) |
 | `--cpu-policy rl` | `-CpuPolicy rl` | View and F9 add RL instead of Helper |
 | `--log` | `-Log` | CPU logs in `~/BrotatoBrobot/runs` |
