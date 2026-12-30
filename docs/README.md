@@ -80,15 +80,22 @@ with 4 players). On Brotato 1.2.0.8 the jungle net, not retrained, won 106 of 20
 [RESULTS.md](RESULTS.md#rl-jungle-net-zone-2).
 
 Since v1.3.0 all three RL movement nets are small: every weight of their layer matrices is -1, 0 or 1, and a file has
-0.8 MB against 4.3 MB before. On Brotato 1.2.0.8 (danger 6, teams of 2, 3 and 4 players together, wave 20 survived):
+0.8 to 1.0 MB against 4.3 MB before. On Brotato 1.2.0.8 (danger 6, teams of 2, 3 and 4 players together, wave 20
+survived):
 
-| Zone | New net | Wins | Compared with |
+| Zone | Net of v1.3.0 | Wins | Compared with |
 | --- | --- | --- | --- |
 | base map | `move_rl.nn`, copies v3 | 234 of 300 | v3 227 of 300, the same seeds |
 | abyss | `move_rl_z1.nn`, its first own net, also sees where and when slashes and pillars hit | 657 of 750 (87.6%) | Helper 620 of 750 (82.7%), v3 519 of 750 (69.2%) |
 | jungle | `move_rl_z2.nn`, also sees the holes in the floor | 431 of 600 (71.8%) | jungle net of v1.2.22 455 of 705 (64.5%) |
 
 Details: [base map](RESULTS.md#small-base-map-net-with-weights--101), [abyss](RESULTS.md#rl-abyss-net-zone-1),
-[jungle](RESULTS.md#since-v130-the-jungle-net-with-holes-and-weights--101).
+[jungle](RESULTS.md#v130-the-jungle-net-with-holes-and-weights--101).
+
+Since v1.3.1 the jungle net also sees where and when slashes and pillars hit, like the abyss net, and where large enemies
+hurt. See [RESULTS.md](RESULTS.md#since-v131-the-jungle-net-that-sees-slashes-and-pillars).
+The abyss net is also new in v1.3.1: a move takes about 45% less time, see
+[RESULTS.md](RESULTS.md#since-v131-the-abyss-net-with-one-full-layer). Both nets were accepted after real games against
+the nets of v1.3.0; the result tables will be added to this repository later.
 
 Full tables, tests and weight checksums: [RESULTS.md](RESULTS.md).

@@ -7,7 +7,7 @@
 #                            files byte for byte, the stdlib zip with only the listed modules) and python313._pth
 #                            (paths: the stdlib zip and ".")
 #   app/native/              brobot_main.py, brobot_commit.txt (commit, +ml)
-#   app/harness/             the harness modules Brobot runs (no tests or tools), brobot_nn.dll
+#   app/harness/             the harness modules Brobot runs (no tests, tools or numpy models), brobot_nn.dll
 # The RL weights are not here: the mod puts bin/common/ into app/harness/ (module directory, nn_move.rl_weights).
 # Usage (Git Bash, from the repo root): ML=<directory with brobot_nn.dll> native/build_brobot_embed.sh OUTPUT [EMBED_ZIP]
 #   EMBED_ZIP: a downloaded python-<version>-embed-amd64.zip; without it the script downloads it from python.org.
@@ -45,7 +45,7 @@ printf "%s\n.\n" "$(basename "$P" ._pth).zip" > "$P"
 python -I /src/native/slim_embed.py /out/python /src/native/python_keep.txt
 cp /src/native/brobot_main.py /out/app/native/
 echo "'"$COMMIT"'+ml" > /out/app/native/brobot_commit.txt
-for f in /src/harness/*.py; do case $(basename $f) in test_*|watchfeed.py) ;; *) cp $f /out/app/harness/;; esac; done
+for f in /src/harness/*.py; do case $(basename $f) in test_*|watchfeed.py|mlmodel.py|shop_model.py) ;; *) cp $f /out/app/harness/;; esac; done
 cp /ml/brobot_nn.dll /out/app/harness/
 echo "python '"$V"': $(ls /out/python | wc -l) files, _pth:"; cat "$P"
 '

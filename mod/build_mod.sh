@@ -32,6 +32,7 @@ if [ -n "$WIN$LINUX$COMMON" ]; then
   find "$D/bin/windows" -name __pycache__ -prune -exec rm -r {} +
   cp "$LINUX/Brobot" "$D/bin/linux/Brobot"
   cp "$COMMON"/move_rl*.nn "$COMMON/shop_rl.npz" "$D/bin/common/"
+  if [ -f "$COMMON/nets.sha256" ]; then cp "$COMMON/nets.sha256" "$D/bin/common/"; fi
   printf '%s\n' "$VERSION" > "$D/bin/VERSION"
   # identity of the bin/ contents: the mod skips the per-file sha256 check while <copy>/.ok holds it (STAMP=0: no
   # stamp, the mod compares every file at each start, as up to v1.2.19)

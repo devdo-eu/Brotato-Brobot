@@ -79,9 +79,9 @@ players), seeds 101–300:
 1.2.0.8 also changed the jungle backgrounds and the draw of evolved elites, which can change the game a seed gives; the
 two series are compared as wholes, not in pairs. The wins did not drop on 1.2.0.8.
 
-### Since v1.3.0: the jungle net with holes and weights -1/0/1
+### v1.3.0: the jungle net with holes and weights -1/0/1
 
-Shipped since v1.3.0 as `move_rl_z2.nn`. The net has the size of the net of v1.2.18 (4 layers, d 256), but every weight
+Shipped in v1.3.0 as `move_rl_z2.nn`. The net has the size of the net of v1.2.18 (4 layers, d 256), but every weight
 of its layer matrices is -1, 0 or 1 with one scale per output, and its activations have 8 bits. Its input is wider (51
 numbers per token against 32): the player token also carries the holes in the jungle floor within 300 px, that is which
 directions they block, how far their edge is in each direction and which way the nearest one lies. It was trained to
@@ -119,11 +119,32 @@ Part of the difference per game comes from longer games: the last wave is 24.7 o
 The file is packed like the base map net and has 799 018 bytes against 4 302 912; sha256
 `82a2acea843fafe6bf40194de68ce4c1329dbf44152534618ddb2b1e04dd13e5`.
 
+### Since v1.3.1: the jungle net that sees slashes and pillars
+
+Shipped since v1.3.1 as `move_rl_z2.nn`. Size, weights and activations are those of the v1.3.0 net. The input is wider
+(69 numbers per token against 51). On top of the holes the net now gets:
+
+- for each slash its direction, width and the times it starts and stops hurting, for each pillar the time it hits
+  (these two are the inputs of the abyss net),
+- the place where a large enemy hurts, when it differs from the position of its body,
+- dodge at its true scale and the number of next hits that cost no HP,
+- the type of every enemy without mix-ups: before, some pairs of enemy names shared one entry of the type table,
+- no move targets far outside the map, which carnivorous plants and the brachiosaurus report, and up to 8 puddles
+  (4 before).
+
+It started from the v1.3.0 net and was trained to copy the moves of a teacher net on recorded game states of zone 2, without
+playing games of its own. The teacher is the teacher of the v1.3.0 net with these inputs added: first trained on recorded
+states away from directions that end in a slash or a pillar within 0.3 s, then with PPO on 1.2.0.8.
+
+It was accepted after real games in zone 2 against the v1.3.0 net. The result table will be added here later.
+
+The file has 823 168 bytes; sha256 `971b79752651b520e9de949ab64995260da16590b3ba7f4b71731eabbca71746`.
+
 ## RL abyss net (zone 1)
 
-Shipped since v1.3.0 as `move_rl_z1.nn`. In the abyss (Abyssal Terrors zone, zone 1) the RL CPU loads this net in place
-of the base map net. Up to v1.2.22 it played RL movement model v3 there, which was trained on the base map and had not
-met most enemies of the abyss.
+Shipped in v1.3.0 as `move_rl_z1.nn`; since v1.3.1 there is a [newer one](#since-v131-the-abyss-net-with-one-full-layer).
+In the abyss (Abyssal Terrors zone, zone 1) the RL CPU loads this net in place of the base map net. Up to v1.2.22 it
+played RL movement model v3 there, which was trained on the base map and had not met most enemies of the abyss.
 
 The net has the size of v3 (4 layers, d 256) and a wider input (`encode.encode(ext=True)`, 48 numbers per token against
 32): the path, width and timing of slashes, the time until a pillar strikes, the centre and turn of orbiting projectiles,
@@ -154,6 +175,26 @@ the human stand-in per wave against the RL CPU of v1.2.22: -0.038 (95% interval 
 
 The file is packed like the base map net and has 797 482 bytes; sha256
 `23b3c31793325de17dd6a6114b87ba740589156a4d165427f99537520baa9e00`.
+
+### Since v1.3.1: the abyss net with one full layer
+
+Shipped since v1.3.1 as `move_rl_z1.nn`. Input (48 numbers per token), width, weights -1, 0 or 1 and 8-bit activations
+are those of the v1.3.0 net. A token is one thing the net sees: a player, an enemy, a projectile, a pickup. In the
+v1.3.0 net three of the four layers update every token. In the new one only the first layer does. The other three update
+the token of the CPU player alone and read all the others as the first layer left them.
+
+One move takes 0.41 ms with AVX-VNNI (0.73 ms with the v1.3.0 net) and 0.47 ms with AVX2 (0.86 ms). This is the net alone,
+without encoding the state and the connection to the game: mean over 1166 states of recorded zone 1 games, one thread of a
+Core i9-13900K, both nets on the kernel of v1.3.1, median of 12 alternating rounds.
+
+It started from the v1.3.0 net and learned from the same teacher, the snapshot after 40 PPO updates described above. The
+training copied the move probabilities of the teacher on 3.3 million recorded states of 1086 zone 1 games with 2, 3 and 4
+players, without playing games of its own. The step with the smallest KL divergence on 74 other games was kept.
+
+It was accepted after real games in zone 1 against the v1.3.0 net. The result table will be added here later.
+
+The file has 985 106 bytes; sha256 `587e538a106264f1d27efbffd048be60ada674198ecf1e6def9e0ee10e80a3e2`. It is packed in
+format version 4, which the kernel of v1.3.0 and older releases does not read.
 
 ## Helper in the jungle: silesaurus skip
 
@@ -373,6 +414,21 @@ shop, with `PD_VAL` against without it, paired:
 | 4 players | 1101–1300 | 200 | +0.85 (p 0.028) | 19.89 vs 18.03, Δ +1.86 (p 0.002) | 93 / 66 (McNemar p 0.008) |
 
 The criterion for a change of the shop (no drop in wins, capped Δ at least −0.1) holds in all three series.
+
+### Since v1.3.1: item numbers of game 1.2.0.8
+
+Some prices in `helper_shop` still used numbers from older game builds. `FIX_1208` in `HelperShop` (on by default) takes
+them from the data of game 1.2.0.8:
+
+- smelly_rafflesia marks an enemy with a 10% chance (was 25%), dart_trap spawns every 6 s (was 12 s),
+- bleeding_turret scales with 80% of engineering (was 100%), jamming_backpack slows by the value of its effect (was 50%),
+- engineering is worth the damage it adds to the weapons that scale with it (it was worth nothing for them), and the dart
+  traps of the awl count as damage.
+
+Do not expect more wins from it: in 1600 pairs of whole games per team size in a combat simulator of the abyss, wins changed
+by −0.4 ± 0.4 percentage points. Only `helper_shop` changes; the `human` stand-in and the shop net decide as before, and
+`--move-set FIX_1208=0` brings back the old prices. `ITEM_DMG`, prices for turrets, mines and pets, is in the code but off,
+because it won no more games in the same test.
 
 ## The RL CPU of release v1.2
 

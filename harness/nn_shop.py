@@ -7,6 +7,7 @@ product of an int8 and a float32 is exact in double). The weight buffer in order
 """
 import ast
 import ctypes as C
+import io
 import json
 import os
 import struct
@@ -74,7 +75,7 @@ def load(path):
     # zipfile on damaged bytes: zlib.error (deflate stream), EOFError (wrong sizes), RuntimeError (encryption bit) and
     # its subclass NotImplementedError (zip version, compression method)
     try:
-        with zipfile.ZipFile(path) as z:
+        with zipfile.ZipFile(io.BytesIO(nn_move.read_net(path))) as z:
             arr = {n[:-4]: _npy(z.read(n)) for n in z.namelist() if n.endswith(".npy")}
     except (zipfile.BadZipFile, zlib.error, EOFError, RuntimeError, KeyError, struct.error, SyntaxError,
             UnicodeDecodeError) as e:
@@ -99,7 +100,11 @@ def load(path):
 
 class Kernel:
     def __init__(self, lib=None):
-        self.lib = C.CDLL(lib or nn_move.default_lib())
+        lib = lib or nn_move.default_lib()
+        try:
+            self.lib = C.CDLL(lib)
+        except OSError as e:
+            raise nn_move.net_error(e, lib, "unusable" if os.path.isfile(lib) else "missing")
         self.lib.mls_forward.restype = C.c_int
         self.lib.mls_blob_len.restype = C.c_int
         self._lg = (C.c_float * E.A)()
@@ -108,14 +113,20 @@ class Kernel:
 _K = None
 
 
-def forward(W, cat, ids, X, tm):
-    """One state (lists from shop_encode.encode) -> (16 logits, None); like shop_model.forward without the offer values."""
+def kernel():
+    """The library, loaded once per process; OSError without it."""
     global _K
     if _K is None:
         _K = Kernel()
+    return _K
+
+
+def forward(W, cat, ids, X, tm):
+    """One state (lists from shop_encode.encode) -> (16 logits, None); like shop_model.forward without the offer values."""
+    lib = kernel().lib
     d, L, H = W["cfg"]
     if "_wp" not in W:
-        n = _K.lib.mls_blob_len(d, L, W["F"], W["n_emb"], W["n_cat"])
+        n = lib.mls_blob_len(d, L, W["F"], W["n_emb"], W["n_cat"])
         if n != len(W["blob"]):
             raise ValueError(f"nn_shop: weight buffer {len(W['blob'])} instead of {n}")
         W["_wp"] = (C.c_float * n).from_buffer(W["blob"])
@@ -124,9 +135,9 @@ def forward(W, cat, ids, X, tm):
     for row in X:
         f.extend(row)
     c, i, t = array("i", cat), array("i", ids), array("i", tm)
-    rc = _K.lib.mls_forward(W["_wp"], d, L, H, W["F"], W["n_emb"], W["n_cat"], T, (C.c_int32 * T).from_buffer(c),
-                            (C.c_int32 * T).from_buffer(i), (C.c_float * len(f)).from_buffer(f),
-                            (C.c_int32 * T).from_buffer(t), _K._lg)
+    rc = lib.mls_forward(W["_wp"], d, L, H, W["F"], W["n_emb"], W["n_cat"], T, (C.c_int32 * T).from_buffer(c),
+                         (C.c_int32 * T).from_buffer(i), (C.c_float * len(f)).from_buffer(f),
+                         (C.c_int32 * T).from_buffer(t), _K._lg)
     if rc != 0:
         raise ValueError(f"mls_forward: code {rc}")
     return list(_K._lg), None

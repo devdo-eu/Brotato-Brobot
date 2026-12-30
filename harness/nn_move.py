@@ -11,12 +11,15 @@ per process.
 int8 with a per-column scale amax/127 (np.round) as in mlmodel.save(fmt="int8"); embeddings, pi and v in float32, taken
 from an fp32 file without quantization (older .nn files have them quantized and still load). Version 3 = version 2 with
 int32 flags at offset 32, bit 0 = the net was trained for 8-bit activations: the kernel sets them on load (Mlkc.abits),
-so the caller does not set mlk_abits. The kernel also loads the packed "MLK3" files (weights in 2
+so the caller does not set mlk_abits. Version 4 = version 3 with int32 full at offset 36: only the first full layers are
+computed for all tokens, the later ones only for the player token (Mlkc.full; without it L - 1). The kernel also loads the packed "MLK3" files (weights in 2
 bits or base 3, embeddings f16/i8, about 0.75 MB zipped for -1/0/1 weights) and expands them in memory. A file newer
 than the kernel (unknown version, flags or codes) gives a load error with its reason.
 """
 import ctypes as C
+import hashlib
 import os
+import re
 import struct
 import sys
 from array import array
@@ -29,6 +32,8 @@ PATHS = {2: "neon-dotprod", 1: "neon", 0: "scalar"} if ARM else {2: "avxvnni", 1
 LOAD_ERR = {-1: "bad header", -2: "bad version or dimensions", -3: "bad file size", -4: "out of memory",
             -5: "unknown flags or packed format codes (file newer than this kernel?)"}
 VERSION = 2
+# functions of the kernel Mlkc cannot do without; mlk_state_move and mlk_state_types are optional (has_text)
+NEEDED = ("mlk_load_mem", "mlk_forward_v", "mlk_dims", "mlk_full", "mlk_has_value", "mlk_abits", "mlk_force", "mlk_path")
 
 
 def bundle_dir():
@@ -45,6 +50,7 @@ def default_weights():
 
 
 RL_FILE = "move_rl.nn"
+SUMS_FILE = "nets.sha256"  # sha256 of the net files in the same directory, written by package_release.sh
 
 
 def rl_weights():
@@ -55,6 +61,46 @@ def rl_weights():
         return os.environ["BROBOT_NN_RL_WEIGHTS"]
     d = os.path.dirname(os.path.abspath(sys.executable)) if getattr(sys, "frozen", False) else os.path.dirname(os.path.abspath(__file__))
     return os.path.join(d, RL_FILE)
+
+
+def net_error(e, path, why):
+    """e with .net = (file name, why): what RLMove and RLShop tell the player; why: missing, damaged or unusable."""
+    e.net = (os.path.basename(path), why)
+    return e
+
+
+def net_sums(d):
+    """{file name: sha256} from nets.sha256 in directory d; {} without the file. Lines that are not "<sha256>  <file>" are
+    skipped, so a damaged list turns the check off instead of refusing good nets."""
+    try:
+        with open(os.path.join(d, SUMS_FILE), encoding="utf-8", errors="replace") as fh:
+            m = [re.fullmatch(r"([0-9a-f]{64}) [ *](\S+)", x.strip()) for x in fh]
+    except OSError:
+        return {}
+    return {x[2]: x[1] for x in m if x}
+
+
+def read_net(path):
+    """Bytes of a net file. With a line for it in nets.sha256 next to the file the content must match, otherwise
+    ValueError; a file without a line (a net swapped by hand: remove its line) is taken as it is."""
+    with open(path, "rb") as fh:
+        raw = fh.read()
+    want = net_sums(os.path.dirname(os.path.abspath(path))).get(os.path.basename(path))
+    if want and hashlib.sha256(raw).hexdigest() != want:
+        raise net_error(ValueError(f"{path}: {len(raw)} bytes, sha256 differs from {SUMS_FILE}"), path, "damaged")
+    return raw
+
+
+def check_nets(d):
+    """One log line about every net file listed in nets.sha256 in directory d (the player process at its start)."""
+    sums, bad = net_sums(d), []
+    for f in sorted(sums):
+        try:
+            read_net(os.path.join(d, f))
+        except (OSError, ValueError) as e:
+            bad.append(f"{f} {'missing' if isinstance(e, FileNotFoundError) else 'damaged'}")
+    return f"net files: {', '.join(bad) or 'ok'} ({len(sums)} in {SUMS_FILE})" if sums else f"net files: no {SUMS_FILE}"
+
 
 
 # embeddings, pi and v: float math in the kernel, so from an fp32 file they go in without quantization (KL vs fp32
@@ -96,10 +142,13 @@ def int8_weights(path):
 
 def npz_to_nn(path, abits=15):
     """.npz weights (fp32 or int8) as the bytes of a version 2 .nn file (with the v head); abits=8: version 3 with flag
-    bit 0 (8-bit activations), the same arrays."""
+    bit 0 (8-bit activations); a fourth number in cfg (full: layers computed for all tokens, 0..L-1, the later ones only
+    for the player token): version 4. The arrays are the same in every version."""
     import numpy as np
     W = int8_weights(path)
-    d, L, H = (int(x) for x in W["cfg"])
+    d, L, H, *full = (int(x) for x in W["cfg"])
+    if full and (len(full) > 1 or not 0 <= full[0] < L):
+        raise ValueError(f"{path}: cfg {[int(x) for x in W['cfg']]}: full layers must be 0..{L - 1}")
     deq = [fl(W[k]) for k in ("inp", "cat", "typ", "pi")]
     F, nc, nt = deq[0].shape[0], deq[1].shape[0], deq[2].shape[0]
     arrs = deq + [W["gf"], W["bf"], fl(W["v"]).reshape(d)]
@@ -110,9 +159,10 @@ def npz_to_nn(path, abits=15):
         arrs += [W[f"{k}{l}"] for k in ("g1", "b1", "g2", "b2")]
     if abits not in (8, 15):
         raise ValueError(f"abits {abits}: 8 or 15")
-    buf = bytearray(b"MLK2" + struct.pack("<7i", VERSION if abits == 15 else 3, d, L, H, F, nc, nt))
-    if abits == 8:
-        buf += struct.pack("<i", 1)
+    ver = 4 if full else 3 if abits == 8 else VERSION
+    buf = bytearray(b"MLK2" + struct.pack("<7i", ver, d, L, H, F, nc, nt))
+    if ver >= 3:
+        buf += struct.pack("<2i", int(abits == 8), full[0] if full else 0)
     for a in arrs:
         buf += b"\0" * (-len(buf) % 64)
         a = np.ascontiguousarray(a)
@@ -130,7 +180,7 @@ def export_bin(model, out, abits=15):
     os.replace(tmp, out)
     d, L, H, F = struct.unpack("<4i", raw[8:24])
     return {"out": out, "bytes": len(raw), "version": struct.unpack("<i", raw[4:8])[0], "abits": abits, "d": d, "L": L,
-            "H": H, "F": F}
+            "H": H, "F": F, "full": struct.unpack("<i", raw[36:40])[0] if raw[4] == 4 else L - 1}
 
 
 class Mlkc:
@@ -140,18 +190,25 @@ class Mlkc:
         self.lib_path, self.weights_path = lib or default_lib(), weights or default_weights()
         for f in (self.lib_path, self.weights_path):
             if not os.path.isfile(f):
-                raise FileNotFoundError(f"nn_move: missing {f} (the CPU player needs the network kernel brobot_nn and, "
-                                        f"for --policy rl, move_rl.nn in its program directory; outside the release "
-                                        f"package BROBOT_NN_LIB and BROBOT_NN_WEIGHTS or --model)")
-        self.lib = C.CDLL(self.lib_path)
+                raise net_error(FileNotFoundError(
+                    f"nn_move: missing {f} (the CPU player needs the network kernel brobot_nn and, for --policy rl, "
+                    f"move_rl.nn in its program directory; outside the release package BROBOT_NN_LIB and "
+                    f"BROBOT_NN_WEIGHTS or --model)"), f, "missing")
+        try:
+            self.lib = C.CDLL(self.lib_path)
+        except OSError as e:
+            raise net_error(e, self.lib_path, "unusable")
+        lack = [f for f in NEEDED if not hasattr(self.lib, f)]
+        if lack:  # a library left from an older release: OSError as for a broken one, so the caller plays without the net
+            raise net_error(OSError(f"nn_move: {self.lib_path} has no {', '.join(lack)} (library older than this program?)"),
+                            self.lib_path, "unusable")
         self.lib.mlk_load_mem.restype = C.c_int
         self.lib.mlk_load_mem.argtypes = [C.c_char_p, C.c_size_t]
         self.lib.mlk_forward_v.restype = C.c_int
         if self.weights_path.endswith(".npz"):
             raw = npz_to_nn(self.weights_path)
         else:
-            with open(self.weights_path, "rb") as fh:
-                raw = fh.read()
+            raw = read_net(self.weights_path)
         if check and raw[:4] in (b"MLK2", b"MLK3") and len(raw) >= 32:  # any other file is rejected by the kernel
             check(*struct.unpack("<3i", raw[20:32]))
         rc = self.lib.mlk_load_mem(raw, len(raw))
@@ -160,6 +217,7 @@ class Mlkc:
         dims = (C.c_int32 * 6)()
         self.lib.mlk_dims(dims)
         self.d, self.L, self.H, self.F, self.n_cat, self.n_typ = list(dims)
+        self.full = int(self.lib.mlk_full())  # layers computed for all tokens (version 4 file), else L - 1
         self.has_value = bool(self.lib.mlk_has_value())
         # activation bits: 15, or 8 from flag bit 0 of a version 3 .nn file / version 2 MLK3 file (set by the kernel on
         # load); mlk_abits with another value only reads
@@ -173,6 +231,31 @@ class Mlkc:
         if ARM and self.abits == 8:  # the NEON products take 15-bit activations; an 8-bit net runs the portable C code
             self.path = PATHS[0]
         self._lg, self._v = (C.c_float * 9)(), C.c_float(0.0)
+        # nn_state.c: state text -> direction without Python objects; None with a library built before it existed
+        self._text = getattr(self.lib, "mlk_state_move", None)
+        self.has_text = self._text is not None
+        if self.has_text:
+            self._text.restype = C.c_int
+            self._text.argtypes = [C.c_char_p, C.c_size_t, C.c_int, C.c_int, C.c_double, C.c_void_p, C.c_void_p, C.c_void_p]
+            self._info = (C.c_int32 * 2)()
+            import encode
+            if self.F == encode.F_BASE + encode.F_FULL:  # the full layout has its own type rows; the kernel gets them from here
+                self._types = getattr(self.lib, "mlk_state_types", None)
+                names = encode.type_rows.NAMES
+                self.has_text = self._types is not None and self._types("\n".join(names).encode()) == len(names)
+
+    def move_text(self, raw, prev_dir, threat_r, fruit=None):
+        """Text of a move message (bytes) -> (direction, wave, number of allies or None), the same direction as argmax over
+        forward(*encode.encode(view, prev_dir, far_from_view=True, far_max=48)) with the views of run.py. None when the state
+        must go through Python: a meca fruit to eat (fruit = radius, lowest and highest evolution value, the rule of
+        policies.RLMove._fruit_goal), a text the kernel does not take, an old library."""
+        if not self.has_text:
+            return None
+        fr = (C.c_double * 3)(*fruit) if fruit else None
+        d = self._text(raw, len(raw), prev_dir, self.F, threat_r, fr, self._lg, self._info)
+        if d < 0:
+            return None
+        return d, self._info[0], self._info[1] if self._info[1] >= 0 else None
 
     def forward_v(self, feat, cat, typ):
         """(9 logits, value V); V = 0.0 for a file without the v head (version 1)."""

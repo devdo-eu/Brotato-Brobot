@@ -22,18 +22,29 @@ from F in the weights file.
 Hole layout, encode(..., hole=True), F_HOLE more columns per token (F 32 -> 51), filled in the player token only (player_hole):
 blocked directions, distance to the edge of a hole in each direction, the nearest edge. Farther than HOLE_R from the holes the
 columns are zeros. The other columns, categories and types are bit for bit those of the base layout.
+
+Full layout, encode(..., full=True), F_FULL more columns per token (F 32 -> 69), used by the jungle net since v1.3.1: the ext columns,
+then the hole columns, then F_PL columns filled in the player token only (player_full). Three more differences: object types
+have fixed row numbers (type_rows.py, 768 rows, no two names share one), a move target farther than TGT_OUT outside the map is
+dropped (carnivorous plants and the brachiosaurus report such points), and up to 8 puddles fit in.
 """
 import math
 import zlib
 
+import type_rows
+
 VERSION = 2
 F = 32
 F_BASE, F_EXT, F_HOLE = 32, 16, 19  # columns of the base layout and those added by ext and by hole
+F_PL = 2
+F_FULL = F_EXT + F_HOLE + F_PL
 N_TOK = 128
 CATS = ("player", "enemy", "projectile", "birth", "puddle", "neutral", "consumable", "ally", "material", "enemy_far")
 # limits at N_TOK 128 (player 1 + 127)
 CAP = {"enemy": 48, "enemy_far": 24, "projectile": 24, "birth": 8, "material": 8, "puddle": 4, "neutral": 4,
        "consumable": 4, "ally": 3}
+CAP_FULL = dict(CAP, puddle=8)
+TGT_OUT = 300.0  # px outside the map; full drops move targets beyond that
 N_TYPES = 1024  # type id = crc32(name) % N_TYPES; 0 = none
 SCALE = 500.0
 MAT_CELL = 150.0
@@ -251,7 +262,13 @@ def _laser_pt(q, px, py):
     return ax + u * vx, ay + u * vy
 
 
-def _enemy_row(e, px, py, me):
+def player_full(p):
+    """F_PL columns of the player token: dodge as the fraction the game gives (the base column divides it by 100 once more) and
+    the number of next hits that cost no HP, up to 5."""
+    return [_f(p.get("dodge")), min(_f(p.get("hit_prot")), 5.0) / 5.0]
+
+
+def _enemy_row(e, px, py, me, box=None):
     dx, dy = _rel(e, px, py)
     vx, vy = e.get("vel") or (0.0, 0.0)
     st = e.get("state")
@@ -260,6 +277,8 @@ def _enemy_row(e, px, py, me):
     cr = e.get("charge_range")
     cr = cr if isinstance(cr, (list, tuple)) else (0, cr or 0)
     mt = e.get("move_target")
+    if mt and box and not (box[0] - TGT_OUT <= mt[0] <= box[2] + TGT_OUT and box[1] - TGT_OUT <= mt[1] <= box[3] + TGT_OUT):
+        mt = None
     return _row(dx, dy, vx / SCALE, vy / SCALE, e.get("r") or 0.0,
                 (math.log1p(max(e.get("hp") or 0, 0)) / 10.0, _f(e.get("dmg")) / 50.0,
                  _f(e.get("speed")) / SCALE, st == "winding_up", st == "charging", cd[0], cd[1],
@@ -272,21 +291,27 @@ def _enemy_row(e, px, py, me):
                  (mt[0] - px) / SCALE if mt else 0.0, (mt[1] - py) / SCALE if mt else 0.0))
 
 
-def encode(s, prev_dir=0, n_tok=N_TOK, far_from_view=False, far_max=0, ext=False, hole=False):
+def encode(s, prev_dir=0, n_tok=N_TOK, far_from_view=False, far_max=0, ext=False, hole=False, full=False):
     """Returns (feat [n][F], cat [n], type [n]) for n <= n_tok tokens; padding is done by the trainer or the runtime. With n_tok
     smaller than N_TOK the category limits are scaled proportionally (at least 1).
     far_from_view=True: enemy_far only from the player's view (enemies_seen from threat_view, i.e. the screen frame and fog
     of honest_view), without the enemies of the whole map. far_max > 0: limit of enemy_far instead of CAP (e.g. 48, up to
     N_TOK - 24 + far_max tokens in all). The weights need no change: the network has no position embeddings, so any number
-    of tokens works. ext=True: rows of F_BASE + F_EXT columns, hole=True: F_BASE + F_HOLE columns (see the module
-    description). With the defaults the encoder is bit for bit as before."""
+    of tokens works. ext=True: rows of F_BASE + F_EXT columns, hole=True: F_BASE + F_HOLE columns,
+    full=True: F_BASE + F_FULL columns (see the module description). With the defaults the encoder is bit for bit as before."""
+    if full:
+        ext = hole = True
+        tid, own = type_rows.type_id, {}
+    else:
+        tid, own = type_id, EXT_ID if ext else {}
     xr = {}  # row number -> ext columns
-    cap = {k: max(1, v * n_tok // N_TOK) for k, v in CAP.items()}
+    cap = {k: max(1, v * n_tok // N_TOK) for k, v in (CAP_FULL if full else CAP).items()}
     if far_max:
         cap["enemy_far"] = max(1, far_max * n_tok // N_TOK)
     p = s["player"]
     px, py = p["pos"]
     x0, y0, x1, y1 = s.get("map") or (0, 0, 2048, 1536)
+    box = (x0, y0, x1, y1) if full else None
     feat, cat, typ = [], [], []
     mh = max(p.get("max_hp") or 1, 1)
     wr = max((w.get("max_range") or 0 for w in p.get("weapons") or []), default=0)
@@ -308,18 +333,18 @@ def encode(s, prev_dir=0, n_tok=N_TOK, far_from_view=False, far_max=0, ext=False
     for e in _sorted(near, px, py, cap["enemy"]):
         if ext:
             xr[len(feat)] = ext_enemy(e)
-        feat.append(_enemy_row(e, px, py, me))
+        feat.append(_enemy_row(e, px, py, me, box))
         cat.append(1)
-        typ.append(ext and EXT_ID.get(e.get("type")) or type_id(e.get("type")))
+        typ.append(own.get(e.get("type")) or tid(e.get("type")))
     ids = {e.get("id") for e in near}
     src = (s.get("enemies_seen") if "enemies_seen" in s else near) if far_from_view else (s.get("enemies_all") or s.get("enemies_seen"))
     far = [e for e in (src or []) if e.get("id") not in ids]
     for e in _sorted(far, px, py, cap["enemy_far"]):
         if ext:
             xr[len(feat)] = ext_enemy(e)
-        feat.append(_enemy_row(e, px, py, me))
+        feat.append(_enemy_row(e, px, py, me, box))
         cat.append(9)
-        typ.append(ext and EXT_ID.get(e.get("type")) or type_id(e.get("type")))
+        typ.append(own.get(e.get("type")) or tid(e.get("type")))
     # Laser (the tyrannosaurus of wave 20 in zone 2): the token sits at the point of the beam slash.seg closest to the
     # player (pos of a laser is its origin, often off the map), projectiles sort by that point, and fields 11-17 carry the
     # laser features. Other projectiles encode bit for bit as before (fields 11-17 zero).
@@ -348,7 +373,7 @@ def encode(s, prev_dir=0, n_tok=N_TOK, far_from_view=False, far_max=0, ext=False
         dx, dy = _rel(b, px, py)
         feat.append(_row(dx, dy, extra=(b.get("t_left") or 0.0, b.get("kind") in ("enemy", "boss"), bool(b.get("charmed")))))
         cat.append(3)
-        typ.append(type_id(b.get("unit")))
+        typ.append(tid(b.get("unit")))
     cells = {}
     for m in s.get("materials_all") or s.get("materials") or []:
         c = cells.setdefault((int(m[0] // MAT_CELL), int(m[1] // MAT_CELL)), [0.0, 0.0, 0])
@@ -365,7 +390,7 @@ def encode(s, prev_dir=0, n_tok=N_TOK, far_from_view=False, far_max=0, ext=False
         dx, dy = _rel(q, px, py)
         feat.append(_row(dx, dy, r=q.get("r") or 0.0, extra=((q.get("dmg") or 0) / 50.0, q.get("t_left") or 0.0)))
         cat.append(4)
-        typ.append(type_id(q.get("kind")))
+        typ.append(tid(q.get("kind")))
     for q in _sorted(s.get("neutrals_all") or s.get("neutrals") or [], px, py, cap["neutral"]):
         dx, dy = _rel(q, px, py)
         feat.append(_row(dx, dy, extra=((q.get("hits_left") or 0) / 10.0,)))
@@ -375,7 +400,7 @@ def encode(s, prev_dir=0, n_tok=N_TOK, far_from_view=False, far_max=0, ext=False
         dx, dy = _rel(q, px, py)
         feat.append(_row(dx, dy))
         cat.append(6)
-        typ.append(type_id(q.get("type")))
+        typ.append(tid(q.get("type")))
     for a in _sorted([a for a in s.get("allies") or [] if a.get("pos")], px, py, cap["ally"]):
         dx, dy = _rel(a, px, py)
         vx, vy = a.get("vel") or (0.0, 0.0)
@@ -389,4 +414,7 @@ def encode(s, prev_dir=0, n_tok=N_TOK, far_from_view=False, far_max=0, ext=False
     if hole:
         for i, row in enumerate(feat):
             row.extend(_ZHOLE if i else player_hole(s))
+    if full:
+        for i, row in enumerate(feat):
+            row.extend((0.0, 0.0) if i else player_full(p))
     return feat[:n_tok], cat[:n_tok], typ[:n_tok]

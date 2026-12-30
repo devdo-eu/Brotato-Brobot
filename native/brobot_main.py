@@ -239,6 +239,9 @@ def main():
     sys.stdout = sys.stderr = log or open(os.devnull, "w", encoding="utf-8")
     if game_pid > 0:
         watch_game(game_pid)
+    if policy == "rl":
+        import nn_move
+        say(f"Brobot: {nn_move.check_nets(os.path.dirname(nn_move.rl_weights()))}")
     if pruned:
         say(f"Brobot: removed old runs directories: {len(pruned)} ({pruned[0]} … {pruned[-1]})")
     sys.argv = [sys.argv[0]] + DEFAULTS + argv

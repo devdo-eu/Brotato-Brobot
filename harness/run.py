@@ -97,7 +97,8 @@ def native_call(a, errs, what, fn, default):
         return default
 
 
-def recv_msg(conn):
+def recv_text(conn):
+    """Text of the next message (bytes), None when the bridge closed the connection."""
     head = b""
     while len(head) < 4:
         chunk = conn.recv(4 - len(head))
@@ -111,7 +112,12 @@ def recv_msg(conn):
         if not chunk:
             return None
         buf += chunk
-    return json.loads(buf.decode("utf-8"))
+    return bytes(buf)
+
+
+def recv_msg(conn):
+    raw = recv_text(conn)
+    return None if raw is None else json.loads(raw)
 
 
 def send_msg(conn, obj):
@@ -228,6 +234,8 @@ def main():
     ap.add_argument("--async-q", action="store_true", help="co-op ASYNC_Q: the reply to the move state is received in the next frame (bridge --bridge-async-q)")
     ap.add_argument("--cpu-stagger", action="store_true", help="co-op: CPU k asks on frames wave_frame ≡ k (mod step), at most one question per frame (bridge --bridge-cpu-stagger)")
     ap.add_argument("--enemy-cache", action="store_true", help="co-op: constant enemy fields from memory in the state (bridge --bridge-enemy-cache), the same JSON; with --check-fast a byte comparison")
+    ap.add_argument("--net-fields", action="store_true",
+                    help="co-op test, all players RL: enemies in the state cut to the fields the nets read, as in the native game (bridge NET_KEYS)")
     ap.add_argument("--json-thread", action="store_true", help="co-op with --async-q: JSON of the shared part of the state in a thread (bridge --bridge-json-thread), the same bytes; sent in _process of the same frame")
     ap.add_argument("--check-shared", action="store_true",
                     help="co-op test: byte comparison of the state with the shared part against a state built from scratch (BRIDGE check-shared)")
@@ -581,16 +589,99 @@ def main():
     hc_waves, hc_w, hc_base = {}, None, collections.Counter()
     counts = {"move": 0, "upgrade": 0, "item_box": 0, "shop": 0}
     dec_time = {"move": 0.0, "shop": 0.0}
+    # the RL net in C straight from the text of the state (policies.RLMove.decide_text): only with the views of the release;
+    # the message is parsed after the answer, and only when something reads it
+    move_text = getattr(move, "decide_text", None)
+    if (not a.view_honest or not a.fog_honest or a.threat_r <= 0 or a.threat_r_late or a.react_lag or feed is not None
+            or a.dump_teacher or kinematics.FAST_TR or kinematics.CHG_VIEW):
+        move_text = None
+    log_steps = not a.no_files
+
+    def log_state(msg):
+        if states and counts["move"] % a.dump_states == 0:
+            states.write(json.dumps({"seed": a.seed, "state": msg}) + "\n")
+
+    def log_step(msg, reply):
+        """Step record of a movement decision, written after the answer (the game does not wait for it)."""
+        rec = {"t": "move", "f": msg["f"], "wave": msg["wave"], "hp": msg["player"]["hp"],
+               "pos": msg["player"]["pos"], "n_en": len(msg["enemies"]), "n_pr": len(msg["projectiles"]),
+               "n_mat": len(msg["materials"]), "dir": reply.get("dir", 0)}
+        # armor (with items and upgrades), max HP and dodge from the player's current stats; enemies within 250 px
+        # of the player from the bridge's full state (no fog), for the breakdown of deaths in native games
+        pl = msg["player"]
+        rec["max_hp"], rec["armor"], rec["dodge"] = pl.get("max_hp"), pl.get("armor"), pl.get("dodge")
+        px, py = pl["pos"]
+        # an enemy without a position (bad bridge state) is skipped: the step record must not interrupt a native game
+        rec["n_en250"] = sum(1 for e in msg["enemies"]
+                             if "pos" in e and (e["pos"][0] - px) ** 2 + (e["pos"][1] - py) ** 2 <= 62500.0)
+        if "self_index" in msg:
+            # co-op: enemies whose chase target is this player (enemy target, bridge)
+            rec["n_tgt"] = sum(1 for e in msg["enemies"] if e.get("target") == msg["self_index"])
+        if hasattr(move, "_hold"):
+            # helper: held target (key from HelperMove._target, e.g. ["t", x, y] for a tree) and the kind of movement
+            # target in this step (last_tgt, null for a solo move); measure of the CPUs' shared target from steps after f
+            rec["hold"] = move._hold
+            rec["tgt"] = getattr(move, "last_tgt", None)
+        if a.log_allies and "allies" in msg:
+            # humans in the team (is_cpu false): movement, HP and distance to the enemy from the bridge's full state (no fog),
+            # for calibrating the human policy from native games; a dead one has hp -1
+            al = []
+            for p in msg["allies"]:
+                if p.get("is_cpu"):
+                    continue
+                px, py = p["pos"]
+                de = min((math.hypot(e["pos"][0] - px, e["pos"][1] - py) for e in msg["enemies"] if "pos" in e),
+                         default=-1)
+                al.append([p["index"], round(px), round(py), round(p["vel"][0]), round(p["vel"][1]),
+                           p["hp"] if p.get("alive", True) else -1, p.get("max_hp"), round(de)])
+            rec["al"] = al
+        if move.last_note:
+            rec["note"] = move.last_note
+        if getattr(move, "last", None):
+            rec["model"] = move.last
+        steps.write(json.dumps(rec) + "\n")
+
+    def log_move(msg, reply):
+        log_state(msg)
+        log_step(msg, reply)
+
     end_reason = "ok"
     try:
         while True:
             if time.time() - t0 > a.limit_s:
                 end_reason = "time_limit"
                 break
-            msg = recv_msg(conn)
-            if msg is None:
+            raw = recv_text(conn)
+            if raw is None:
                 end_reason = "bridge_closed"
                 break
+            if move_text is not None:
+                t1 = time.perf_counter()
+                out = native_call(a, perr, "move text", lambda: move_text(raw, a.threat_r), None)
+                if out is not None:
+                    reply = {"dir": out[0]}
+                    send_msg(conn, reply)
+                    dec_time["move"] += time.perf_counter() - t1
+                    seen_wave = out[1]
+                    if out[2] is not None and hasattr(shop, "team_n"):
+                        shop.team_n = 1 + out[2]
+                    if log_steps:
+                        native_call(a, perr, "step record", lambda: log_move(json.loads(raw), reply), None)
+                    counts["move"] += 1
+                    continue
+            try:
+                msg = json.loads(raw)
+            except ValueError as e:
+                # a broken state (cut text, nan or inf from the game): in a native game the CPU player stands for one decision;
+                # without an answer the bridge would start a new Brobot.exe, 3-4 s without movement. The bridge sorts the keys, so
+                # "type" is near the end and a cut text may miss it; no other message has "enemies"
+                if not a.external_game or a.series_child or not (b'"type":"move"' in raw or b'"enemies":' in raw):
+                    raise
+                perr["message"] = perr.get("message", 0) + 1
+                if perr["message"] <= 3:
+                    log_line(f"harness: broken movement message, {len(raw)} bytes: {e!r}")
+                send_msg(conn, {"dir": 0})
+                continue
             typ = msg.get("type")
             if typ == "hello":
                 # bridge handshake in the native game: the bridge checks that the solo it started listens on the port
@@ -628,7 +719,15 @@ def main():
                 for pol in (move, shop):  # human stand-in: draws by player index
                     if hasattr(pol, "coop_index"):
                         pol.coop_index(msg.get("cpu_index"))
-                send_msg(conn, {"ok": True})
+                ack = {"ok": True}
+                # net files the RL CPU plays without (policies.net_note): the bridge shows them to the player
+                notes = [n for pol in (move, shop) for n in getattr(pol, "notes", None) or []]
+                if notes:
+                    ack["notes"] = notes
+                if move_text is not None and (a.net_fields or a.external_game and not states):
+                    # RL net: shorter enemy descriptions from the bridge (0 = all fields, e.g. when the RL files are missing)
+                    ack["net_f"] = move.net_f()
+                send_msg(conn, ack)
                 if a.start_only:
                     end_reason = "start_only"
                     break
@@ -661,8 +760,7 @@ def main():
             if typ == "move":
                 if "allies" in msg and hasattr(shop, "team_n"):
                     shop.team_n = 1 + len(msg["allies"])  # COOP_TEAM: number of players for pricing team effects
-                if states and counts["move"] % a.dump_states == 0:
-                    states.write(json.dumps({"seed": a.seed, "state": msg}) + "\n")
+                log_state(msg)
                 if feed is not None:
                     prev_dir = getattr(move, "prev_dir", None)
                 # --view-honest, --fog-honest: the policy sees only objects in the camera frame and, in a wave with fog, in the character's
@@ -694,44 +792,10 @@ def main():
                     print("model error:", repr(e)[:500], flush=True)
                     break
                 dec_time["move"] += time.perf_counter() - t1
-                seen_wave = msg["wave"]
-                rec = {"t": "move", "f": msg["f"], "wave": msg["wave"], "hp": msg["player"]["hp"],
-                       "pos": msg["player"]["pos"], "n_en": len(msg["enemies"]), "n_pr": len(msg["projectiles"]),
-                       "n_mat": len(msg["materials"]), "dir": reply.get("dir", 0)}
-                # armor (with items and upgrades), max HP and dodge from the player's current stats; enemies within 250 px
-                # of the player from the bridge's full state (no fog), for the breakdown of deaths in native games
-                pl = msg["player"]
-                rec["max_hp"], rec["armor"], rec["dodge"] = pl.get("max_hp"), pl.get("armor"), pl.get("dodge")
-                px, py = pl["pos"]
-                # an enemy without a position (bad bridge state) is skipped: the step record must not interrupt a native game
-                rec["n_en250"] = sum(1 for e in msg["enemies"]
-                                     if "pos" in e and (e["pos"][0] - px) ** 2 + (e["pos"][1] - py) ** 2 <= 62500.0)
-                if "self_index" in msg:
-                    # co-op: enemies whose chase target is this player (enemy target, bridge)
-                    rec["n_tgt"] = sum(1 for e in msg["enemies"] if e.get("target") == msg["self_index"])
-                if hasattr(move, "_hold"):
-                    # helper: held target (key from HelperMove._target, e.g. ["t", x, y] for a tree) and the kind of movement
-                    # target in this step (last_tgt, null for a solo move); measure of the CPUs' shared target from steps after f
-                    rec["hold"] = move._hold
-                    rec["tgt"] = getattr(move, "last_tgt", None)
-                if a.log_allies and "allies" in msg:
-                    # humans in the team (is_cpu false): movement, HP and distance to the enemy from the bridge's full state (no fog),
-                    # for calibrating the human policy from native games; a dead one has hp -1
-                    al = []
-                    for p in msg["allies"]:
-                        if p.get("is_cpu"):
-                            continue
-                        px, py = p["pos"]
-                        de = min((math.hypot(e["pos"][0] - px, e["pos"][1] - py) for e in msg["enemies"] if "pos" in e),
-                                 default=-1)
-                        al.append([p["index"], round(px), round(py), round(p["vel"][0]), round(p["vel"][1]),
-                                   p["hp"] if p.get("alive", True) else -1, p.get("max_hp"), round(de)])
-                    rec["al"] = al
-                if move.last_note:
-                    rec["note"] = move.last_note
-                if getattr(move, "last", None):
-                    rec["model"] = move.last
-                steps.write(json.dumps(rec) + "\n")
+                send_msg(conn, reply)
+                seen_wave = msg.get("wave", seen_wave)
+                # a record of a broken state must not end the player program: the answer is already sent
+                native_call(a, perr, "step record", lambda: log_step(msg, reply), None)
                 if teacher:
                     teacher.write(json.dumps({"t": "move", "f": msg["f"], "wave": msg["wave"], "dir": reply.get("dir", 0),
                                               "teacher": getattr(move, "teach", None)}) + "\n")
@@ -771,7 +835,8 @@ def main():
                         shop.teach = None
                 steps.write(json.dumps(rec) + "\n")
             counts[typ] = counts.get(typ, 0) + 1
-            send_msg(conn, reply)
+            if typ != "move":  # a movement answer is sent before its step record
+                send_msg(conn, reply)
             if feed is not None:
                 if typ == "move":
                     feed.on_move(move, view, reply, prev_dir)

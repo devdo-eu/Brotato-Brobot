@@ -156,7 +156,7 @@ class Kernel:
 
 def nn_dir(order, y_off, mask, h=0):
     m = policies.NNMove.__new__(policies.NNMove)
-    m.k, m.ext, m.hole, m.seed, m.rng, m.prev_dir, m.last_note, m.last, m.HOLE_MASK = Kernel(order), False, False, 1, None, 0, None, None, mask
+    m.k, m.layout, m.seed, m.rng, m.prev_dir, m.last_note, m.last, m.HOLE_MASK = Kernel(order), {}, 1, None, 0, None, None, mask
     s = json.loads(json.dumps(S118))
     (ax, ay), (bx, _), R = kinematics.holes(s)[h]
     p = s["player"]

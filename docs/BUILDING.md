@@ -23,8 +23,8 @@ cp move_rl.nn move_rl_z1.nn move_rl_z2.nn shop_rl.npz dist/     # the RL weights
 assets of the GitHub release (see [RESULTS.md](RESULTS.md)); `native/move_rl.txt` has the sha256 of the weight files.
 `move_rl.npz`, also an asset, holds the training weights of RL movement model v3; up to v1.2.22 `move_rl.nn` was its
 int8 export (`python3 harness/nn_move.py export move_rl.npz move_rl.nn`, needs numpy), since v1.3.0 it is the packed
--1/0/1 net trained from v3. A zone net missing from `dist` is left out of the package (its line in `native/move_rl.txt`
-has to go too) and an RL CPU plays the base map net in that zone. Without `ML=...` only the Helper CPU works.
+-1/0/1 net trained from v3. A zone net missing from `dist` is left out of the package (its lines in `native/move_rl.txt`
+have to go too) and an RL CPU plays the base map net in that zone. Without `ML=...` only the Helper CPU works.
 
 The Linux binary is built in `python:3.12-slim-bullseye` (`PIP_CA=<file>` adds a CA bundle for pip behind a
 TLS-inspecting proxy), see [LINUX.md](LINUX.md).
@@ -35,7 +35,10 @@ weights, the launcher, `godot\bridge.gd`), `Brotato-Brobot-<version>-linux.tar.g
 `start_brobot.sh`) and the Godot Mod Loader / Steam Workshop mod `Brotato-Brobot-mod-<version>.zip`
 (`mod/build_mod.sh`: both systems inside, unpacked by the mod into `user://brobot/<version>/`), plus `SHA256SUMS.txt`.
 The movement training weights `.npz` stay a separate asset. It refuses weights whose sha256 differs from
-`native/move_rl.txt`.
+`native/move_rl.txt`. At the end `native/check_package_nets.py` takes the nets and the kernel out of the
+three packages, loads every net and compares its width, layers, heads, input columns, activation bits and number of full
+layers with the `dims` lines of that file; when they differ, no package is left. Each package gets `nets.sha256` next to the
+weights: `harness/nn_move.py` (`read_net`) checks a net file against its line there when it loads it.
 
 `native/build_brobot.sh` still builds the PyInstaller `Brobot.exe` of v1.2.18 and earlier (Windows Python 3.12 under
 Wine); the bridge uses it when a folder has it and no `python\pythonw.exe`.
@@ -59,6 +62,7 @@ Wine); the bridge uses it when a folder has it and no `python\pythonw.exe`.
 | `harness/` | policies (`policies.py`: `helper` movement, `helper_shop` and others), state encoders, `run.py` for games in Docker |
 | `harness/mlmodel.py`, `harness/encode.py` | numpy inference for the learned movement policy (`--move-policy ml`) |
 | `harness/nn_move.py`, `native/nn/` | the same movement model through the C kernel `brobot_nn` (int8 and packed -1/0/1 or 4-bit weights; AVX2, AVX-VNNI and NEON paths), used by the RL CPU (`--policy rl`); `build_nn.sh` builds `brobot_nn.dll` and `brobot_nn.so` in Docker |
+| `native/nn/nn_state.c`, `native/nn/test_nn_state.py` | the text of a game state straight to the input of the movement model, for the RL CPU in the game (training uses `harness/encode.py`); the test compares both byte for byte |
 | `native/move_rl.txt` | sha256 of the RL CPU weights (base map net `move_rl.nn`, abyss net `move_rl_z1.nn`, jungle net `move_rl_z2.nn`, shop weights `shop_rl.npz`, RL movement model v3 `.npz`) |
 | `harness/shop_model.py`, `harness/shop_encode.py` | learned shop model S3/S4d (`--shop-policy ml`, numpy; S4d also level-ups and crates) |
 | `harness/nn_shop.py`, `native/nn/nn_shop.c` | the same shop model through the C kernel in `brobot_nn` without numpy, used by the RL CPU |
@@ -71,21 +75,33 @@ Wine); the bridge uses it when a folder has it and no `python\pythonw.exe`.
 ## Tests
 
 ```
-cd harness && python3 test_encode_ext.py && python3 test_holes.py && python3 test_shot_pred.py && python3 test_proj_speed_step.py && python3 test_hc_per_wave.py
+cd harness && python3 test_encode_ext.py && python3 test_encode_full.py && python3 test_holes.py && python3 test_shot_pred.py && python3 test_proj_speed_step.py && python3 test_hc_per_wave.py
 cd native && python3 test_brobot_main.py && python3 defaults_test.py && python3 test_native_guard.py
 BROBOT_NN_LIB=dist/ml/brobot_nn.so BROBOT_NN_RL_TEST=<move_rl.nn> python3 native/test_rl_fallback.py <game dir with states.jsonl.gz>
 BROBOT_NN_LIB=dist/ml/brobot_nn.so python3 native/test_shop_s3.py shop_rl_v1_int8.npz <game dirs with msgs.jsonl.gz>
 BROBOT_NN_LIB=dist/ml/brobot_nn.so python3 native/test_shop_s4.py shop_rl_v2_int8.npz <CPU player dirs with teacher.jsonl.gz>
 BROBOT_NN_LIB=dist/ml/brobot_nn.so python3 native/test_shop_file.py shop_rl.npz
+BROBOT_NN_LIB=dist/ml/brobot_nn.so python3 native/test_net_files.py <dir with the four net files> <game dirs with states.jsonl.gz>
+BROBOT_NN_LIB=dist/ml/brobot_nn.so python3 native/test_package_nets.py <dir with the net files>
+python3 native/nn/test_nn_state.py --lib dist/ml/brobot_nn.so --n 200 <states.jsonl.gz files>
+BROBOT_NN_LIB=dist/ml/brobot_nn.so BROBOT_NN_RL_WEIGHTS=<move_rl.nn> python3 native/test_move_text.py <zone>:<states.jsonl.gz>
 python3 native/test_start_brobot_mac.py && python3 native/test_watch_game_mac.py && python3 native/nn/test_build_nn_mac.py   # macOS
 ```
 
 `test_rl_fallback.py` checks that an RL CPU without weights, or with broken ones, moves like Helper, and with
 `BROBOT_NN_RL_TEST` that it plays the model in a team of 4, refuses a zone net of an unknown input width and loads one of
 the extended layout. `test_encode_ext.py` checks that layout (`encode(ext=True)`, F 48, used by the abyss net).
-`test_holes.py` checks the hole layout as well (`encode(hole=True)`, F 51).
+`test_holes.py` checks the hole layout as well (`encode(hole=True)`, F 51), `test_encode_full.py` the full one
+(`encode(full=True)`, F 69, used by the jungle net since v1.3.1).
 `test_shop_s3.py` (image `Dockerfile.ml`) compares the C shop kernel with the numpy model and checks that the RL shop
 without weights, or with broken ones, buys like `helper_shop`. `test_shop_s4.py` does the same for the S4d weights on
-shop, level-up and crate states, and also checks that the model rerolls level-ups. `test_shop_file.py`
+shop, level-up and crate states, and also checks that the model rerolls level-ups. `test_net_files.py`
+runs the CPU player program with every net file cut, with one flipped bit and missing, and checks what it tells the
+bridge and that it moves like Helper or plays the base net. `test_package_nets.py`
+feeds `check_package_nets.py` small packages with a missing, unlisted, cut or swapped net and with one repacked in a format
+version that forgets its activation bits and full layers. `test_shop_file.py`
 loads 1500 randomly damaged copies of the shop weights and copies with damaged zip headers; the RL shop must fall back to
-`helper_shop` with a log line and never raise.
+`helper_shop` with a log line and never raise. `test_nn_state.py` compares the input of the movement model made by the
+kernel from the text of a state with the one from Python, in the four layouts, and feeds it damaged texts;
+`test_move_text.py` compares both ways in the player program: the directions of
+whole games and the answers, logs and summary of `run.py`.
