@@ -46,9 +46,10 @@ Linux and Steam Deck (experimental; the -linux.tar.gz package)
   app\ and the Windows launcher; the rest is the same. It needs the native Linux version of Brotato (in Steam:
   Properties > Compatibility, the forced compatibility tool switched off). On the Steam Deck use Desktop Mode,
   unpack the package, open a terminal in its folder and run ./start_brobot.sh. Options: --game-dir DIR,
-  --no-steam, --port N, --cpu-policy rl, --log (logs in ~/BrotatoBrobot/runs), --no-update-check. Tested on
-  8 December 2026 on a PC with Ubuntu 26.04 LTS: the CPU players loaded and played correctly. Not yet tested on a
-  real Steam Deck.
+  --no-steam, --port N, --cpu-policy rl, --log (logs in ~/BrotatoBrobot/runs), --no-update-check. Use --no-steam
+  only for a game from outside Steam: the Steam version then closes itself and asks Steam to start it, without the
+  mod. Tested on 8 December 2026 on a PC with Ubuntu 26.04 LTS: the CPU players loaded and played correctly. Not yet
+  tested on a real Steam Deck.
 
 Update check
   Before the start the launcher asks GitHub once for the latest release (api.github.com, User-Agent
@@ -92,8 +93,9 @@ CPU types
           and a new jungle model that also sees the holes in the floor (431 of 600 test games won
           on 1.2.0.8, the model of v1.2.22 455 of 705). On the base map it uses a small network trained
           to imitate v3 (234 of 300 test games won, v3 227). In all three models almost every
-          weight is -1, 0 or 1, and each file has 0.8 MB (4.3 MB before). Since v1.3.1 the jungle model
-          also sees where and when slashes and pillars will hit.
+          weight is -1, 0 or 1, and a file has 0.8 to 1.0 MB (4.3 MB before). Since v1.3.1 the jungle model
+          also sees where and when slashes and pillars will hit, and a new abyss model needs about 45%
+          less time per move. The win counts above for these two maps are from their v1.3.0 models.
           Without move_rl.nn it moves like Helper; without shop_rl.npz it buys, levels up
           and opens crates like Helper.
           Known issue: in a big crowd an RL CPU can get stuck for a few seconds in a map corner, pushing

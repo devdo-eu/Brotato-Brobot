@@ -127,8 +127,9 @@ builds that load mods from a folder take the zip in `<game directory>/mods/`.
 Helper plays by rules we wrote by hand: keep away from danger, collect materials, buy what fits its weapons. RL
 learned to play by itself, by practising over many games, and moves and shops in its own way. In the jungle (Primal
 Dread DLC) and in the abyss (Abyssal Terrors DLC) RL uses models trained for those maps; the jungle model also sees
-the holes in the floor and, since v1.3.1, where and when slashes and pillars hit. In our test games in the abyss on
-1.2.0.8 teams with RL won 88% of the runs and teams with Helper 83%. Both play well; pick the one you like, or mix both in one team.
+the holes in the floor and, since v1.3.1, where and when slashes and pillars hit. In our test games of
+v1.3.0 in the abyss on 1.2.0.8 teams with RL won 88% of the runs and teams with Helper 83%. Both play well; pick the
+one you like, or mix both in one team.
 
 ## Something went wrong
 

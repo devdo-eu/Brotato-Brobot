@@ -136,6 +136,8 @@ It started from the v1.3.0 net and was trained to copy the moves of a teacher ne
 playing games of its own. The teacher is the teacher of the v1.3.0 net with these inputs added: first trained on recorded
 states away from directions that end in a slash or a pillar within 0.3 s, then with PPO on 1.2.0.8.
 
+It was accepted after real games in zone 2 against the v1.3.0 net. The result table will be added here later.
+
 The file has 823 168 bytes; sha256 `971b79752651b520e9de949ab64995260da16590b3ba7f4b71731eabbca71746`.
 
 ## RL abyss net (zone 1)
@@ -188,6 +190,8 @@ Core i9-13900K, both nets on the kernel of v1.3.1, median of 12 alternating roun
 It started from the v1.3.0 net and learned from the same teacher, the snapshot after 40 PPO updates described above. The
 training copied the move probabilities of the teacher on 3.3 million recorded states of 1086 zone 1 games with 2, 3 and 4
 players, without playing games of its own. The step with the smallest KL divergence on 74 other games was kept.
+
+It was accepted after real games in zone 1 against the v1.3.0 net. The result table will be added here later.
 
 The file has 985 106 bytes; sha256 `587e538a106264f1d27efbffd048be60ada674198ecf1e6def9e0ee10e80a3e2`. It is packed in
 format version 4, which the kernel of v1.3.0 and older releases does not read.
