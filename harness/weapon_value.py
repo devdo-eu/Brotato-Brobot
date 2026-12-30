@@ -130,6 +130,9 @@ def weapon_dps(w, st, level, nw=6):
             t = e["stats"]
             td = max(1, int(_scaled(t["damage"], t.get("scaling_stats"), st, level)))
             total += td / max(1, e.get("spawn_cooldown", 12))
+        elif c == "dart_trap_effect" and e.get("hits") and e.get("stats"):
+            t = e["stats"]                                      # hits per second set by HelperShop._traps; without them 0
+            total += max(1, int(_scaled(t["damage"], t.get("scaling_stats"), st, level))) * e["hits"]
         elif c == "projectiles_on_hit_effect" and e.get("stats"):
             t = e["stats"]
             td = max(1, round(int(_scaled(t["damage"], t.get("scaling_stats"), st, level)) * pct))
