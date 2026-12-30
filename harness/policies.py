@@ -2160,6 +2160,8 @@ class HelperShop(BasicShop):
     def _wrel(self, it, inv):
         ws, st, lvl, wave = inv["weapons"], inv["stats"], inv.get("level", 0), inv.get("wave", 1)
         nw = len(ws) + 1
+        if self.FIX_1208:
+            ws, it = self._traps(ws, wave), self._traps([it], wave)[0]
         own = [weapon_value.weapon_dps(w, st, lvl, nw) * weapon_value._hits(w, wave) for w in ws]
         ref = sum(own) / len(own) if own else 0.0
         if ref <= 0:
@@ -2647,11 +2649,24 @@ class HelperShop(BasicShop):
                 best, bv = it["id"], v
         return (j, best) if best is not None else None
 
+    # Dart traps of the awl (dart_trap_effect: a trap every 6 s, 6/9/12/15 darts by tier, the bridge gives no dart count):
+    # model hits per second of one trap of 6 darts, ITEM_DMG_T of item_dart_trap / ITEM_DMG_RW. FIX_1208 only.
+    TRAP_HITS = (1.03, 1.75, 2.17, 2.39, 2.45)
+
+    def _traps(self, ws, wave):
+        if not any(e.get("class") == "dart_trap_effect" for w in ws for e in w.get("effects_detail") or []):
+            return ws
+        h = self.TRAP_HITS[self._item_band(wave)]
+        return [dict(w, effects_detail=[dict(e, hits=h * (1 + 0.5 * int(w.get("tier") or 0))) if e.get("class") == "dart_trap_effect" else e
+                                        for e in w.get("effects_detail") or []]) for w in ws]
+
     def _wscal(self, inv, ws):
         """Weapons with extra scaling from owned items: EFFECT_WEAPON_SCALING_STATS (Nail +20% engineering,
         Frozen Heart +10% elementals) is added to the scaling_stats of every weapon (weapon_service.gd:620)."""
         add = [(key, val / 100.0) for iid in inv.get("items", []) for key, val, tk in self.fx.get(iid, [])
                if tk == "EFFECT_WEAPON_SCALING_STATS"]
+        if self.FIX_1208:
+            ws = self._traps(ws, inv.get("wave", 1))
         if not add:
             return ws
         out = []
@@ -2686,6 +2701,8 @@ class HelperShop(BasicShop):
 
     def _team(self, inv, st, bonus):
         ws, lvl, wave = inv["weapons"], inv.get("level", 0), inv.get("wave", 1)
+        if self.FIX_1208:
+            ws = self._traps(ws, wave)
         tot = 0.0
         for w in ws:
             if w.get("type") != "melee" and "piercing" in (w.get("base") or {}):
@@ -2831,10 +2848,11 @@ class HelperShop(BasicShop):
             base = self._team(inv, inv["stats"], self._bonus(inv))
             s += self.K_DPS * 100 * (self._team(inv, st2, self._bonus(inv, E)) - base) / max(base, 1e-6)
         dm = self.DMG_MARG and inv.get("wave", 1) >= self.DM_FROM and inv.get("weapons")
+        dmk = self.DM_KEYS + ("stat_engineering",) if self.FIX_1208 else self.DM_KEYS
         if dm and not proj:
             st3 = dict(inv["stats"]); ch = False
             for key, val, tk in E:
-                if key in self.DM_KEYS and (not tk or tk in self.SAME_MEANING):
+                if key in dmk and (not tk or tk in self.SAME_MEANING):
                     st3[key] = st3.get(key, 0) + val; ch = True
             if ch:
                 b = self._bonus(inv); base = self._team(inv, inv["stats"], b)
@@ -2842,7 +2860,7 @@ class HelperShop(BasicShop):
         for key, val, tk in E:
             if proj and key in self.PROJ_KEYS + ("stat_percent_damage",):
                 continue
-            if dm and key in self.DM_KEYS and (not tk or tk in self.SAME_MEANING):
+            if dm and key in dmk and (not tk or tk in self.SAME_MEANING):
                 continue
             if self.ENEMY_PRICE or self.EP_CELERY or self.ENEMY_SLOW or self.EP_NUM or self._ct():
                 pen = self._enemy_pen(key, val, tk, inv)
@@ -2856,7 +2874,9 @@ class HelperShop(BasicShop):
                 s += item_effects.TEXT_KEY_SCORE[tk](key, val, it, inv, w)
         if self.VAL:
             s += self._val(E, inv)
-        if self.PETS:
+        if self.ITEM_DMG:
+            s += self._item_dmg(it, E, inv)
+        elif self.PETS:
             s += self._pet(it, inv)
         if self.PD_VAL:
             s += self._pd_val(it, E, inv, w)
@@ -2923,6 +2943,96 @@ class HelperShop(BasicShop):
         return self.K_DPS * 100 * dps / max(base, 1e-6)
 
 
+    # FIX_1208: numbers of the 1.2.0.8 game data in the prices above and below that came from older builds: smelly_rafflesia
+    # marks with a 10% chance (was 25), dart_trap spawns every 6 s (12), bleeding_turret scales with 0.8 engineering (1.0),
+    # jamming_backpack slows by the value of its effect (50%); engineering gets the marginal DPS of the weapons that scale
+    # with it (crowbar, awl, plank, screwdriver, turrets of the wrench), like the other damage stats.
+    # ITEM_DMG: turrets, mines and pets priced by the damage they deal in recorded games of 1.2.0.8 (40 756 waves,
+    # humans and bots; damage per item from RunData.tracked_item_effects, damage of the weapons from dmg_last_wave).
+    # Until now most of them had no price at all, so the helper never bought them; it replaces PETS and the damage part of PD_VAL.
+    # ITEM_DMG_T: (damage, scaling stats, 1 when percent damage applies, effective hits per second and copy in the wave
+    # bands up to 5, 9, 13, 16 and later); turret_flame and blazemander: damage of one burning tick. First bands of
+    # turret_flame, turret_laser, turret_rocket, tyler, bot_o_mine, catling_gun, blazemander and the dinosaur: a guess from
+    # the ratio of the bands of the turret, too few recorded waves. pocket_factory: turrets from cut trees.
+    # ITEM_DMG_RW: damage dealt by the weapons / their model DPS (_team) x wave time, the same waves. ITEM_DMG_G: median
+    # _team of waves 2-20. The value is the share in the damage of the weapons averaged over the waves left, because the
+    # weapons outgrow a turret bought early.
+    # ITEM_SHARE: giant_belt before wave 10 and cyberball before wave 6 are a guess, too few recorded waves.
+    # lootworm: materials per wave (tracked), as gold; turret_healing and doc_moth: HP per wave (tracked).
+    # FIX_1208 on since v1.3.1, ITEM_DMG off: 1600 whole games per team size in the combat simulator, against both off, wins
+    # -0.4 ± 0.4 pp (FIX_1208) and -0.6 ± 0.7 pp (with ITEM_DMG; the humans lose 2-7% less HP, but win no more games).
+    # That simulator was checked against recorded games on movement nets, not on changed purchases.
+    # Only the helper: the human stand-in and the shop net keep both off.
+    # ITEM_DMG_FUT False: only the next wave, as PETS does.
+    FIX_1208, ITEM_DMG, ITEM_DMG_FUT = True, False, True
+    ITEM_DMG_B = (5, 9, 13, 16)
+    ITEM_DMG_RW = (0.417, 0.399, 0.410, 0.343, 0.441)
+    ITEM_DMG_G = (40, 40, 40, 56, 83, 122, 169, 229, 289, 368, 500, 655, 809, 980, 1223, 1410, 1629, 1844, 2101, 2359, 2918)
+    ITEM_DMG_T = {
+        "item_turret": (10, (("stat_engineering", 0.8),), 0, (0.40, 0.59, 0.65, 0.59, 0.87)),
+        "item_bleeding_turret": (8, (("stat_engineering", 0.8),), 0, (0.48, 0.71, 0.80, 0.74, 1.01)),
+        "item_turret_flame": (5, (("stat_engineering", 0.33),), 0, (1.2, 1.82, 2.43, 2.44, 3.96)),
+        "item_turret_laser": (20, (("stat_engineering", 1.25),), 0, (0.6, 0.9, 1.00, 1.12, 1.45)),
+        "item_turret_rocket": (25, (("stat_engineering", 1.5),), 0, (0.8, 1.2, 1.34, 1.54, 1.81)),
+        "item_tyler": (12, (("stat_engineering", 0.9), ("stat_elemental_damage", 0.9)), 0, (0.65, 0.96, 1.31, 1.11, 1.85)),
+        "item_pocket_factory": (10, (("stat_engineering", 0.8),), 0, (0.4, 0.6, 0.92, 1.05, 1.60)),
+        "item_dart_trap": (8, (("stat_engineering", 1.0),), 0, (0.43, 0.70, 0.89, 0.82, 1.08)),
+        "item_landmines": (10, (("stat_engineering", 1.0),), 0, (0.13, 0.25, 0.26, 0.24, 0.34)),
+        "item_bot_o_mine": (10, (("stat_engineering", 1.0),), 0, (0.5, 0.78, 1.11, 1.05, 1.84)),
+        "item_catling_gun": (10, (("stat_ranged_damage", 0.6),), 1, (1.2, 1.70, 2.02, 2.06, 2.68)),
+        "item_blazemander": (3, (("stat_elemental_damage", 0.5),), 1, (2.4, 3.59, 5.32, 5.94, 8.78)),
+        "item_hungry_hungry_dinosaur": (12, (("stat_max_hp", 0.25),), 1, (0.7, 0.99, 1.61, 2.21, 3.26)),
+        "item_ratzilla": (4, (("stat_max_hp", 0.1),), 1, (1.00, 1.22, 1.39, 1.42, 1.79)),
+        "item_bonk_dog": (10, (("stat_melee_damage", 0.6),), 1, (1.20, 1.30, 1.52, 1.58, 2.07)),
+        "item_mosquitor": (5, (("stat_ranged_damage", 0.75),), 1, (0.75, 0.90, 0.99, 0.92, 1.23)),
+        "item_alien_eyes": (1, (("stat_max_hp", 0.5),), 1, (0.47, 0.62, 0.77, 0.72, 1.06)),
+    }
+    # items whose damage depends on the weapons: measured share in the damage of the weapons, the same waves and bands
+    ITEM_SHARE = {"item_giant_belt": (0.05, 0.07, 0.086, 0.106, 0.203), "item_cyberball": (0.033, 0.033, 0.022, 0.019, 0.010),
+                  "item_baby_elephant": (0.015, 0.009, 0.004, 0.003, 0.003)}
+    ITEM_MATS = {"item_lootworm": (4.5, 9.8, 14.8, 14.9, 20.4)}
+    ITEM_HP = {"item_turret_healing": (2.0, 2.5, 2.2, 2.8, 3.7), "item_doc_moth": (1.5, 1.5, 1.5, 1.0, 2.3)}
+
+    def _item_band(self, wave):
+        return sum(wave > b for b in self.ITEM_DMG_B)
+
+    def _item_eq(self, ids, st, u):
+        """Model DPS (_team scale of wave u) of the damage items in ids, averaged over waves u+1..20."""
+        a = min(u, 19) + 1; waves = range(a, 21 if self.ITEM_DMG_FUT else a + 1); g = self.ITEM_DMG_G; tot = 0.0
+        pct = 1.0 + st.get("stat_percent_damage", 0) / 100.0
+        for i, n in collections.Counter(ids).items():
+            t = self.ITEM_DMG_T.get(i)
+            if t is None:
+                continue
+            d = max(1.0, t[0] + sum(c * st.get(k, 0) for k, c in t[1])) * (pct if t[2] else 1.0)
+            tot += n * d * sum(t[3][b] / self.ITEM_DMG_RW[b] * g[min(u + 1, 20)] / g[k] for k in waves for b in (self._item_band(k),)) / len(waves)
+        return tot
+
+    def _item_dmg(self, it, E, inv):
+        ws, st, u = inv.get("weapons"), inv["stats"], max(1, min(inv.get("wave", 1), 20))
+        if not ws or it.get("category") == "weapon":
+            return 0.0
+        iid, v = it.get("id"), 0.0
+        own = [i for i in inv.get("items", []) if i in self.ITEM_DMG_T]
+        st2 = dict(st)
+        for key, val, tk in E:
+            if str(key).startswith("stat_") and (not tk or tk in self.SAME_MEANING):
+                st2[key] = st2.get(key, 0) + val
+        d = self._item_eq([iid], st2, u)
+        if own and st2 != st:
+            d += self._item_eq(own, st2, u) - self._item_eq(own, st, u)
+        if d:
+            v += self.K_DPS * 100 * d / max(self._team(dict(inv, weapons=self._wscal(inv, ws)), st, self._bonus(inv)), 1e-6)
+        if iid in self.ITEM_SHARE:
+            w = range(min(u, 19) + 1, 21 if self.ITEM_DMG_FUT else min(u, 19) + 2)
+            v += self.K_DPS * 100 * sum(self.ITEM_SHARE[iid][self._item_band(k)] for k in w) / len(w)
+        if iid in self.ITEM_MATS:
+            v += sum(self.ITEM_MATS[iid][self._item_band(k)] * VAL_G[k] for k in range(u + 1, 21))
+        if iid in self.ITEM_HP:
+            kw = max(1, min(int(survival.target_state(st, u)[1]), 20))
+            v += self._sv([["stat_max_hp", self.ITEM_HP[iid][self._item_band(kw)] / wave_duration(kw) * survival.T_WIN, ""]], inv)
+        return v
+
     # PD_VAL: price the Primal Dread items that _score counted as 0 or only with their penalty (text_key without
     # TEXT_KEY_SCORE). The numbers come from the game code (build 26406319):
     # - smelly_rafflesia: percent_damage_effect.gd and percent_damage_taken_enemy_effect_behavior.gd, a hit with a 25%
@@ -2987,7 +3097,8 @@ class HelperShop(BasicShop):
         for key, val, tk in E:
             if tk == "EFFECT_ENEMY_PERCENT_DAMAGE_TAKEN_CHANCE":
                 c = sum(1 for i in owned if i == iid)
-                p0, p1 = min(1.0, 0.25 * c), min(1.0, 0.25 * (c + 1))
+                pr = 0.10 if self.FIX_1208 else 0.25
+                p0, p1 = min(1.0, pr * c), min(1.0, pr * (c + 1))
                 v += self.K_DPS * val * (self._pd_u(p1) - self._pd_u(p0))
             elif key == "bonus_crit_damage":
                 ws3 = [dict(x, base=dict(x.get("base") or {}, crit_damage=(x.get("base") or {}).get("crit_damage", 1.5) + val / 100.0))
@@ -3008,22 +3119,26 @@ class HelperShop(BasicShop):
         pct = 1.0 + st.get("stat_percent_damage", 0) / 100.0
         if iid == "item_mosquitor":
             d = max(1.0, round((5 + 0.75 * st.get("stat_ranged_damage", 0)) * pct)) / (45 / 60.0)
-            v += rel(d) + self.K_DPS * 30 * self.PD_MQ_U
+            v += (0.0 if self.ITEM_DMG else rel(d)) + self.K_DPS * 30 * self.PD_MQ_U
+        elif self.ITEM_DMG:
+            pass                                                      # damage of the item itself: _item_dmg
         elif iid == "item_hungry_hungry_dinosaur":
             d = max(1.0, round((12 + 0.25 * st.get("stat_max_hp", 0)) * pct)) / (28 / 60.0) * self.PD_HHD_HIT
             v += rel(d)
         elif iid == "item_dart_trap":
-            v += rel(max(1, 8 + st.get("stat_engineering", 0)) * self.PD_DT_HIT / 12.0)
+            v += rel(max(1, 8 + st.get("stat_engineering", 0)) * self.PD_DT_HIT / (6.0 if self.FIX_1208 else 12.0))
         u = max(1, min(inv.get("wave", 1), 20)); kw = max(1, min(int(survival.target_state(st, u)[1]), 20))
         hp_eq = lambda dhp: self._sv([["stat_max_hp", dhp, ""]], inv) if dhp > 0 else 0.0
         ev = self._pd_evo(kw); ac = survival.armor_coef(st.get("stat_armor", 0))
         for key, val, tk in E:
             if tk == "effect_turret_damage_taken":
-                v += rel(max(1, 8 + st.get("stat_engineering", 0)) * 60 / 32.0) + self.K_DPS * 10 * self.PD_BT_U
+                if not self.ITEM_DMG:
+                    v += rel(max(1, 8 + st.get("stat_engineering", 0) * (0.8 if self.FIX_1208 else 1.0)) * 60 / 32.0)
+                v += self.K_DPS * 10 * self.PD_BT_U
             elif key == "heal_on_mutant_kill":
                 v += hp_eq(VAL_KILLS[kw] * ev * 2 / 3 * val / 100.0 / wave_duration(kw) * survival.T_WIN)
             elif key == "slow_meca_on_hit":
-                v += hp_eq(0.5 * VAL_DMG[kw] * ev / 3 * ac)
+                v += hp_eq((val / 100.0 if self.FIX_1208 else 0.5) * VAL_DMG[kw] * ev / 3 * ac)
             elif key == "charm_evolved_on_hit":
                 v += hp_eq(0.5 * VAL_DMG[kw] * ev * ac)
             elif key == "explode_on_evolved_death":
@@ -3060,6 +3175,8 @@ class HumanShop(HelperShop):
     RAND_P, RAND_MAX = 0.3, 1
     _STANDIN = True
     # helper switches (--move-set) do not apply to the human stand-in
+    FIX_1208 = property(lambda self: False, lambda self, v: None)
+    ITEM_DMG = property(lambda self: False, lambda self, v: None)
     UP_RR = property(lambda self: False, lambda self, v: None)
     # nw variant: humans do buy celery and peacock, so the human stand-in stays bit for bit
     CELERY_BAN = property(lambda self: 0.0, lambda self, v: None)
@@ -3105,6 +3222,7 @@ class NNShop(HelperShop):
     numpy is imported only here (image brotato-brobot/ml)."""
 
     ML_LOCKS, ML_DISC, ML_STEPS = 6, 2, 60
+    FIX_1208 = False  # the Helper's newer item prices also reach _ban_ball_chain and _meca; the shop net was trained and tested without them
     # ML_MECA: S4 has no meca action (shop_prep4 drops those rows), so the RL CPU did not spend the meca parts of the
     # Primal Dread DLC: a test series 0.06 meca weapons per player and 2.3 parts left at the end of a game against 1.2 and 0.2
     # for the Helper (a test series, s101-200). With 1 the meca and meca_pick actions and the effect of a meca weapon in a buy
@@ -3261,6 +3379,7 @@ class RLShop(NNShop):
             self.use = "ml"
         except (OSError, ValueError, KeyError) as e:
             HelperShop.__init__(self, seed, **kw)
+            self.FIX_1208 = HelperShop.FIX_1208
             self.use = "helper_shop"
             print(f"RL: shop model unavailable ({ascii(e)}), helper_shop", flush=True)
 
