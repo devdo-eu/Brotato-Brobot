@@ -93,7 +93,7 @@ Details: [base map](RESULTS.md#small-base-map-net-with-weights--101), [abyss](RE
 
 Since v1.3.1 the jungle net also sees where and when slashes and pillars hit, like the abyss net, and where large enemies
 hurt. See [RESULTS.md](RESULTS.md#since-v131-the-jungle-net-that-sees-slashes-and-pillars).
-The abyss net is also new in v1.3.1: it needs less work per move, see
+The abyss net is also new in v1.3.1: a move takes about 45% less time, see
 [RESULTS.md](RESULTS.md#since-v131-the-abyss-net-with-one-full-layer).
 
 Full tables, tests and weight checksums: [RESULTS.md](RESULTS.md).

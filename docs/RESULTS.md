@@ -181,6 +181,10 @@ are those of the v1.3.0 net. A token is one thing the net sees: a player, an ene
 v1.3.0 net three of the four layers update every token. In the new one only the first layer does. The other three update
 the token of the CPU player alone and read all the others as the first layer left them.
 
+One move takes 0.41 ms with AVX-VNNI (0.73 ms with the v1.3.0 net) and 0.47 ms with AVX2 (0.86 ms). This is the net alone,
+without encoding the state and the connection to the game: mean over 1166 states of recorded zone 1 games, one thread of a
+Core i9-13900K, both nets on the kernel of v1.3.1, median of 12 alternating rounds.
+
 It started from the v1.3.0 net and learned from the same teacher, the snapshot after 40 PPO updates described above. The
 training copied the move probabilities of the teacher on 3.3 million recorded states of 1086 zone 1 games with 2, 3 and 4
 players, without playing games of its own. The step with the smallest KL divergence on 74 other games was kept.
