@@ -140,9 +140,9 @@ The file has 823 168 bytes; sha256 `971b79752651b520e9de949ab64995260da16590b3ba
 
 ## RL abyss net (zone 1)
 
-Shipped since v1.3.0 as `move_rl_z1.nn`. In the abyss (Abyssal Terrors zone, zone 1) the RL CPU loads this net in place
-of the base map net. Up to v1.2.22 it played RL movement model v3 there, which was trained on the base map and had not
-met most enemies of the abyss.
+Shipped in v1.3.0 as `move_rl_z1.nn`; since v1.3.1 there is a [newer one](#since-v131-the-abyss-net-with-one-full-layer).
+In the abyss (Abyssal Terrors zone, zone 1) the RL CPU loads this net in place of the base map net. Up to v1.2.22 it
+played RL movement model v3 there, which was trained on the base map and had not met most enemies of the abyss.
 
 The net has the size of v3 (4 layers, d 256) and a wider input (`encode.encode(ext=True)`, 48 numbers per token against
 32): the path, width and timing of slashes, the time until a pillar strikes, the centre and turn of orbiting projectiles,
@@ -173,6 +173,20 @@ the human stand-in per wave against the RL CPU of v1.2.22: -0.038 (95% interval 
 
 The file is packed like the base map net and has 797 482 bytes; sha256
 `23b3c31793325de17dd6a6114b87ba740589156a4d165427f99537520baa9e00`.
+
+### Since v1.3.1: the abyss net with one full layer
+
+Shipped since v1.3.1 as `move_rl_z1.nn`. Input (48 numbers per token), width, weights -1, 0 or 1 and 8-bit activations
+are those of the v1.3.0 net. A token is one thing the net sees: a player, an enemy, a projectile, a pickup. In the
+v1.3.0 net three of the four layers update every token. In the new one only the first layer does. The other three update
+the token of the CPU player alone and read all the others as the first layer left them.
+
+It started from the v1.3.0 net and learned from the same teacher, the snapshot after 40 PPO updates described above. The
+training copied the move probabilities of the teacher on 3.3 million recorded states of 1086 zone 1 games with 2, 3 and 4
+players, without playing games of its own. The step with the smallest KL divergence on 74 other games was kept.
+
+The file has 985 106 bytes; sha256 `587e538a106264f1d27efbffd048be60ada674198ecf1e6def9e0ee10e80a3e2`. It is packed in
+format version 4, which the kernel of v1.3.0 and older releases does not read.
 
 ## Helper in the jungle: silesaurus skip
 
