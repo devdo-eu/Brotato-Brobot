@@ -411,6 +411,21 @@ shop, with `PD_VAL` against without it, paired:
 
 The criterion for a change of the shop (no drop in wins, capped Δ at least −0.1) holds in all three series.
 
+### Since v1.3.1: item numbers of game 1.2.0.8
+
+Some prices in `helper_shop` still used numbers from older game builds. `FIX_1208` in `HelperShop` (on by default) takes
+them from the data of game 1.2.0.8:
+
+- smelly_rafflesia marks an enemy with a 10% chance (was 25%), dart_trap spawns every 6 s (was 12 s),
+- bleeding_turret scales with 80% of engineering (was 100%), jamming_backpack slows by the value of its effect (was 50%),
+- engineering is worth the damage it adds to the weapons that scale with it (it was worth nothing for them), and the dart
+  traps of the awl count as damage.
+
+Do not expect more wins from it: in 1600 pairs of whole games per team size in a combat simulator of the abyss, wins changed
+by −0.4 ± 0.4 percentage points. Only `helper_shop` changes; the `human` stand-in and the shop net decide as before, and
+`--move-set FIX_1208=0` brings back the old prices. `ITEM_DMG`, prices for turrets, mines and pets, is in the code but off,
+because it won no more games in the same test.
+
 ## The RL CPU of release v1.2
 
 The RL CPU type of release v1.2 (v2 movement and the S3 shop) against `helper` with `helper_shop`, the same
