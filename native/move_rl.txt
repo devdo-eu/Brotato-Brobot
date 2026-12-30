@@ -23,8 +23,10 @@ shop 1742fcc6d86e1fd2e9b64e8e2c5272f7b9e7765c732f4701705b3720e9594443
 brobot_nn_z2 971b79752651b520e9de949ab64995260da16590b3ba7f4b71731eabbca71746
 dims brobot_nn_z2 256 4 4 69 8 3
 # Zone 1 (abyss) RL movement net, optional: a line "brobot_nn_z1 <sha256>" and the file move_rl_z1.nn next to the others.
-# Weights -1/0/1, 8-bit activations. Its input is the extended layout of harness/encode.py (F 48, encode(ext=True));
-# Brobot takes both from the file.
+# Weights -1/0/1, 8-bit activations. Its input is the extended layout of harness/encode.py (F 48, encode(ext=True)). In v1.3.0
+# three of its four layers were computed for all tokens (sha256
+# 23b3c31793325de17dd6a6114b87ba740589156a4d165427f99537520baa9e00). Since v1.3.1 only the first one is (full 1;
+# packed format version 4, which kernels up to v1.3.0 do not read). Brobot takes all of it from the file.
 # Without the line the packages have no such file and an RL CPU plays the base map net there.
-brobot_nn_z1 23b3c31793325de17dd6a6114b87ba740589156a4d165427f99537520baa9e00
-dims brobot_nn_z1 256 4 4 48 8 3
+brobot_nn_z1 587e538a106264f1d27efbffd048be60ada674198ecf1e6def9e0ee10e80a3e2
+dims brobot_nn_z1 256 4 4 48 8 1
